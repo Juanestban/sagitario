@@ -243,7 +243,8 @@ compiled, and those that format text ([below](#formatting-macros)). Each one is 
   negative), characters and `bool`s, and the macros among them. Anything else is `E0346`.
 - `env!("NAME")` is a string literal with the value of the environment variable `NAME` of the
   compiler. A variable that is not set is an error (`E0346`); `env!("NAME", "message")` reports
-  `message` instead.
+  `message` instead. The language server, whose environment is not the one of the build, reads
+  it as `""` and reports nothing, as rust-analyzer does; `sag check` and `sag build` report it.
 - A path is a string literal, or a `concat!` and `env!` of them. A relative path starts from the
   directory of the source file that calls the macro; an embedded module of the standard library
   has none (`E0346`). A file that cannot be read is `E0335`, with the reason.

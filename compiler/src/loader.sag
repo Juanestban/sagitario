@@ -520,6 +520,8 @@ pub class Loader {
   prv var start_sources: usize;
   prv var start_diagnostics: usize;
   prv var reloaded: bool;
+  /// Loading for the language server (`Parser::editor`).
+  pub var editor: bool;
 
   /// A loader for the program whose root module is `entry`, without dependencies until
   /// `add_dependency`.
@@ -535,6 +537,7 @@ pub class Loader {
     self.start_sources = 0;
     self.start_diagnostics = 0;
     self.reloaded = false;
+    self.editor = false;
   }
 
   /// Adds a package the input depends on, directly or not: package `index + 1` for dependency
@@ -608,7 +611,7 @@ pub class Loader {
     const tokens = lexer::lex(id, text, diagnostics);
 
     if diagnostics.error_count() == errors {
-      var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(file), self.package_env(package), scope, self.package_exports(package));
+      var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(file), self.package_env(package), scope, self.package_exports(package), self.editor);
 
       self.expand_includes(module, package, sources, diagnostics);
       module.path = module_path;
@@ -652,7 +655,7 @@ pub class Loader {
         continue;
       }
 
-      const included = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(include.path), self.package_env(package), new List(), self.package_exports(package));
+      const included = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(include.path), self.package_env(package), new List(), self.package_exports(package), self.editor);
 
       for nested in included.includes {
         diagnostics.push(
@@ -849,7 +852,7 @@ pub class Loader {
   prv fn load_embedded(self, file: String, text: String, module_path: List<String>, sources: SourceMap, diagnostics: Diagnostics) -> usize {
     const id = sources.add(file, text);
     const tokens = lexer::lex(id, text, diagnostics);
-    var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, None, new Map<String, String>(), new List(), new Map<String, List<MacroRules>>());
+    var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, None, new Map<String, String>(), new List(), new Map<String, List<MacroRules>>(), self.editor);
 
     module.path = module_path;
     self.modules.push(module);

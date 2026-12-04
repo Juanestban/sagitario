@@ -9,7 +9,9 @@ render interface, is built in the engine; the language takes up what the engine 
 only if a general-purpose language would have it (Q537).
 
 Its first phase, G1, the prerequisites in the language, is done and closed
-([roadmap-v2.md](roadmap-v2.md#g1-language-prerequisites-closed)).
+([roadmap-v2.md](roadmap-v2.md#g1-language-prerequisites-closed)). What the language and Nova
+still need before an engine on sokol, Luna Engine, starts is in
+[requirements-engine.md](requirements-engine.md).
 
 ## Principles
 

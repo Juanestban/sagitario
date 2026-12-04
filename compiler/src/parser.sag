@@ -44,11 +44,12 @@ pub fn parse_module(file: u32, tokens: List<Token>, target: TargetInfo, diagnost
 /// the macros of `macro_rules!` the file sees from its enclosing modules, and `exports` those the
 /// packages it sees export, by the root of their paths: `pkg` or a dependency's name
 /// (docs/adr/0117-macro-rules.md).
-pub fn parse_module_from(file: u32, tokens: List<Token>, ids: Ids, target: TargetInfo, diagnostics: Diagnostics, location: Option<String>, env: Map<String, String>, scope: List<MacroRules>, exports: Map<String, List<MacroRules>>) -> Module {
+pub fn parse_module_from(file: u32, tokens: List<Token>, ids: Ids, target: TargetInfo, diagnostics: Diagnostics, location: Option<String>, env: Map<String, String>, scope: List<MacroRules>, exports: Map<String, List<MacroRules>>, editor: bool) -> Module {
   const parser = new Parser(file, tokens, ids, target, diagnostics);
 
   parser.location = location;
   parser.env = env;
+  parser.editor = editor;
   parser.scope.extend(scope.iter());
   parser.exports = exports;
 
@@ -356,6 +357,9 @@ class Parser {
   /// The variables `env!` reads for the package of the file before the compiler's environment:
   /// Nova's `OUT_DIR` for each package (docs/adr/0103-build-scripts-and-binding-generation.md, Q728).
   pub var env: Map<String, String>;
+  /// Parsing for the language server, whose environment is not the build's: `env!` of a
+  /// variable it does not have is `""`, as rust-analyzer expands it, instead of an error.
+  pub var editor: bool;
   /// The files of the `include!`s of the module.
   prv var includes: List<Include>;
   /// The names of the macros called, shared with the parsers of template interpolations.
@@ -404,6 +408,7 @@ class Parser {
     self.extern_statics = new List();
     self.location = None;
     self.env = new Map<String, String>();
+    self.editor = false;
     self.includes = new List();
     self.macros = new List();
     self.scope = new List();
@@ -1509,6 +1514,7 @@ class Parser {
 
     sub.location = self.location;
     sub.env = self.env;
+    sub.editor = self.editor;
     sub.skimming = true;
 
     const parsed = if kind == "expr" {
@@ -1892,6 +1898,8 @@ class Parser {
 
       return match found {
         Some(value) => Ok(self.expr_node(ExprKind::Str(value), span)),
+        // The build sets variables the editor may not have, as the harness's `// env:`.
+        None if self.editor => Ok(self.expr_node(ExprKind::Str(""), span)),
         None => {
           const text = match message {
             Some(given) => given,
@@ -5604,6 +5612,7 @@ class Parser {
 
           sub.location = self.location;
           sub.env = self.env;
+          sub.editor = self.editor;
           sub.macros = self.macros;
           sub.scope.extend(self.scope.iter());
           sub.exports = self.exports;

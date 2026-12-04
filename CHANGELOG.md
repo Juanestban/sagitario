@@ -93,6 +93,12 @@ The sources say 1.1.0.
 
 ### Fixed
 
+- The language server no longer reports `env!` of a variable that the editor's environment lacks,
+  such as those a build or the test harness sets: it reads it as `""`, as rust-analyzer does, and
+  goes on to report the program's other errors. `sag check` and `sag build` still report it.
+- The language server shows the hover and the definition of what the arguments of `println!` and
+  the other formatting macros call, and the outline of items written by `macro_rules!` no longer
+  makes VS Code fail with "selectionRange must be contained in fullRange".
 - The language server analyses packages as Nova builds them
   ([ADR-0112](docs/adr/0112-language-server-packages-and-inlay-hints.md)): `build.sag` sees
   `bindgen`, the dependencies of `Nova.toml` are loaded, and `env!("OUT_DIR")` is the directory of
