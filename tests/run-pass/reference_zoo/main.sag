@@ -58,46 +58,46 @@ fn main() -> Result<(), Error> {
     const zoo = build_zoo(arrivals);
 
     zoo.hire(keeper);
-    println(`arrived: ${arrivals.join(", ")}`);
+    println!(`arrived: ${arrivals.join(", ")}`);
 
     for animal in zoo.animals() {
-      println(animal.describe());
+      println!("{}", animal.describe());
     }
 
     const counts = zoo.species().map(species => `${species} x${zoo.count_of(species)}`).collect();
-    println(`species: ${counts.join(", ")}`);
+    println!(`species: ${counts.join(", ")}`);
 
     const loud = zoo.animals().filter(animal => animal.loudness() > 2).map(animal => animal.name).collect();
-    println(`loud: ${loud.join(", ")}`);
-    println(`loudest: ${loudest(zoo.animals()).map(animal => animal.name).unwrap_or("nobody")}`);
-    println(`chorus: ${chorus(zoo.animals())}`);
+    println!(`loud: ${loud.join(", ")}`);
+    println!(`loudest: ${loudest(zoo.animals()).map(animal => animal.name).unwrap_or("nobody")}`);
+    println!(`chorus: ${chorus(zoo.animals())}`);
 
     const speakers = new List<Speaker>();
     speakers.push(zoo.animals()[0]);
     speakers.push(Radio { station: "Jazz FM" });
     const top = loudest(speakers).map(speaker => speaker.sound()).unwrap_or("silence");
-    println(`speakers: ${chorus(speakers)} | loudest says ${top}`);
+    println!(`speakers: ${chorus(speakers)} | loudest says ${top}`);
 
     const fed = feed_all(zoo, "meat")?;
-    println(`fed ${fed} with meat`);
+    println!(`fed ${fed} with meat`);
 
     match zoo.animals()[1].eat("meat") {
-      Ok(_) => println("Tom ate meat"),
-      Err(error) => println(`error: ${error.message()}`),
+      Ok(_) => println!("Tom ate meat"),
+      Err(error) => println!(`error: ${error.message()}`),
     }
 
     const meals = zoo.animals().map(animal => `${animal.name} ${animal.meals}`).collect();
     const total = zoo.animals().fold(0, (sum, animal) => sum + animal.meals);
-    println(`meals: ${meals.join(", ")} (total ${total})`);
+    println!(`meals: ${meals.join(", ")} (total ${total})`);
 
     const names = zoo.animals().map(animal => animal.name).collect();
     names.sort();
-    println(`by name: ${names.join(", ")}`);
-    println(keeper.report());
+    println!(`by name: ${names.join(", ")}`);
+    println!("{}", keeper.report());
   }
 
   // The zoo is gone: the keeper's weak reference to it is empty.
-  println(keeper.report());
+  println!("{}", keeper.report());
 
   Ok(())
 }

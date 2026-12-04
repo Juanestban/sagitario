@@ -47,16 +47,16 @@ fn main() {
     parts.push(unsafe { string_from_c(score.name) } + f" {score.points}");
   }
 
-  println(parts.join(", "));
+  println!("{}", parts.join(", "));
 
   // A C function as a value, called by Sagitario and by C alike.
   const length: unsafe extern "C" fn(*const c_char) -> usize = strlen;
   const hello = CString::new("hello").unwrap();
 
-  println(f"{unsafe { length(hello.as_ptr()) }} {unsafe { strlen(hello.as_ptr()) }}");
+  println!(f"{unsafe { length(hello.as_ptr()) }} {unsafe { strlen(hello.as_ptr()) }}");
 
   // A callback of the program, called through its pointer.
   const twice: extern "C" fn(c_long) -> c_long = doubled;
 
-  println(f"{twice(21)} {doubled(21)}");
+  println!(f"{twice(21)} {doubled(21)}");
 }

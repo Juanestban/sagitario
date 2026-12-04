@@ -1,0 +1,54 @@
+// The errors of `macro_rules!` (docs/adr/0117-macro-rules.md), in its definitions and its calls.
+
+macro_rules! one {
+  ($x:expr) => { $x };
+}
+
+macro_rules! wrong_fragment {
+  ($x:exp) => { $x }; //~ ERROR E0346
+}
+
+macro_rules! unbound {
+  ($x:expr) => { $y }; //~ ERROR E0346
+}
+
+macro_rules! twice_named {
+  ($x:expr, $x:expr) => { $x }; //~ ERROR E0346
+}
+
+macro_rules! println { //~ ERROR E0346
+  () => {};
+}
+
+macro_rules! no_rules {} //~ ERROR E0346
+
+macro_rules! forever {
+  () => { forever!() }; //~ ERROR E0346
+}
+
+macro_rules! zip {
+  ($($a:ident),* ; $($b:ident),*) => { $(($a, $b)),* }; //~ ERROR E0346
+}
+
+macro_rules! flat {
+  ($($a:ident),*) => { $a }; //~ ERROR E0346
+}
+
+@macro_export
+@inline //~ ERROR E0105
+macro_rules! attributed {
+  () => { 1 };
+}
+
+fn main() {
+  const _a = one!(1, 2); //~ ERROR E0346
+  const _b = missing!(3); //~ ERROR E0346
+  const _c = forever!();
+  const _d = zip!(x, y ; z);
+  const _e = flat!(x, y);
+  const _f = later!(); //~ ERROR E0346
+}
+
+macro_rules! later {
+  () => { 1 };
+}

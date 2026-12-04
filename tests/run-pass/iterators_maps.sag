@@ -105,19 +105,17 @@ fn main() {
   const numbers = List::from([1, 2, 3, 4, 5, 6]);
   const evens = numbers.filter(n => n % 2 == 0).collect();
   const squares = (1..=5).map(n => n * n).collect();
-  println(`evens ${show(evens)} squares ${show(squares)} sum ${(1..6).fold(0, (acc, n) => acc + n)} count ${evens.iter().count()}`);
-  println(
-    `take ${show((0..100).skip(5).take(3).collect())} step ${show((0..10).step_by(3).collect())} any ${numbers.any(n => n > 5)} all ${numbers.all(n => n > 5)} find ${show_option(numbers.find(n => n > 3))} ${show_option(numbers.find(n => n > 9))}`,
-  );
+  println!(`evens ${show(evens)} squares ${show(squares)} sum ${(1..6).fold(0, (acc, n) => acc + n)} count ${evens.iter().count()}`);
+  println!("{}", `take ${show((0..100).skip(5).take(3).collect())} step ${show((0..10).step_by(3).collect())} any ${numbers.any(n => n > 5)} all ${numbers.all(n => n > 5)} find ${show_option(numbers.find(n => n > 3))} ${show_option(numbers.find(n => n > 9))}`,);
 
   const array = [1, 2, 3];
-  println(`array ${show(array.map(n => n * 2).collect())} iter ${array.iter().map(n => `${n}`).collect().join("|")}`);
+  println!(`array ${show(array.map(n => n * 2).collect())} iter ${array.iter().map(n => `${n}`).collect().join("|")}`);
 
   var fib = "";
   for n in fibonacci().take(7) {
     fib += ` ${n}`;
   }
-  println(`fibonacci${fib}`);
+  println!(`fibonacci${fib}`);
 
   var down = "";
   for i in (0..5).rev() {
@@ -131,7 +129,7 @@ fn main() {
   for b in (253u8..=255u8).rev() {
     bytes += ` ${b}`;
   }
-  println(`down ${down} stepped ${stepped} bytes${bytes} range ${show((10..15).rev().collect())}`);
+  println!(`down ${down} stepped ${stepped} bytes${bytes} range ${show((10..15).rev().collect())}`);
 
   var ends = "";
   var total = 0;
@@ -148,13 +146,13 @@ fn main() {
       inclusive += if inclusive.is_empty() { `${i}` } else { `,${i}` };
     }
   }
-  println(`i8${ends} total ${total} inclusive ${inclusive}`);
+  println!(`i8${ends} total ${total} inclusive ${inclusive}`);
 
   const parts = "a,,b".split(",").join("|");
   const whole = "abc".split(";").join("|");
   const letters = "héy".split("").join("|");
   const lines = "one\r\ntwo\nthree\n".lines();
-  println(`chars ${"héllo".chars().count()} bytes ${"héllo".bytes().count()} split [${parts}] [${whole}] [${letters}] lines ${lines.len()} [${lines.join(";")}]`);
+  println!(`chars ${"héllo".chars().count()} bytes ${"héllo".bytes().count()} split [${parts}] [${whole}] [${letters}] lines ${lines.len()} [${lines.join(";")}]`);
 
   const counts = new Map<String, i32>();
   for word in "the quick brown fox jumps over the lazy dog".split(" ") {
@@ -164,14 +162,14 @@ fn main() {
   for entry in counts {
     listed += if listed.is_empty() { `${entry.key}=${entry.value}` } else { ` ${entry.key}=${entry.value}` };
   }
-  println(listed);
+  println!("{}", listed);
 
   const previous = counts.insert("the", 3);
   const removed = counts.remove("fox");
   const again = counts.remove("fox");
-  println(`len 8 the ${previous.unwrap()} cat ${counts.contains_key("cat")} insert ${show_option(previous)} remove ${show_option(removed)} ${show_option(again)}`);
+  println!(`len 8 the ${previous.unwrap()} cat ${counts.contains_key("cat")} insert ${show_option(previous)} remove ${show_option(removed)} ${show_option(again)}`);
   counts.insert("cat", 1);
-  println(`keys ${counts.keys().collect().join("|")} values ${counts.values().fold(0, (acc, n) => acc + n)}`);
+  println!(`keys ${counts.keys().collect().join("|")} values ${counts.values().fold(0, (acc, n) => acc + n)}`);
 
   const big = new Map<i32, i32>();
   for i in 0..1000 {
@@ -181,20 +179,20 @@ fn main() {
     big.remove(i * 2);
   }
   const first = big.entries().next().unwrap();
-  println(`big ${big.len()} ${big.get(999).unwrap()} ${big.get(10).is_none()} first ${first.key}:${first.value}`);
+  println!(`big ${big.len()} ${big.get(999).unwrap()} ${big.get(10).is_none()} first ${first.key}:${first.value}`);
 
   const points = new Map<Point, String>();
   const key = Point { x: 1, y: 2 };
   points.insert(key, "a");
   points.insert(Point { x: 3, y: 4 }, "b");
   points.insert(Point { x: 1, y: 2 }, "c");
-  println(`points ${points.len()} ${points.get(key).unwrap()}`);
+  println!(`points ${points.len()} ${points.get(key).unwrap()}`);
 
   const versions = List::from([Version { major: 2, minor: 0 }, Version { major: 1, minor: 10 }, Version { major: 1, minor: 2 }]);
   versions.sort();
   const best = max_of(versions);
-  println(`versions ${versions.map(v => `${v.major}.${v.minor}`).collect().join(" ")}, max ${best.major}.${best.minor}`);
+  println!(`versions ${versions.map(v => `${v.major}.${v.minor}`).collect().join(" ")}, max ${best.major}.${best.minor}`);
 
-  println(`compare ${name(5.compare(3))} ${name("abc".compare("abd"))} ${name('a'.compare('a'))}, floats ${(1.5).total_compare(-0.5) == Ordering::Greater} ${(-0.0).total_compare(0.0) == Ordering::Less}`);
-  println(`equals ${true.equals(true)} ${"a".equals("b")}, hashes ${"same".hash() == "same".hash() && 7u8.hash() == 7u8.hash()}`);
+  println!(`compare ${name(5.compare(3))} ${name("abc".compare("abd"))} ${name('a'.compare('a'))}, floats ${(1.5).total_compare(-0.5) == Ordering::Greater} ${(-0.0).total_compare(0.0) == Ordering::Less}`);
+  println!(`equals ${true.equals(true)} ${"a".equals("b")}, hashes ${"same".hash() == "same".hash() && 7u8.hash() == 7u8.hash()}`);
 }

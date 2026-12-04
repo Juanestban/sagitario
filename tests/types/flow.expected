@@ -5998,8 +5998,8 @@ expr #54 -> bool
 expr #56 -> i32
 expr #57 -> i32
 expr #58 -> ()
-expr #62 -> i32
-expr #63 -> String
+expr #60 -> i32
+expr #61 -> String
 expr #64 -> ()
 expr #66 -> i32
 expr #67 -> i32
@@ -6023,7 +6023,7 @@ expr #95 -> ()
 expr #96 -> ()
 expr #98 -> i32
 expr #99 -> never
-expr #102 -> String
+expr #100 -> String
 expr #103 -> ()
 expr #114 -> i32
 expr #115 -> Point#struct0
@@ -6058,24 +6058,24 @@ expr #171 -> i32
 expr #172 -> [i32; 2]
 expr #173 -> List<i32>
 expr #175 -> String
-expr #182 -> List<i32>
-expr #183 -> usize
-expr #185 -> String
-expr #186 -> String
+expr #180 -> List<i32>
+expr #181 -> usize
+expr #183 -> String
+expr #184 -> String
 expr #187 -> ()
 expr #188 -> fn()
 expr #189 -> JoinHandle#class1<()>
 expr #194 -> fn()
 expr #195 -> JoinHandle#class1<()>
 expr #198 -> {error}
-expr #204 -> bool
-expr #205 -> i32
-expr #209 -> Light#enum0
-expr #211 -> Option<Option<bool>>
+expr #202 -> bool
+expr #203 -> i32
+expr #207 -> Light#enum0
+expr #209 -> Option<Option<bool>>
+expr #210 -> i32
+expr #211 -> String
 expr #212 -> i32
 expr #213 -> String
-expr #214 -> i32
-expr #215 -> String
 expr #216 -> ()
 expr #219 -> ()
 expr #240 -> i32
@@ -23517,7 +23517,7 @@ call_args #38046 -> [usize]
 call_args #38064 -> [bool]
 call_args #38172 -> [usize]
 call_args #38179 -> [usize]
-builtin_method #183 -> list len
+builtin_method #181 -> list len
 builtin_method #421 -> runtime sag_string_is_empty
 builtin_method #582 -> runtime sag_slice_len
 builtin_method #696 -> unwrap_or
@@ -24763,13 +24763,13 @@ warning[W0001]: unused binding `unused`
    = help: prefix it with an underscore to silence this warning: `_unused`
 
 error[E0309]: `maybe` may be used before being assigned
-  --> tests/types/flow.sag:56:14
+  --> tests/types/flow.sag:56:15
    |
 47 |   var maybe: i32;
    |       ----- declared here without a value
 ...
-56 |   println(`${maybe}`);
-   |              ^^^^^
+56 |   println!(`${maybe}`);
+   |               ^^^^^
    = help: assign it on every path before this use
 
 error[E0308]: cannot assign twice to the `const` binding `later`
@@ -24827,8 +24827,8 @@ error[E0308]: cannot assign to the pattern binding `n`
 warning[W0003]: unreachable code
   --> tests/types/flow.sag:74:3
    |
-74 |   println("unreachable");
-   |   ^^^^^^^^^^^^^^^^^^^^^^
+74 |   println!("unreachable");
+   |   ^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0313]: cannot call the method `twice`, which modifies `self`, on `point`: it is not declared with `var`
   --> tests/types/flow.sag:80:3
@@ -24881,15 +24881,15 @@ warning[W0004]: unreachable pattern
 warning[W0001]: unused binding `handle`
    --> tests/types/flow.sag:107:9
     |
-107 |   const handle = thread::spawn(() => println(`${list.len()} ${text}`));
+107 |   const handle = thread::spawn(() => println!(`${list.len()} ${text}`));
     |         ^^^^^^
     = help: prefix it with an underscore to silence this warning: `_handle`
 
 error[E0332]: this lambda captures `list`, of type `List<i32>`, which is not `Send`
    --> tests/types/flow.sag:107:32
     |
-107 |   const handle = thread::spawn(() => println(`${list.len()} ${text}`));
-    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+107 |   const handle = thread::spawn(() => println!(`${list.len()} ${text}`));
+    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     = note: a `List<i32>` can be changed through any reference to it
     = note: a thread may only capture values that no other thread can change: `Send` values
     = help: pass the thread a `Send` copy of what it needs, or build the value inside the thread

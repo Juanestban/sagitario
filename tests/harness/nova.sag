@@ -26,6 +26,8 @@ pub fn tests() -> List<Test> {
     support::test("reports_manifest_errors_with_their_location", reports_manifest_errors),
     support::test("every_nova_code_has_a_test", every_nova_code_has_a_test),
     support::test("builds_a_program_with_dependencies", builds_a_program_with_dependencies),
+    support::test("builds_a_library_and_its_programs", builds_a_library_and_its_programs),
+    support::test("exports_macros_to_other_packages", exports_macros_to_other_packages),
     support::test("keeps_items_private_across_packages_and_lets_local_names_win", keeps_items_private),
     support::test("reports_dependency_errors", reports_dependency_errors),
     support::test("builds_a_library_that_c_programs_use", builds_a_library_that_c_programs_use),
@@ -186,7 +188,7 @@ fn runs_with_arguments_modules_and_exit_codes(cx: Context) -> Result<(), String>
   support::write_file(under(src, List::from(["util", "text.sag"])), "pub fn shout(text: String) -> String {\n  text.to_ascii_uppercase()\n}\n")?;
   support::write_file(
     path::join(src, "main.sag"),
-    "mod util {\n  pub mod text;\n}\n\nuse std::env;\nuse std::process;\nuse pkg::util::text;\n\nfn main() {\n  const args = env::args();\n  println(text::shout(args[1]));\n  process::exit(args.len() as i32);\n}\n",
+    "mod util {\n  pub mod text;\n}\n\nuse std::env;\nuse std::process;\nuse pkg::util::text;\n\nfn main() {\n  const args = env::args();\n  println!(\"{}\", text::shout(args[1]));\n  process::exit(args.len() as i32);\n}\n",
   )?;
 
   const run = nova(cx, package, List::from(["run", "--", "hola", "x"]))?;
@@ -251,7 +253,7 @@ fn reports_errors_in_the_program(cx: Context) -> Result<(), String> {
 fn init_keeps_existing_files(cx: Context) -> Result<(), String> {
   const temp = cx.temp_dir("nova")?;
   const src = path::join(temp, "src");
-  const main = "fn main() {\n  println(\"mine\");\n}\n";
+  const main = "fn main() {\n  println!(\"mine\");\n}\n";
 
   support::write_file(path::join(src, "main.sag"), main)?;
   support::write_file(path::join(temp, ".gitignore"), "custom\n")?;
@@ -320,11 +322,17 @@ fn manifest_errors() -> List<Pair> {
     pair("[package]\nname = \"My-App\"\nversion = \"0.1.0\"\n", "2:8: error[N0006]"),
     pair("[package]\nname = \"app\"\nversion = \"1.0\"\n", "3:11: error[N0007]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nutil = { git = \"https://example.com/util\" }\n", "6:10: error[N0008]"),
-    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[library]\noutputs = [\"shared\"]\n", "6:12: error[N0014]"),
-    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[library]\n", "5:1: error[N0015]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[lib]\noutputs = [\"shared\"]\n", "6:12: error[N0014]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[lib]\n", "5:1: error[N0015]"),
+    // `[lib]` and `[[bin]]` (docs/adr/0115-libraries-and-binaries.md).
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[library]\noutputs = [\"static\"]\n", "5:1: error[N0003]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[bin]\nname = \"tool\"\n", "5:1: error[N0005]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\npath = \"src/tool.sag\"\n", "5:1: error[N0004]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"two words\"\n", "6:8: error[N0006]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\n\n[[bin]]\nname = \"tool\"\n", "9:8: error[N0002]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\n", "6:8: error[N0016]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nsources = [\"c/missing.c\"]\n", "6:12: error[N0016]"),
-    // The layout errors point at `[package]`: no source file, then both.
-    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n", "1:1: error[N0009]"),
+    // The layout error points at `[package]`: neither a library nor a program.
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n", "1:1: error[N0009]"),
   ])
 }
@@ -339,15 +347,11 @@ fn reports_manifest_errors(cx: Context) -> Result<(), String> {
 
     support::write_file(path::join(temp, "Nova.toml"), case.key)?;
 
-    // The first layout case has no source file; every other one has `src/main.sag`.
-    if index != cases.len() - 2 {
+    // The layout case has no source file; every other one has `src/main.sag`.
+    if index != cases.len() - 1 {
       support::write_file(path::join(src, "main.sag"), "fn main() {}\n")?;
     } else if let Err(error) = fs::create_dir_all(src) {
       return Err(error.message());
-    }
-
-    if index == cases.len() - 1 {
-      support::write_file(path::join(src, "lib.sag"), "pub fn f() {}\n")?;
     }
 
     const ran = nova(cx, temp, List::from(["check", "--diagnostic-format", "short"]))?;
@@ -414,7 +418,7 @@ fn builds_a_program_with_dependencies(cx: Context) -> Result<(), String> {
     List::from([
       pair(
         "main.sag",
-        "use geo::shapes::square::Square;\n\nfn main() {\n  const big = Square { side: 4 };\n  println(`${big.area()} ${geo::unit().area()} ${numbers::main()}`);\n}\n",
+        "use geo::shapes::square::Square;\n\nfn main() {\n  const big = Square { side: 4 };\n  println!(`${big.area()} ${geo::unit().area()} ${numbers::main()}`);\n}\n",
       ),
     ]),
   )?;
@@ -426,6 +430,106 @@ fn builds_a_program_with_dependencies(cx: Context) -> Result<(), String> {
 
   // A library with dependencies is checked with them.
   nova_ok(cx, path::join(temp, "geo"), List::from(["check"]))?;
+  Ok(())
+}
+
+/// A library's `@macro_export` macros, imported by another package with `use`, whose `$crate`
+/// names the library, and by the library's own modules with `use pkg::name`
+/// (docs/adr/0117-macro-rules.md).
+fn exports_macros_to_other_packages(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+
+  package(
+    path::join(temp, "geo"),
+    manifest("geo", no_pairs()),
+    List::from([
+      pair("lib.sag", "pub mod shapes;\n\n@macro_export\nmacro_rules! area {\n  ($side:expr) => { $crate::shapes::square($side) };\n  ($w:expr, $h:expr) => { $w * $h };\n}\n"),
+      pair("shapes.sag", "use pkg::area;\n\npub fn square(side: i32) -> i32 {\n  side * side\n}\n\npub fn rectangle() -> i32 {\n  area!(2, 5)\n}\n"),
+    ]),
+  )?;
+  package(
+    path::join(temp, "app"),
+    manifest("app", List::from([pair("geo", "../geo")])),
+    List::from([pair("main.sag", "use geo::area;\n\nfn main() {\n  println!(\"{} {}\", area!(4), geo::shapes::rectangle());\n}\n")]),
+  )?;
+
+  const run = nova_ok(cx, path::join(temp, "app"), List::from(["run"]))?;
+
+  support::expect_equal("nova run", run.stdout, "16 10\n")?;
+  Ok(())
+}
+
+/// A package with a library and three programs, as Cargo's: `src/main.sag`, `src/bin/cube.sag`
+/// and a `[[bin]]` elsewhere, which see the library under the package's name, and a package that
+/// depends on it (docs/adr/0115-libraries-and-binaries.md).
+fn builds_a_library_and_its_programs(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+  const geo = path::join(temp, "geo");
+
+  package(path::join(temp, "numbers"), manifest("numbers", no_pairs()), List::from([pair("lib.sag", "pub fn twice(x: f64) -> f64 {\n  x * 2.0\n}\n")]))?;
+  package(
+    geo,
+    `${manifest("geo", List::from([pair("numbers", "../numbers")]))}\n[[bin]]\nname = "area"\npath = "tools/area.sag"\n`,
+    List::from([
+      pair("lib.sag", "pub fn square(x: f64) -> f64 {\n  x * x\n}\n"),
+      pair("main.sag", "use geo::square;\n\nfn main() {\n  println!(f\"main {square(3.0)}\");\n}\n"),
+      pair("bin/cube.sag", "fn main() {\n  println!(f\"cube {numbers::twice(geo::square(2.0))}\");\n}\n"),
+    ]),
+  )?;
+  support::write_file(under(geo, List::from(["tools", "area.sag"])), "fn main() {\n  println!(f\"area {geo::square(1.5)}\");\n}\n")?;
+
+  // `build` builds every program, and no C library unless `[lib] outputs` asks for it.
+  nova_ok(cx, geo, List::from(["build"]))?;
+
+  for name in List::from(["geo", "cube", "area"]) {
+    expect(fs::is_file(exe(under(geo, List::from(["target", "debug", name])))), `the program \`${name}\` was not built`)?;
+  }
+
+  expect(!fs::is_file(under(geo, List::from(["target", "debug", "geo.h"]))), "the library's header was written without `[lib] outputs`")?;
+
+  const several = nova_fails(cx, geo, List::from(["run"]), 1)?;
+
+  expect_contains("nova run", several.stderr, "--bin")?;
+
+  for case in List::from([pair("geo", "main 9\n"), pair("cube", "cube 8\n"), pair("area", "area 2.25\n")]) {
+    const run = nova_ok(cx, geo, List::from(["run", "--bin", case.key]))?;
+
+    support::expect_equal(`nova run --bin ${case.key}`, run.stdout, case.value)?;
+  }
+
+  nova_ok(cx, geo, List::from(["check"]))?;
+
+  const unknown = nova_fails(cx, geo, List::from(["build", "--bin", "nope"]), 1)?;
+
+  expect_contains("nova build --bin nope", unknown.stderr, "has no program `nope`")?;
+
+  // `[lib] outputs` builds the C library too.
+  support::write_file(path::join(geo, "Nova.toml"), `${manifest("geo", List::from([pair("numbers", "../numbers")]))}\n[lib]\noutputs = ["static"]\n\n[[bin]]\nname = "area"\npath = "tools/area.sag"\n`)?;
+  nova_ok(cx, geo, List::from(["build"]))?;
+  expect(fs::is_file(under(geo, List::from(["target", "debug", "geo.h"]))), "`[lib] outputs` did not build the library")?;
+
+  // A package depending on it compiles its library, not its programs.
+  package(
+    path::join(temp, "app"),
+    manifest("app", List::from([pair("geo", "../geo")])),
+    List::from([pair("main.sag", "fn main() {\n  println!(f\"{geo::square(4.0)}\");\n}\n")]),
+  )?;
+
+  const app = nova_ok(cx, path::join(temp, "app"), List::from(["run"]))?;
+
+  support::expect_equal("nova run in app", app.stdout, "16\n")?;
+
+  // The language server sees the library in each program, and a module of the library only in it.
+  support::write_file(under(geo, List::from(["src", "lib.sag"])), "pub mod util;\n\npub fn square(x: f64) -> f64 {\n  util::times(x, x)\n}\n")?;
+  support::write_file(under(geo, List::from(["src", "util.sag"])), "pub fn times(a: f64, b: f64) -> f64 {\n  a * b\n}\n")?;
+
+  const files = List::from([under(geo, List::from(["src", "main.sag"])), under(geo, List::from(["src", "bin", "cube.sag"])), under(geo, List::from(["src", "util.sag"]))]);
+  const output = language_server(cx, files)?;
+
+  for file in files {
+    expect(output.contains(`"uri":"${lsp::file_uri(file)}","diagnostics":[]`), `no diagnostics expected for ${file}:\n${output}`)?;
+  }
+
   Ok(())
 }
 
@@ -442,7 +546,7 @@ fn keeps_items_private(cx: Context) -> Result<(), String> {
 
   // An import called like a dependency hides it.
   support::write_file(under(app, List::from(["src", "helpers.sag"])), "pub fn open() -> i32 {\n  3\n}\n")?;
-  support::write_file(under(app, List::from(["src", "main.sag"])), "mod helpers;\n\nuse pkg::helpers as util;\n\nfn main() {\n  println(`${util::open()}`);\n}\n")?;
+  support::write_file(under(app, List::from(["src", "main.sag"])), "mod helpers;\n\nuse pkg::helpers as util;\n\nfn main() {\n  println!(`${util::open()}`);\n}\n")?;
 
   const run = nova(cx, app, List::from(["run"]))?;
 
@@ -675,7 +779,7 @@ fn builds_only_the_chosen_library_outputs(cx: Context) -> Result<(), String> {
   const temp = cx.temp_dir("nova")?;
   const lib = path::join(temp, "solo");
 
-  package(lib, `${manifest("solo", no_pairs())}\n[library]\noutputs = ["static"]\n`, List::from([pair("lib.sag", "pub extern \"C\" fn solo_one() -> i32 {\n  1\n}\n")]))?;
+  package(lib, `${manifest("solo", no_pairs())}\n[lib]\noutputs = ["static"]\n`, List::from([pair("lib.sag", "pub extern \"C\" fn solo_one() -> i32 {\n  1\n}\n")]))?;
   nova_ok(cx, lib, List::from(["build", "--release"]))?;
 
   const files = support::entries(under(lib, List::from(["target", "release"])))?;
@@ -705,7 +809,7 @@ fn links_c_sources_and_libraries(cx: Context) -> Result<(), String> {
     List::from([
       pair(
         "main.sag",
-        "use std::ffi::c_int;\n\nextern \"C\" {\n  fn c_add(a: c_int, b: c_int) -> c_int;\n}\n\nfn main() {\n  const sum = unsafe { c_add(40, 2) };\n  println(`${sum}`);\n}\n",
+        "use std::ffi::c_int;\n\nextern \"C\" {\n  fn c_add(a: c_int, b: c_int) -> c_int;\n}\n\nfn main() {\n  const sum = unsafe { c_add(40, 2) };\n  println!(`${sum}`);\n}\n",
       ),
     ]),
   )?;
@@ -745,16 +849,16 @@ fn build_script_packages(temp: String) -> Result<String, String> {
     "  const code = \"pub const SIDES: i32 = 4;\\n\\nextern \\\"C\\\" {\\n  pub fn geo_area(w: i32, h: i32) -> i32;\\n}\\n\";",
     "",
     "  fs::write(out + \"/generated.sag\", code).unwrap();",
-    "  println(\"nova::link-source=c/area.c\");",
-    "  println(\"nova::rerun-if-changed=build.sag\");",
-    "  println(\"nova::warning=generated for \" + env::variable(\"TARGET\").unwrap());",
-    "  println(\"other output is kept, not read\");",
+    "  println!(\"nova::link-source=c/area.c\");",
+    "  println!(\"nova::rerun-if-changed=build.sag\");",
+    "  println!(\"{}\", \"nova::warning=generated for \" + env::variable(\"TARGET\").unwrap());",
+    "  println!(\"other output is kept, not read\");",
     "}",
     "",
   ]).join("\n"))?;
 
   package(app, manifest("app", List::from([pair("geo", "../geo")])), List::from([
-    pair("main.sag", "include!(concat!(env!(\"OUT_DIR\"), \"/info.sag\"));\n\nfn main() {\n  println(f\"{geo::SIDES} {geo::area(3, 4)} {info()}\");\n}\n"),
+    pair("main.sag", "include!(concat!(env!(\"OUT_DIR\"), \"/info.sag\"));\n\nfn main() {\n  println!(f\"{geo::SIDES} {geo::area(3, 4)} {info()}\");\n}\n"),
   ]))?;
   support::write_file(path::join(app, "build.sag"), List::from([
     "use std::env;",
@@ -871,14 +975,14 @@ fn reruns_build_scripts(cx: Context) -> Result<(), String> {
     "fn main() {",
     "  const text = fs::read_to_string(\"data.txt\").unwrap();",
     "  fs::write(env::variable(\"OUT_DIR\").unwrap() + \"/data.sag\", \"pub const DATA: String = \\\"\" + text.trim() + \"\\\";\\n\").unwrap();",
-    "  println(\"nova::rerun-if-changed=data.txt\");",
-    "  println(\"nova::rerun-if-env-changed=NOVA_TEST_DATA\");",
+    "  println!(\"nova::rerun-if-changed=data.txt\");",
+    "  println!(\"nova::rerun-if-env-changed=NOVA_TEST_DATA\");",
     "}",
     "",
   ]).join("\n");
 
   package(app, manifest("app", no_pairs()), List::from([
-    pair("main.sag", "include!(concat!(env!(\"OUT_DIR\"), \"/data.sag\"));\n\nfn main() {\n  println(DATA);\n}\n"),
+    pair("main.sag", "include!(concat!(env!(\"OUT_DIR\"), \"/data.sag\"));\n\nfn main() {\n  println!(\"{}\", DATA);\n}\n"),
   ]))?;
   support::write_file(path::join(app, "build.sag"), script)?;
   support::write_file(path::join(app, "data.txt"), "first\n")?;
@@ -910,7 +1014,7 @@ fn reruns_build_scripts(cx: Context) -> Result<(), String> {
   expect_contains("after NOVA_TEST_DATA changed", fourth.stderr, "(build script)")?;
 
   // Without directives, any file of the package runs it again.
-  support::write_file(path::join(app, "build.sag"), script.replace("  println(\"nova::rerun-if-changed=data.txt\");\n  println(\"nova::rerun-if-env-changed=NOVA_TEST_DATA\");\n", ""))?;
+  support::write_file(path::join(app, "build.sag"), script.replace("  println!(\"nova::rerun-if-changed=data.txt\");\n  println!(\"nova::rerun-if-env-changed=NOVA_TEST_DATA\");\n", ""))?;
   nova_ok(cx, app, List::from(["run"]))?;
   support::write_file(under(app, List::from(["src", "other.sag"])), "pub fn unused() {}\n\npub fn more() {}\n")?;
 
@@ -934,7 +1038,7 @@ fn reports_build_script_failures(cx: Context) -> Result<(), String> {
   expect_contains("a build script that does not compile", broken.stderr, "E0300")?;
   expect_contains("a build script that does not compile", broken.stderr, "the build script of `app` does not compile")?;
 
-  support::write_file(script, "fn main() {\n  println(\"explaining the failure\");\n  panic(\"no headers\");\n}\n")?;
+  support::write_file(script, "fn main() {\n  println!(\"explaining the failure\");\n  panic(\"no headers\");\n}\n")?;
 
   const panicked = nova_fails(cx, app, List::from(["build"]), 1)?;
 
@@ -942,7 +1046,7 @@ fn reports_build_script_failures(cx: Context) -> Result<(), String> {
   expect_contains("a build script that panics", panicked.stderr, "no headers")?;
   expect_contains("a build script that panics", panicked.stderr, "the build script of `app` failed with exit code 101")?;
 
-  support::write_file(script, "fn main() {\n  println(\"nova::link-everything=yes\");\n}\n")?;
+  support::write_file(script, "fn main() {\n  println!(\"nova::link-everything=yes\");\n}\n")?;
 
   const unknown = nova_fails(cx, app, List::from(["build"]), 1)?;
 
@@ -1091,8 +1195,8 @@ fn reads_and_writes_the_globals_of_c(cx: Context) -> Result<(), String> {
     "  const name = unsafe { string_from_c(c_name) };",
     "  const origin = unsafe { c_origin };",
     "",
-    "  println(f\"{before} {read} {through}\");",
-    "  println(f\"{name} {origin.x} {origin.y}\");",
+    "  println!(\"{before} {read} {through}\");",
+    "  println!(f\"{name} {origin.x} {origin.y}\");",
     "}",
     "",
   ]);
@@ -1206,7 +1310,7 @@ fn cross_compiles_for_android(cx: Context) -> Result<(), String> {
 
   const app = path::join(temp, "app");
 
-  package(app, manifest("app", no_pairs()), List::from([pair("main.sag", "fn main() {\n  println(\"hola\");\n}\n")]))?;
+  package(app, manifest("app", no_pairs()), List::from([pair("main.sag", "fn main() {\n  println!(\"hola\");\n}\n")]))?;
   nova_ok(cx, app, List::from(["build", "--target", "aarch64-linux-android"]))?;
   support::expect_equal("the program", elf_kind(reader, under(app, List::from(["target", "aarch64-linux-android", "debug", "app"])))?, "2 183")?;
 
@@ -1227,7 +1331,7 @@ fn checks_integer_sizes_for_the_target(cx: Context) -> Result<(), String> {
     List::from([
       pair(
         "main.sag",
-        "use std::ffi::c_long;\n\nfn main() {\n  const big: usize = 5_000_000_000;\n  const long: c_long = 5_000_000_000;\n  println(`${big} ${long}`);\n}\n",
+        "use std::ffi::c_long;\n\nfn main() {\n  const big: usize = 5_000_000_000;\n  const long: c_long = 5_000_000_000;\n  println!(`${big} ${long}`);\n}\n",
       ),
     ]),
   )?;
@@ -1279,7 +1383,7 @@ fn builds_libraries_for_ios_on_macos_only(cx: Context) -> Result<(), String> {
   expect(!fs::exists(path::join(device, "libgeo.dylib")), "a dynamic library was built")?;
 
   // The simulator, with the dynamic library too.
-  support::write_file(path::join(geo, "Nova.toml"), `${manifest("geo", no_pairs())}\n[library]\noutputs = ["static", "dynamic"]\n`)?;
+  support::write_file(path::join(geo, "Nova.toml"), `${manifest("geo", no_pairs())}\n[lib]\noutputs = ["static", "dynamic"]\n`)?;
   nova_ok(cx, geo, List::from(["build", "--target", "aarch64-apple-ios-sim"]))?;
   expect(fs::is_file(under(geo, List::from(["target", "aarch64-apple-ios-sim", "debug", "libgeo.dylib"]))), "no dynamic library for the simulator")
 }

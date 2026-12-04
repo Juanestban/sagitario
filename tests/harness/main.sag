@@ -123,21 +123,21 @@ fn main() {
   const request = match parse_args(env::args()) {
     Ok(request) => request,
     Err(message) => {
-      eprintln(`error: ${message}\n\n${USAGE}`);
+      eprintln!(`error: ${message}\n\n${USAGE}`);
       process::exit(2);
     }
   };
   const sag = match request.sag {
     Some(sag) => sag,
     None => {
-      eprintln(`error: no compiler to test: pass \`--sag\` or set SAG_COMPILER\n\n${USAGE}`);
+      eprintln!(`error: no compiler to test: pass \`--sag\` or set SAG_COMPILER\n\n${USAGE}`);
       process::exit(2);
     }
   };
   const root = fs::current_dir().unwrap_or(".");
 
   if !fs::is_dir(path::join(root, "tests/run-pass")) || !fs::is_dir(path::join(root, "tests/harness")) {
-    eprintln("error: run the harness from the root of the repository");
+    eprintln!("error: run the harness from the root of the repository");
     process::exit(2);
   }
 
@@ -155,13 +155,13 @@ fn main() {
       const body = test.body;
 
       total += 1;
-      print(`test ${name} ... `);
+      print!(`test ${name} ... `);
       io::flush().unwrap_or(());
 
       match body(cx) {
-        Ok(_) => println("ok"),
+        Ok(_) => println!("ok"),
         Err(error) => {
-          println("FAILED");
+          println!("FAILED");
           failures.push(`---- ${name}\n${error}`);
         }
       }
@@ -171,10 +171,10 @@ fn main() {
   support::remove_tree(cx.temp).unwrap_or(());
 
   if !failures.is_empty() {
-    println(`\n${failures.join("\n\n")}\n`);
+    println!(`\n${failures.join("\n\n")}\n`);
   }
 
-  println(`\nharness: ${total - failures.len()} passed, ${failures.len()} failed`);
+  println!(`\nharness: ${total - failures.len()} passed, ${failures.len()} failed`);
 
   if !failures.is_empty() {
     process::exit(1);

@@ -53,7 +53,7 @@ fn flows(flag: bool) -> i32 {
     maybe = 1;
   }
 
-  println(`${maybe}`);
+  println!(`${maybe}`);
   later = 1;
   later = 2;
   flag = false;
@@ -71,7 +71,7 @@ fn flows(flag: bool) -> i32 {
 
   return never_changed;
 
-  println("unreachable");
+  println!("unreachable");
 }
 
 fn exhaustive(light: Light, value: Option<Option<bool>>, number: i32, text: String) -> i32 {
@@ -104,12 +104,12 @@ fn exhaustive(light: Light, value: Option<Option<bool>>, number: i32, text: Stri
 fn threads() {
   const list = List::from([1, 2]);
   const text = "ok";
-  const handle = thread::spawn(() => println(`${list.len()} ${text}`));
+  const handle = thread::spawn(() => println!(`${list.len()} ${text}`));
   const named = thread::spawn(threads);
   const spawn = thread::spawn;
 }
 
 fn main() {
-  println(`${flows(true)} ${exhaustive(Light::Green, None, 1, "a")}`);
+  println!(`${flows(true)} ${exhaustive(Light::Green, None, 1, "a")}`);
   threads();
 }

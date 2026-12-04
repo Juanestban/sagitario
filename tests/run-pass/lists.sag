@@ -86,27 +86,27 @@ fn main() {
   list.push(1);
   list.push(2);
   list[0] = 10;
-  println(`${list.len()} ${list[0]} ${list[2]} ${show(list)}`);
+  println!(`${list.len()} ${list[0]} ${list[2]} ${show(list)}`);
 
   const letters: List<String> = List::from(["a", "b", "c"]);
 
   letters.push("d");
-  println(`len ${letters.len()}, last ${letters[3]}, first ${letters.first().unwrap()}`);
+  println!(`len ${letters.len()}, last ${letters[3]}, first ${letters.first().unwrap()}`);
 
   const single = List::from([9]);
   const popped = single.pop();
-  println(`pop ${show_option(popped)} ${show_option(single.pop())}`);
+  println!(`pop ${show_option(popped)} ${show_option(single.pop())}`);
 
   const numbers = List::from([10, 20, 30]);
   const missing = if numbers.get(3).is_none() { "none" } else { "some" };
-  println(`get ${numbers.get(1).unwrap()} ${missing}, first ${numbers.first().unwrap()}, last ${numbers.last().unwrap()}`);
+  println!(`get ${numbers.get(1).unwrap()} ${missing}, first ${numbers.first().unwrap()}, last ${numbers.last().unwrap()}`);
   numbers.insert(0, 0);
   numbers.insert(2, 15);
   const before = show(numbers);
   const removed = numbers.remove(2);
-  println(`insert ${before}, removed ${removed} -> ${show(numbers)}`);
+  println!(`insert ${before}, removed ${removed} -> ${show(numbers)}`);
   numbers.clear();
-  println(`cleared ${numbers.len()} ${numbers.is_empty()}`);
+  println!(`cleared ${numbers.len()} ${numbers.is_empty()}`);
 
   const values = List::from([5, 3, 8, 1, 2]);
   values.sort();
@@ -114,13 +114,13 @@ fn main() {
   values.sort_by((a, b) => b.compare(a));
   const descending = show(values);
   values.reverse();
-  println(`sorted ${sorted}, desc ${descending}, reversed ${show(values)}`);
-  println(`contains ${values.contains(8)} ${values.contains(4)}, index ${show_option(values.index_of(5).map(i => i as i32))} ${show_option(values.index_of(7).map(i => i as i32))}`);
+  println!(`sorted ${sorted}, desc ${descending}, reversed ${show(values)}`);
+  println!(`contains ${values.contains(8)} ${values.contains(4)}, index ${show_option(values.index_of(5).map(i => i as i32))} ${show_option(values.index_of(7).map(i => i as i32))}`);
 
   const words = new List<String>();
   words.push("Ada");
   words.push("Grace");
-  println(`joined ${List::from(["a", "b", "c"]).join("-")}, words [${words.join("|")}]`);
+  println!(`joined ${List::from(["a", "b", "c"]).join("-")}, words [${words.join("|")}]`);
 
   // Elements are copies: a struct element changes by storing a new value.
   const points = List::from([Point { x: 1, y: 2 }]);
@@ -128,7 +128,7 @@ fn main() {
   var moved = points[0];
   moved.x = 5;
   points[0] = moved;
-  println(`points ${first.x}:${first.y} -> ${points[0].x}:${points[0].y}`);
+  println!(`points ${first.x}:${first.y} -> ${points[0].x}:${points[0].y}`);
 
   // Class instances are shared: their fields change through the list.
   const counters = List::from([new Counter(), new Counter()]);
@@ -138,22 +138,22 @@ fn main() {
   const copy = bag;
   copy.tickets.push(1);
   copy.tickets.push(2);
-  println(`counters ${counters[0].count} ${counters[1].count}, shared ${bag.tickets.len()}`);
+  println!(`counters ${counters[0].count} ${counters[1].count}, shared ${bag.tickets.len()}`);
 
   const grid = List::from([List::from([0, 0]), List::from([0, 0])]);
   grid[0][0] = 1;
   grid[1][1] = 7;
-  println(`grid ${grid[0][0]} ${grid[0][1]} / ${grid[1][0]} ${grid[1][1]}, rows ${grid.len()}`);
+  println!(`grid ${grid[0][0]} ${grid[0][1]} / ${grid[1][0]} ${grid[1][1]}, rows ${grid.len()}`);
 
   const people = List::from(["Ada", "Grace", "Alan"]);
   const count = () => people.len();
   const lengths = total(people, name => name.len() as i32);
-  println(`captured ${count()}, generic ${total(List::from([1, 2, 3]), n => n)} and ${lengths}`);
+  println!(`captured ${count()}, generic ${total(List::from([1, 2, 3]), n => n)} and ${lengths}`);
 
   const inventory = new Inventory();
   inventory.add("apple");
   inventory.add("pear");
-  println(`inventory: ${inventory.describe()}`);
+  println!(`inventory: ${inventory.describe()}`);
 
   // The length is read at every step, so elements added while iterating are visited.
   const growing = List::from([1, 2, 3]);
@@ -165,12 +165,12 @@ fn main() {
 
     seen += ` ${value}`;
   }
-  println(`growing:${seen}`);
+  println!(`growing:${seen}`);
 
   var sum = 0;
   for value in List::from([1, 2, 3, 4, 5]) {
     sum += value;
   }
   bag.tickets.push(3);
-  println(`sum ${sum}, tickets ${bag.tickets.len()}`);
+  println!(`sum ${sum}, tickets ${bag.tickets.len()}`);
 }

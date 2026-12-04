@@ -16,7 +16,7 @@ fn show(path: String) -> Result<(), io::Error> {
     line = line + ` ${byte}`;
   }
 
-  println(line);
+  println!("{}", line);
   Ok(())
 }
 
@@ -30,18 +30,18 @@ fn main() -> Result<(), io::Error> {
 
   const bytes = fs::read(file)?;
 
-  println(`${bytes.len()} ${bytes[0]} ${bytes[3]} ${bytes[4]} ${bytes[5]}`);
+  println!(`${bytes.len()} ${bytes[0]} ${bytes[3]} ${bytes[4]} ${bytes[5]}`);
 
   fs::write_bytes(file, &[1u8, 2, 3])?;
   show(file)?;
   fs::write_bytes(file, &list[2..=3])?;
   show(file)?;
   fs::write_bytes(file, &list[0..0])?;
-  println(`${fs::read(file)?.len()}`);
+  println!(`${fs::read(file)?.len()}`);
   fs::remove_file(file)?;
 
   if let Err(error) = fs::write_bytes("missing/bytes.bin", &list) {
-    println(error.message());
+    println!("{}", error.message());
   }
 
   Ok(())

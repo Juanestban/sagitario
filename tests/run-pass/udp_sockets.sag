@@ -53,11 +53,11 @@ fn main() {
   const pinged = buffer(64);
   const from = b.recv_from(&mut pinged).unwrap();
 
-  print(f"to: {text(pinged, from.0)} {from.1 == a_addr} | ");
+  print!(f"to: {text(pinged, from.0)} {from.1 == a_addr} | ");
   a.send_to(&bytes_of("tuple"), (Ipv4Addr::LOCALHOST, b_addr.port())).unwrap();
-  print(f"tuple: {receive(b)} | ");
+  print!(f"tuple: {receive(b)} | ");
   a.send_to(&bytes_of("text"), f"127.0.0.1:{b_addr.port()}").unwrap();
-  println(f"text: {receive(b)}");
+  println!(f"text: {receive(b)}");
 
   // A datagram longer than the buffer is cut to it; the rest of it is lost.
   a.send_to(&bytes_of("abcdefghij"), b_addr).unwrap();
@@ -66,7 +66,7 @@ fn main() {
   const small = buffer(4);
   const cut = b.recv_from(&mut small).unwrap().0;
 
-  println(f"cut: {cut} {text(small, cut)} | next: {receive(b)}");
+  println!(f"cut: {cut} {text(small, cut)} | next: {receive(b)}");
 
   // Connected: `send` and `recv` use the one address, and others are ignored.
   a.connect(b_addr).unwrap();
@@ -81,7 +81,7 @@ fn main() {
   const back = buffer(64);
   const back_count = a.recv(&mut back).unwrap();
 
-  print(f"connected: {text(back, back_count)} {a.peer_addr().unwrap() == b_addr} | ");
+  print!(f"connected: {text(back, back_count)} {a.peer_addr().unwrap() == b_addr} | ");
 
   const stranger = UdpSocket::bind("127.0.0.1:0").unwrap();
 
@@ -91,7 +91,7 @@ fn main() {
   const kept = buffer(64);
   const kept_count = a.recv(&mut kept).unwrap();
 
-  println(f"ignored: {text(kept, kept_count)}");
+  println!(f"ignored: {text(kept, kept_count)}");
 
   const loose = UdpSocket::bind("127.0.0.1:0").unwrap();
   const not_connected = match loose.peer_addr() {
@@ -99,7 +99,7 @@ fn main() {
     Err(error) => f"{error.kind():?}",
   };
 
-  println(f"not connected: {not_connected}");
+  println!("not connected: {not_connected}");
 
   // A socket shared with a thread that waits for datagrams.
   const server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -120,7 +120,7 @@ fn main() {
     loose.send_to(&bytes_of("four"), server_addr).unwrap();
   }
 
-  println(f"thread: 3 datagrams, {receiver.join()} bytes");
+  println!(f"thread: 3 datagrams, {receiver.join()} bytes");
 
   // IPv6, where the system has it.
   const ipv6 = match UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)) {
@@ -133,5 +133,5 @@ fn main() {
     Err(error) => if error.kind() == ErrorKind::AddrNotAvailable { "ok" } else { error.message() },
   };
 
-  println(f"ipv6: {ipv6}");
+  println!("ipv6: {ipv6}");
 }

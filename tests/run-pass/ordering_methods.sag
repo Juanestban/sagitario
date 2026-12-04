@@ -37,15 +37,15 @@ fn main() {
   const old = Version { major: 1, minor: 2 };
   const newer = Version { major: 1, minor: 9 };
 
-  println(f"{min(3, 7)} {max(3, 7)} {min("a", "b"):?} {max("a", "b"):?} {min(old, newer):?} {max(newer, old):?}");
-  println(f"{bounded(9, 1, 5)} {bounded(-2, 1, 5)} {3.clamp(1, 5)} {"z".clamp("a", "m"):?} {Version { major: 3, minor: 0 }.clamp(old, Version { major: 1, minor: 5 }):?} {bounded(4u8, 0u8, 10u8)} {2.5.clamp(1.0, 3.0)}");
-  println(f"{Ordering::Less.reverse():?} {Ordering::Equal.reverse():?} {Ordering::Greater.reverse():?} {Ordering::Equal.then(Ordering::Less):?} {Ordering::Greater.then(Ordering::Less):?} {Ordering::Equal.then_with(() => 1.compare(2)):?}");
-  println(f"{Ordering::Equal.is_eq()} {Ordering::Equal.is_ne()} {Ordering::Less.is_lt()} {Ordering::Less.is_gt()} {Ordering::Less.is_le()} {Ordering::Less.is_ge()} {Ordering::Greater.is_ge()} {Ordering::Equal.is_le()}");
+  println!(f"{min(3, 7)} {max(3, 7)} {min("a", "b"):?} {max("a", "b"):?} {min(old, newer):?} {max(newer, old):?}");
+  println!(f"{bounded(9, 1, 5)} {bounded(-2, 1, 5)} {3.clamp(1, 5)} {"z".clamp("a", "m"):?} {Version { major: 3, minor: 0 }.clamp(old, Version { major: 1, minor: 5 }):?} {bounded(4u8, 0u8, 10u8)} {2.5.clamp(1.0, 3.0)}");
+  println!(f"{Ordering::Less.reverse():?} {Ordering::Equal.reverse():?} {Ordering::Greater.reverse():?} {Ordering::Equal.then(Ordering::Less):?} {Ordering::Greater.then(Ordering::Less):?} {Ordering::Equal.then_with(() => 1.compare(2)):?}");
+  println!(f"{Ordering::Equal.is_eq()} {Ordering::Equal.is_ne()} {Ordering::Less.is_lt()} {Ordering::Less.is_gt()} {Ordering::Less.is_le()} {Ordering::Less.is_ge()} {Ordering::Greater.is_ge()} {Ordering::Equal.is_le()}");
 
   const versions = List::from([old, Version { major: 2, minor: 0 }, newer]);
 
   versions.sort_by((a, b) => a.compare(b).reverse());
-  println(f"{versions:?}");
+  println!("{versions:?}");
 
   const words = List::from(["ccc", "a", "bb"]);
 
@@ -54,5 +54,5 @@ fn main() {
   const first = Tagged { key: 1, name: "first" };
   const second = Tagged { key: 1, name: "second" };
 
-  println(f"{words:?} {min(first, second).name} {max(first, second).name}");
+  println!(f"{words:?} {min(first, second).name} {max(first, second).name}");
 }

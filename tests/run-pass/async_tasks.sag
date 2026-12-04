@@ -23,7 +23,7 @@ async fn later(name: String, millis: u64) -> String {
 
 async fn turns(name: String) {
   for i in 0..2 {
-    println(`${name}${i}`);
+    println!(`${name}${i}`);
     await task::sleep(Duration::from_millis(0));
   }
 }
@@ -74,15 +74,15 @@ async fn forever(name: String) {
   const held = `${name} is held`;
 
   await task::sleep(Duration::from_secs(3600));
-  println(held);
+  println!("{}", held);
 }
 
 async fn main() -> Result<(), String> {
   const slow = later("slow", 20);
   const fast = later("fast", 10);
 
-  println(await fast);
-  println(await slow);
+  println!("{}", await fast);
+  println!("{}", await slow);
 
   const a = turns("a");
   const b = turns("b");
@@ -92,18 +92,18 @@ async fn main() -> Result<(), String> {
 
   const shared = later("shared", 5);
 
-  println(await count("c:"));
-  println((await shared).substring(0, 6));
-  println((await shared).substring(0, 6));
-  println(`${await sum(List::from(["1", "2", "3"]))?}`);
+  println!("{}", await count("c:"));
+  println!("{}", (await shared).substring(0, 6));
+  println!("{}", (await shared).substring(0, 6));
+  println!(`${await sum(List::from(["1", "2", "3"]))?}`);
 
   match await sum(List::from(["4", "x"])) {
-    Ok(total) => println(`unexpected ${total}`),
-    Err(message) => println(message),
+    Ok(total) => println!(`unexpected ${total}`),
+    Err(message) => println!("{}", message),
   }
 
   const _waiting = forever("never");
 
-  println("done");
+  println!("done");
   Ok(())
 }

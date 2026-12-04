@@ -9,7 +9,7 @@ pub fn main() {
   const length = Meters { value: double(2) };
   const half: i32 = paths_util::half(4);
 
-  println(`${length.value} ${half} ${fs::exists("x")}`);
+  println!(`${length.value} ${half} ${fs::exists("x")}`);
 }
 
 // Inside the braces of a format string: a parameter, a variable, fields, methods and functions.
@@ -37,3 +37,15 @@ fn limit() -> i32 {
 
 // The built-in macros, with their `!` (docs/adr/0103-build-scripts-and-binding-generation.md).
 const JOINED: String = concat!("built-in ", concat!("macros ", 2));
+
+// The C types of `std::ffi`: completion after `ffi::` and hover (docs/adr/0113-the-editor-catches-up.md, Q807).
+fn to_c(value: i32) -> std::ffi::c_int {
+  value
+}
+
+/// Seconds, as a type alias (docs/adr/0114-type-aliases.md, Q811).
+type Seconds = f64;
+
+fn timeout() -> Seconds {
+  1.5
+}

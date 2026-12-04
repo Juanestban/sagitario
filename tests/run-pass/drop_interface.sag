@@ -33,7 +33,7 @@ class Noisy impl Drop {
   }
 
   pub fn drop(self) {
-    println(f"drop {self.name}");
+    println!(f"drop {self.name}");
   }
 }
 
@@ -45,7 +45,7 @@ class Outer impl Drop {
   }
 
   pub fn drop(self) {
-    println("drop outer");
+    println!("drop outer");
   }
 }
 
@@ -55,7 +55,7 @@ class Child extends Noisy {
   }
 
   pub override fn drop(self) {
-    println(f"drop child {self.name}");
+    println!(f"drop child {self.name}");
     zod.drop();
   }
 }
@@ -72,8 +72,8 @@ class Copier impl Drop {
     const me = self;
     const again = me;
 
-    println(f"copies {List::from([me, again]).len()}");
-    println("drop copied");
+    println!(f"copies {List::from([me, again]).len()}");
+    println!("drop copied");
   }
 }
 
@@ -86,7 +86,7 @@ class Node impl Drop {
   }
 
   pub fn drop(self) {
-    println("drop node");
+    println!("drop node");
   }
 }
 
@@ -97,24 +97,24 @@ fn make(name: String) -> Noisy {
 fn main() {
   const _last = new Noisy("last");
 
-  println("start");
+  println!("start");
 
   {
     const _a = new Noisy("a");
   }
 
-  println("after a");
+  println!("after a");
 
   var _b = make("b");
 
   _b = make("d");
-  println("after b");
+  println!("after b");
 
   {
     const _list = List::from([new Noisy("list 1"), new Noisy("list 2")]);
   }
 
-  println("after list");
+  println!("after list");
 
   {
     const _outer = new Outer();
@@ -136,7 +136,7 @@ fn main() {
       const _again = shared;
     }
 
-    println("shared kept");
+    println!("shared kept");
     holder.clear();
   }
 
@@ -148,6 +148,6 @@ fn main() {
   }
 
   _b = make("e");
-  println("end");
+  println!("end");
   _b = make("f");
 }

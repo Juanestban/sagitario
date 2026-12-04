@@ -72,7 +72,7 @@ pub fn main() {
   }
 
   for handle in handles {
-    println(handle.join());
+    println!("{}", handle.join());
   }
 
   // A list built by the thread: no other thread can reach it.
@@ -86,11 +86,11 @@ pub fn main() {
     list
   });
 
-  println(words.join().join(","));
+  println!("{}", words.join().join(","));
 
   const named = thread::spawn(answer);
 
-  println(`${named.join()} ${named.join()} ${twice("x").join().join("+")}`);
+  println!(`${named.join()} ${named.join()} ${twice("x").join().join("+")}`);
 
   const shape = Shape::Circle(2.0);
   const point = Point { x: 1, y: 2 };
@@ -100,7 +100,7 @@ pub fn main() {
     `${describe(shape)} Point(${point.x}, ${point.y}) inner ${inner.join()}`
   });
 
-  println(nested.join());
+  println!("{}", nested.join());
 
   // Eight threads retain and release the same string and object at once.
   const text = `shared ${config.name}`;
@@ -129,5 +129,5 @@ pub fn main() {
     total += counter.join();
   }
 
-  println(`shared ${total}`);
+  println!(`shared ${total}`);
 }

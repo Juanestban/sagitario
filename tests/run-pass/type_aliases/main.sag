@@ -1,0 +1,65 @@
+// Type aliases: another name for a type, interchangeable with it, generic, private or public,
+// imported from another module, naming other aliases and C types
+// (docs/adr/0114-type-aliases.md).
+// expect-stdout: 3.5 m
+// expect-stdout: 2 [1, 2] true
+// expect-stdout: (4, 4) Some(9)
+// expect-stdout: ok 42
+// expect-stdout: 7
+
+mod units;
+
+use pkg::units::{Meters, Pair};
+use std::ffi::c_int;
+
+type Point = Pair<i32>;
+type Distances = List<Meters>;
+type Lookup<V> = Map<String, V>;
+type Parsed = Result<i32, String>;
+type CInt = c_int;
+
+fn total(values: Distances) -> Meters {
+  var sum: Meters = 0.0;
+
+  for value in values {
+    sum += value;
+  }
+
+  sum
+}
+
+fn parse(text: String) -> Parsed {
+  match text.parse_i32() {
+    Ok(value) => Ok(value),
+    Err(_) => Err("not a number"),
+  }
+}
+
+fn twice(value: CInt) -> i32 {
+  value * 2
+}
+
+fn main() {
+  // An alias and its type are the same type.
+  const plain: f64 = total(List::from([1.5, 2.0]));
+  const lengths: Distances = new List();
+
+  lengths.push(1.0);
+  println!("{plain} m");
+
+  const names: Lookup<List<i32>> = new Map();
+
+  names.insert("a", List::from([1, 2]));
+  println!(f"{names.len() + lengths.len()} {names.get("a").unwrap():?} {names.contains_key("a")}");
+
+  const point: Point = (4, 4);
+  const squares: Option<units::Square> = Some(9);
+
+  println!("{point:?} {squares:?}");
+
+  if let Ok(value) = parse("42") {
+    println!("ok {value}");
+  }
+
+  println!(f"{twice(3) + 1}");
+}

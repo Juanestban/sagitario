@@ -69,16 +69,16 @@ fn show_result(value: Result<i32, String>) -> String {
 fn main() {
   const increment = (x: i32) => x + 1;
   const add: fn(i32, i32) -> i32 = (a, b) => a + b;
-  println(`${apply(increment, 5)} ${add(3, 4)} ${adder(3)(7)}`);
+  println!(`${apply(increment, 5)} ${add(3, 4)} ${adder(3)(7)}`);
 
   const name = "Ada";
   const greet = (greeting: String) => `${greeting}, ${name}!`;
-  println(greet("hello"));
+  println!("{}", greet("hello"));
 
   var value = 1;
   const read = () => value;
   value = 2;
-  println(`captured ${read()}, now ${value}`);
+  println!(`captured ${read()}, now ${value}`);
 
   // A captured instance is shared: its `var` fields can change.
   const counter = new Counter();
@@ -88,11 +88,11 @@ fn main() {
   tick();
   tick();
   tick();
-  println(`counter: ${counter.count}`);
+  println!(`counter: ${counter.count}`);
 
   const double = twice;
   const same: fn(i32) -> i32 = identity;
-  println(`twice: ${apply(double, 10)}, generic: ${transform(4, (n) => same(n) + 5)}`);
+  println!(`twice: ${apply(double, 10)}, generic: ${transform(4, (n) => same(n) + 5)}`);
 
   const sign = (n: i32) => {
     if n < 0 {
@@ -101,19 +101,17 @@ fn main() {
 
     if n == 0 { "zero" } else { "positive" }
   };
-  println(`sign: ${sign(-3)}, ${sign(0)}, ${sign(8)}`);
+  println!(`sign: ${sign(-3)}, ${sign(0)}, ${sign(8)}`);
 
   const some: Option<i32> = Some(3);
   const none: Option<i32> = None;
   const halves = some.and_then((n) => if n > 2 { Some(4) } else { None });
-  println(
-    `${show(some.map(n => n * 2))} ${show(none.map(n => n * 2))} ${some.unwrap_or_else(() => 0) + 2} ${none.unwrap_or_else(() => 0)} ${show(halves)} ${show(some.filter(n => n > 5))}`,
-  );
+  println!("{}", `${show(some.map(n => n * 2))} ${show(none.map(n => n * 2))} ${some.unwrap_or_else(() => 0) + 2} ${none.unwrap_or_else(() => 0)} ${show(halves)} ${show(some.filter(n => n > 5))}`,);
 
   const good: Result<i32, String> = Ok(4);
   const bad: Result<i32, String> = Err("bad");
   const recovered = bad.unwrap_or_else((message) => message.len() as i32 - 4);
-  println(`${show_result(good.map(n => n * 2))} ${show_result(bad.map_err(message => message + "!"))} ${good.and_then(minus_three).unwrap()} ${recovered}`);
+  println!(`${show_result(good.map(n => n * 2))} ${show_result(bad.map_err(message => message + "!"))} ${good.and_then(minus_three).unwrap()} ${recovered}`);
 
   const clicks = new Counter();
   const button = new Button((target) => {
@@ -121,5 +119,5 @@ fn main() {
   });
   button.on_click(clicks);
   button.on_click(clicks);
-  println(`button: clicked ${clicks.count} times`);
+  println!(`button: clicked ${clicks.count} times`);
 }

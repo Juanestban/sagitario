@@ -40,7 +40,7 @@ fn main() {
     worker.join();
   }
 
-  println(f"guarded: {total.get()}");
+  println!(f"guarded: {total.get()}");
 
   // The lock is held while the guard lives, and released at the end of its scope.
   const cell = new Mutex(3);
@@ -49,16 +49,16 @@ fn main() {
     const guard = cell.lock();
     const other = thread::spawn(() => shown(cell.try_lock()));
 
-    print(f"held: {shown(cell.try_lock())} {other.join()} | ");
+    print!(f"held: {shown(cell.try_lock())} {other.join()} | ");
     guard.set(3);
   }
 
   // A guard that is a temporary is released at the end of its statement.
   const released = shown(cell.try_lock());
 
-  println(f"released: {released} {cell.get()}");
+  println!(f"released: {released} {cell.get()}");
   cell.lock().set(5);
-  println(f"temporary: {cell.get()} {shown(cell.try_lock())}");
+  println!(f"temporary: {cell.get()} {shown(cell.try_lock())}");
 
   // A producer notifies the condition; the consumer waits while the value is below 10.
   const level = new Mutex(0);
@@ -74,7 +74,7 @@ fn main() {
   const reached = changed.wait_while(level.lock(), (value) => value < 10).get();
 
   producer.join();
-  print(f"condvar: {reached} | ");
+  print!("condvar: {reached} | ");
 
   // Nobody notifies: the time runs out.
   {
@@ -82,7 +82,7 @@ fn main() {
     const silent = new Condvar();
     const waited = silent.wait_timeout(quiet.lock(), Duration::from_millis(20));
 
-    print(f"timed out: {waited.1.timed_out()} {waited.0.get()} | ");
+    print!(f"timed out: {waited.1.timed_out()} {waited.0.get()} | ");
   }
 
   const flag = new Mutex(0);
@@ -94,7 +94,7 @@ fn main() {
   });
   const done = ready.wait_timeout_while(flag.lock(), Duration::from_secs(10), (value) => value == 0);
 
-  println(f"while: {done.1.timed_out()} {done.0.get()}");
+  println!(f"while: {done.1.timed_out()} {done.0.get()}");
   setter.join();
 
   // `notify_one` wakes the waiting threads one at a time.
@@ -126,7 +126,7 @@ fn main() {
     waiter.join();
   }
 
-  println(f"notified: {arrived.get()}");
+  println!(f"notified: {arrived.get()}");
 
   // Many readers at once; a writer waits for them.
   const shared = new RwLock(7);
@@ -140,7 +140,7 @@ fn main() {
     };
     const reader = thread::spawn(() => shared.get());
 
-    print(f"rwlock: {(first.get() + second.get()) / 7} readers {writing} {reader.join()} | ");
+    print!(f"rwlock: {(first.get() + second.get()) / 7} readers {writing} {reader.join()} | ");
   }
 
   const after = match shared.try_write() {
@@ -152,9 +152,9 @@ fn main() {
 
   const writer = shared.write();
 
-  print(f"after: {after} | updated: {writer.get()} ");
+  print!(f"after: {after} | updated: {writer.get()} ");
   writer.set(9);
-  println(f"{writer.get()}");
+  println!(f"{writer.get()}");
 
   // Eight threads meet twice; one of them leads each time.
   const barrier = new Barrier(8);
@@ -186,5 +186,5 @@ fn main() {
     }
   }
 
-  println(f"barrier: {leaders.load(Ordering::SeqCst)} {second_leaders} | {meetings.load(Ordering::SeqCst)} arrived");
+  println!(f"barrier: {leaders.load(Ordering::SeqCst)} {second_leaders} | {meetings.load(Ordering::SeqCst)} arrived");
 }

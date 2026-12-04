@@ -174,13 +174,13 @@ async fn main() {
   const counter = new Counter();
 
   await counter.add(2);
-  println(`counter ${await counter.add(1)}`);
+  println!(`counter ${await counter.add(1)}`);
 
   const point = Point { x: 1, y: 2 };
   const doubled = await point.doubled();
 
-  println(`point (${doubled.x}, ${doubled.y})`);
-  println(`point stays (${point.x}, ${point.y})`);
+  println!(`point (${doubled.x}, ${doubled.y})`);
+  println!(`point stays (${point.x}, ${point.y})`);
 
   const shapes = List::from([Shape::Square(2), Shape::Rect { w: 2, h: 4 }]);
   var total = 0;
@@ -189,7 +189,7 @@ async fn main() {
     total += await shape.area();
   }
 
-  println(`shape ${total}`);
+  println!(`shape ${total}`);
 
   const speakers = new List<Speaker>();
 
@@ -197,24 +197,24 @@ async fn main() {
   speakers.push(Dog { label: "Rex" });
 
   for speaker in speakers {
-    println(await speaker.speak());
+    println!("{}", await speaker.speak());
   }
 
   for speaker in speakers {
-    println(await speaker.greet());
+    println!("{}", await speaker.greet());
   }
 
-  println(`largest ${await largest(List::from([3, 9, 4]))}`);
-  println(`largest ${await largest(List::from(["a", "b"]))}`);
+  println!(`largest ${await largest(List::from([3, 9, 4]))}`);
+  println!(`largest ${await largest(List::from(["a", "b"]))}`);
 
   const f = double;
 
-  println(`twice ${await f(4)}`);
-  println(`applied ${await apply(double, 3) + 1} ${await apply((n) => double(n), 5)}`);
+  println!(`twice ${await f(4)}`);
+  println!(`applied ${await apply(double, 3) + 1} ${await apply((n) => double(n), 5)}`);
 
   const made = await Counter::make(5);
 
-  println(`made ${made.count}`);
+  println!(`made ${made.count}`);
 
   const animals = new List<Animal>();
 
@@ -222,6 +222,6 @@ async fn main() {
   animals.push(new Lion());
 
   for animal in animals {
-    println(await animal.describe());
+    println!("{}", await animal.describe());
   }
 }

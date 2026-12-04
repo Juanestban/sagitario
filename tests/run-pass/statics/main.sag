@@ -67,19 +67,19 @@ fn read(value: &i32) -> i32 {
 }
 
 fn main() {
-  println(f"{WIDTH} {config::scaled_width()} {TITLE}");
-  println("before the mode");
+  println!(f"{WIDTH} {config::scaled_width()} {TITLE}");
+  println!("before the mode");
 
   const mode = config::MODE.get();
 
   config::MODE.set("fullscreen");
-  println(f"{mode} {config::MODE.get()}");
-  println(f"origin ({ORIGIN.x}, {ORIGIN.y}) and {ORIGIN.x + ORIGIN.y}, {LIMITS.span()}");
+  println!(f"{mode} {config::MODE.get()}");
+  println!(f"origin ({ORIGIN.x}, {ORIGIN.y}) and {ORIGIN.x + ORIGIN.y}, {LIMITS.span()}");
 
   match SETTING {
-    Some(Setting::On(text)) => println(f"Optional settings: {text}"),
-    Some(Setting::Off) => println("off"),
-    None => println("none"),
+    Some(Setting::On(text)) => println!("Optional settings: {text}"),
+    Some(Setting::Off) => println!("off"),
+    None => println!("none"),
   }
 
   const handles = new List<thread::JoinHandle<()>>();
@@ -98,6 +98,6 @@ fn main() {
     handle.join();
   }
 
-  println(f"{HITS.load(Ordering::SeqCst)} hits, {LOG.get().len()} dots, computed once: {INITS.load(Ordering::SeqCst) == 1}");
-  println(f"answer {ANSWER}, borrowed {read(&ANSWER)}");
+  println!(f"{HITS.load(Ordering::SeqCst)} hits, {LOG.get().len()} dots, computed once: {INITS.load(Ordering::SeqCst) == 1}");
+  println!(f"answer {ANSWER}, borrowed {read(&ANSWER)}");
 }

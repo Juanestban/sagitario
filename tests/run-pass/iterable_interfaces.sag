@@ -57,16 +57,16 @@ fn main() {
   const parts = List::from(["1", "2", "3"]);
 
   for n in three {
-    print(f"{n} ");
+    print!("{n} ");
   }
 
-  print("| ");
+  print!("| ");
 
   for n in new Bag(List::from([10, 20])) {
-    print(f"{n} ");
+    print!("{n} ");
   }
 
-  println(f"| {total(three)} {total(List::from([1, 2, 3]))} {total([3, 3])}");
+  println!(f"| {total(three)} {total(List::from([1, 2, 3]))} {total([3, 3])}");
 
   const bag: Bag = List::from([3, 1, 2]).iter().collect();
   const built: Bag = build(3);
@@ -75,11 +75,11 @@ fn main() {
   const map: Map<String, i32> = List::from([("a", 1)]).iter().collect();
   const parsed: Result<List<i32>, String> = parts.iter().take(2).map((s) => s.parse_i32()).collect();
 
-  println(f"{bag:?} {built:?} {list.iter().map((n) => n + 1).collect():?} {text} {map:?} {parsed:?}");
+  println!(f"{bag:?} {built:?} {list.iter().map((n) => n + 1).collect():?} {text} {map:?} {parsed:?}");
 
   const doubled: List<i32> = make(List::from([4, 5]));
   const chars: String = List::from(['x', 'y']).iter().collect();
   const single: Bag = make(List::from([7]));
 
-  println(f"{first_of(bag)} {doubled:?} {chars:?} {single:?}");
+  println!(f"{first_of(bag)} {doubled:?} {chars:?} {single:?}");
 }

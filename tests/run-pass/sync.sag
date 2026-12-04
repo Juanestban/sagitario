@@ -47,15 +47,15 @@ pub fn main() {
     worker.join();
   }
 
-  println(`atomic ${counter.load(Ordering::SeqCst)} mutex ${total.get()} updates ${updates.load(Ordering::SeqCst)}`);
-  println(`log has ${log.get().split("[").len() - 1} entries`);
+  println!(`atomic ${counter.load(Ordering::SeqCst)} mutex ${total.get()} updates ${updates.load(Ordering::SeqCst)}`);
+  println!(`log has ${log.get().split("[").len() - 1} entries`);
 
   const cell = new AtomicI32(5);
   const before = cell.swap(9, Ordering::SeqCst);
   const first = cell.compare_exchange(9, 10, Ordering::SeqCst, Ordering::SeqCst);
   const second = cell.compare_exchange(9, 11, Ordering::SeqCst, Ordering::SeqCst);
 
-  println(`swap ${before} -> 9, exchange ${show(first)} then ${show(second)}`);
+  println!(`swap ${before} -> 9, exchange ${show(first)} then ${show(second)}`);
 
   const small = new AtomicI32(2147483647);
   const unsigned = new AtomicU32(0);
@@ -67,18 +67,18 @@ pub fn main() {
   const wrapped = new AtomicU32(4294967295);
 
   wrapped.fetch_add(1, Ordering::SeqCst);
-  println(`wrap ${small.load(Ordering::SeqCst)} ${unsigned.swap(4294967295, Ordering::SeqCst)} ${wrapped.load(Ordering::SeqCst)}`);
+  println!(`wrap ${small.load(Ordering::SeqCst)} ${unsigned.swap(4294967295, Ordering::SeqCst)} ${wrapped.load(Ordering::SeqCst)}`);
 
   const flag = new AtomicBool(false);
   const was = flag.swap(true, Ordering::SeqCst);
 
-  println(`flag ${flag.load(Ordering::SeqCst)} ${was}, ${showb(flag.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst))} ${showb(flag.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst))}`);
+  println!(`flag ${flag.load(Ordering::SeqCst)} ${was}, ${showb(flag.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst))} ${showb(flag.compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst))}`);
 
   const config = new Mutex(new Config("v1", 1));
   const reader = thread::spawn(() => config.get().version);
 
   config.set(new Config("v2", reader.join() + 2));
-  println(`config ${config.get().name} ${config.get().version}`);
+  println!(`config ${config.get().name} ${config.get().version}`);
 }
 
 fn show(result: Result<i32, i32>) -> String {

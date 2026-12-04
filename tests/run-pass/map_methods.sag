@@ -16,19 +16,19 @@ fn main() {
     counts.upsert(word, 1, (n) => n + 1);
   }
 
-  println(f"{counts:?}");
-  println(f"{counts.update("a", (n) => n * 10)} {counts.update("z", (n) => n)} {counts.get("a"):?}");
-  println(f"{counts.get_or_insert("d", 7)} {counts.get_or_insert("a", 0)} {counts.len()}");
+  println!("{counts:?}");
+  println!(f"{counts.update("a", (n) => n * 10)} {counts.update("z", (n) => n)} {counts.get("a"):?}");
+  println!(f"{counts.get_or_insert("d", 7)} {counts.get_or_insert("a", 0)} {counts.len()}");
   counts.retain((key, value) => key != "b" && value < 20);
-  println(f"{counts:?}");
+  println!("{counts:?}");
 
   const ages = Map::from(List::from([("Ada", 36), ("Alan", 41), ("Ada", 37)]));
 
-  println(f"{ages:?} {ages.iter().collect():?}");
+  println!(f"{ages:?} {ages.iter().collect():?}");
   ages.extend(List::from([("Grace", 85)]).iter());
 
   for (name, age) in ages.iter() {
-    println(f"{name}: {age}");
+    println!("{name}: {age}");
   }
 
   assert_eq(ages, Map::from(List::from([("Grace", 85), ("Alan", 41), ("Ada", 37)])));

@@ -291,7 +291,7 @@ static void sag_drop_env0(sag_object *object) {
   sag_object_release(env->c0);
   sag_string_release(env->c1);
 }
-typedef struct sag_env1 { sag_object header; sag_object * c0; uint32_t state; sag_object * l1; sag_object * l2; bool l3; sag_fnval l4; sag_string l5; } sag_env1;
+typedef struct sag_env1 { sag_object header; sag_object * c0; uint32_t state; sag_object * l1; sag_object * l2; bool l3; sag_fnval l4; sag_string l5; sag_string l6; } sag_env1;
 static void sag_drop_env1(sag_object *object) {
   sag_env1 *env = (sag_env1 *)object;
   sag_object_release(env->c0);
@@ -704,7 +704,14 @@ static void sag_fn_782(sag_object *l0) {
   }
   sag_resume1:;
   sag_f->l5 = sag_fn_786(sag_f->l2);
-  sag_println(sag_f->l5);
+  {
+    sag_sb sag_template;
+    sag_sb_init(&sag_template);
+    sag_sb_push_str(&sag_template, sag_f->l5);
+    sag_f->l6 = sag_sb_finish(&sag_template);
+  }
+  sag_println(sag_f->l6);
+  sag_string_release(sag_f->l6);
   sag_string_release(sag_f->l5);
   sag_object_release(sag_f->l2);
   sag_object_release(sag_f->l1);

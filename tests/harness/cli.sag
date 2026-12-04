@@ -318,20 +318,7 @@ fn check_follows_the_target_of_cfg(cx: Context) -> Result<(), String> {
 
   support::write_file(
     file,
-    "@cfg(all(target_os = \"android\", target_pointer_width = \"32\"))
-fn width() -> i32 {
-  \"thirty-two\"
-}
-
-@cfg(not(all(target_os = \"android\", target_pointer_width = \"32\")))
-fn width() -> i32 {
-  64
-}
-
-pub fn main() {
-  println(f\"{width()}\");
-}
-",
+    "@cfg(all(target_os = \"android\", target_pointer_width = \"32\"))\nfn width() -> i32 {\n  \"thirty-two\"\n}\n\n@cfg(not(all(target_os = \"android\", target_pointer_width = \"32\")))\nfn width() -> i32 {\n  64\n}\n\npub fn main() {\n  println!(f\"{width()}\");\n}\n",
   )?;
 
   support::expect_success("sag check", sag(cx, List::from(["check", file]))?)?;
@@ -355,7 +342,7 @@ fn checks_deeply_nested_code(cx: Context) -> Result<(), String> {
   const dir = cx.temp_dir("deep")?;
   const file = path::join(dir, "deep.sag");
 
-  support::write_file(file, `fn test(c: u32) -> bool {\n  ${body}\n}\n\npub fn main() {\n  println(\`\${test(5)}\`);\n}\n`)?;
+  support::write_file(file, `fn test(c: u32) -> bool {\n  ${body}\n}\n\npub fn main() {\n  println!(\`\${test(5)}\`);\n}\n`)?;
 
   const ran = sag(cx, List::from(["check", file]))?;
 
@@ -386,7 +373,7 @@ fn an_undefined_c_function_is_an_error_of_the_program(cx: Context) -> Result<(),
   const dir = cx.temp_dir("undefined-c-function")?;
   const file = path::join(dir, "missing.sag");
 
-  support::write_file(file, "extern \"C\" {\n  fn no_library_defines_this() -> i32;\n}\n\nfn main() {\n  println(f\"{unsafe { no_library_defines_this() }}\");\n}\n")?;
+  support::write_file(file, "extern \"C\" {\n  fn no_library_defines_this() -> i32;\n}\n\nfn main() {\n  println!(f\"{unsafe { no_library_defines_this() }}\");\n}\n")?;
 
   const ran = sag(cx, List::from(["build", file, "--output", path::join(dir, "missing")]))?;
 

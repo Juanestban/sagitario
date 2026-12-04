@@ -15,9 +15,9 @@ use std::task;
 use std::time::Duration;
 
 async fn step(name: String, millis: u64) -> String {
-  println(`${name} starts`);
+  println!(`${name} starts`);
   await task::sleep(Duration::from_millis(millis));
-  println(`${name} ends`);
+  println!(`${name} ends`);
   name
 }
 
@@ -36,8 +36,8 @@ async fn three() -> i32 {
 fn main() {
   const started = step("started", 1);
 
-  println("main goes on");
-  println(task::block_on(both()));
-  println(task::block_on(started));
-  println(`${task::block_on(three())}`);
+  println!("main goes on");
+  println!("{}", task::block_on(both()));
+  println!("{}", task::block_on(started));
+  println!(`${task::block_on(three())}`);
 }

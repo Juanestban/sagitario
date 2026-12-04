@@ -114,35 +114,35 @@ fn main() {
   const v2 = Version { major: 1, minor: 10 };
   const v3 = Version { major: 1, minor: 4 };
 
-  println(f"{v1 < v2} {v1 <= v3} {v2 > v1} {v1 >= v2} {v1 == v3} {v1 != v2}");
-  println(order(v1, v2));
-  println(order(3, 3));
-  println(order("b", "a"));
+  println!(f"{v1 < v2} {v1 <= v3} {v2 > v1} {v1 >= v2} {v1 == v3} {v1 != v2}");
+  println!("{}", order(v1, v2));
+  println!("{}", order(3, 3));
+  println!("{}", order("b", "a"));
 
   const m = max_of(v1, v2);
-  println(f"{m.minor} {max_of(4, 9)} {max_of("x", "abc")}");
+  println!(f"{m.minor} {max_of(4, 9)} {max_of("x", "abc")}");
 
   const p = Point { x: 1, y: 2 };
-  println(f"{p == Point { x: 1, y: 2 }} {p != p} {same(p, Point { x: 0, y: 2 })} {same(5, 5)}");
-  println(f"{Shape::Circle(1.0) == Shape::Circle(1.0)} {Shape::Circle(1.0) == Shape::Square(1.0)}");
-  println(f"{Light::Red == Light::Green} {Plain::A == Plain::B} {Plain::A == Plain::A}");
+  println!(f"{p == Point { x: 1, y: 2 }} {p != p} {same(p, Point { x: 0, y: 2 })} {same(5, 5)}");
+  println!(f"{Shape::Circle(1.0) == Shape::Circle(1.0)} {Shape::Circle(1.0) == Shape::Square(1.0)}");
+  println!(f"{Light::Red == Light::Green} {Plain::A == Plain::B} {Plain::A == Plain::A}");
 
   // Classes keep identity, even with `Eq`.
   const a = new Node(1);
   const b = new Node(1);
-  println(f"{a == b} {a == a} {a.equals(b)}");
+  println!(f"{a == b} {a == a} {a.equals(b)}");
 
   const versions = List::from([v2, v1, Version { major: 0, minor: 9 }]);
   versions.sort();
-  println(f"{versions[0].minor} {versions[1].minor} {versions[2].minor}");
+  println!(f"{versions[0].minor} {versions[1].minor} {versions[2].minor}");
 
   const low = Rank { value: 1 };
   const high = Rank { value: 2 };
 
-  println(f"{low < high} {low == high} {low.equals(low)} {low.compare(high) == Ordering::Less}");
+  println!(f"{low < high} {low == high} {low.equals(low)} {low.compare(high) == Ordering::Less}");
 
   const ranks = List::from([high, low]);
 
   ranks.sort();
-  println(f"{ranks[0].value} {ranks.contains(high)}");
+  println!(f"{ranks[0].value} {ranks.contains(high)}");
 }

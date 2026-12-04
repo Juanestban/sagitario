@@ -45,14 +45,14 @@ fn resolves(path: CString) -> bool {
 }
 
 fn main() {
-  println(f"{unsafe { absolute(-7) }} {unsafe { abs(-7) }}");
+  println!(f"{unsafe { absolute(-7) }} {unsafe { abs(-7) }}");
 
   const text = CString::new("hola!").unwrap();
 
-  println(f"{unsafe { length(text.as_ptr()) }} {unsafe { length(text.as_ptr()) }}");
-  println(f"{resolves(CString::new(".").unwrap())}");
+  println!(f"{unsafe { length(text.as_ptr()) }} {unsafe { length(text.as_ptr()) }}");
+  println!(f"{resolves(CString::new(".").unwrap())}");
 
   const pointer: unsafe extern "C" fn(c_int) -> c_int = absolute;
 
-  println(f"{unsafe { pointer(-9) }}");
+  println!(f"{unsafe { pointer(-9) }}");
 }

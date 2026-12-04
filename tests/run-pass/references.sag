@@ -155,87 +155,87 @@ fn append(text: &mut String, more: &String) {
 fn main() {
   const v = Vec2 { x: 3, y: 4 };
 
-  println(`length ${length(&v) / 5}`);
+  println!(`length ${length(&v) / 5}`);
 
   var w = Vec2 { x: 3, y: 4 };
 
   scale(&mut w, 2);
-  println(`scaled ${w.x} ${w.y}`);
+  println!(`scaled ${w.x} ${w.y}`);
 
   var pair = Pair { first: Vec2 { x: 6, y: 8 }, second: Vec2 { x: 0, y: 0 } };
 
   move_by(&mut pair.first, 1);
-  println(`moved ${pair.first.x} ${pair.first.y}`);
+  println!(`moved ${pair.first.x} ${pair.first.y}`);
   reset(&mut pair.first);
-  println(`reset ${pair.first.x} ${pair.first.y}`);
+  println!(`reset ${pair.first.x} ${pair.first.y}`);
 
   var a = 1;
   var b = 2;
 
   swap(&mut a, &mut b);
-  println(`swapped ${a} ${b}`);
+  println!(`swapped ${a} ${b}`);
 
   var numbers = List::from([1, 2]);
   var total = 0usize;
 
   count(&mut numbers, &mut total);
-  println(`counted ${total} [${numbers.map((n) => `${n}`).collect().join(", ")}]`);
+  println!(`counted ${total} [${numbers.map((n) => `${n}`).collect().join(", ")}]`);
 
   const first = "Ada";
 
-  println(`name ${full_name(&first, &"Lovelace")}`);
-  println(`grid ${sum(&[2, 3, 4])}`);
-  println(`temporary ${square(&5)}`);
+  println!(`name ${full_name(&first, &"Lovelace")}`);
+  println!(`grid ${sum(&[2, 3, 4])}`);
+  println!(`temporary ${square(&5)}`);
 
   const player = new Player("Grace", 100);
 
   hurt(&mut player.health, 30);
-  println(`health ${player.health}`);
-  println(`generic ${show(&42)}`);
+  println!(`health ${player.health}`);
+  println!(`generic ${show(&42)}`);
 
   const apply = (p: &Vec2) => p.x + p.y;
 
   const applied = apply(&Vec2 { x: 5, y: 7 });
 
-  println(`lambda ${applied}`);
+  println!(`lambda ${applied}`);
 
   var other = new Player("Grace", 10);
 
-  println(`player ${describe(&other)}`);
+  println!(`player ${describe(&other)}`);
   rename(&mut other);
-  println(`replaced ${other.name}`);
-  println(`${pass_on(&v)}`);
+  println!(`replaced ${other.name}`);
+  println!(`${pass_on(&v)}`);
 
   var relent = Vec2 { x: 1, y: 2 };
 
   double_twice(&mut relent);
   // `scale` doubled it; then `relent.x + 2` and `relent.y + 2`.
   move_by(&mut relent, 2);
-  println(`relent ${relent.x} ${relent.y}`);
+  println!(`relent ${relent.x} ${relent.y}`);
 
   var pair2 = Pair { first: Vec2 { x: 0, y: 0 }, second: Vec2 { x: 1, y: 2 } };
 
   copy_into(&mut pair2.first, &pair2.second);
-  println(`disjoint ${pair2.first.x} ${pair2.first.y}`);
+  println!(`disjoint ${pair2.first.x} ${pair2.first.y}`);
 
   const shape: Shape = Square { side: 3 };
 
-  println(`shape ${shape.grow(&2)}`);
+  println!(`shape ${shape.grow(&2)}`);
 
   const counter = new Counter(&10);
   var amount = 5;
 
   counter.add(&mut amount);
-  println(`counter ${counter.total + amount}`);
+  println!(`counter ${counter.total + amount}`);
 
   var cell = 4;
   const pointer = &raw mut cell;
 
   unsafe { hurt(&mut *pointer, -5); }
-  println(`pointer ${cell}`);
+  println!(`pointer ${cell}`);
 
   var text = "hello";
 
   append(&mut text, &"world");
-  println(`text ${text.len()} ${text}`);
+  println!(`text ${text.len()} ${text}`);
 }

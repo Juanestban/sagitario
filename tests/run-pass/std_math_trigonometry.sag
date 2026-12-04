@@ -23,15 +23,15 @@ fn close32(a: f32, b: f32) -> bool {
 }
 
 fn main() {
-  println(`sin ${0.0.sin()} ${close((PI / 2.0).sin(), 1.0)} ${PI.sin().abs() < 1e-15} nan ${INFINITY.sin().is_nan()}`);
-  println(`cos ${0.0.cos()} ${close((PI / 3.0).cos(), 0.5)} tan ${0.0.tan()} ${close((PI / 4.0).tan(), 1.0)} nan ${NEG_INFINITY.cos().is_nan() && NAN.tan().is_nan()}`);
-  println(`asin ${close(1.0.asin(), PI / 2.0)} nan ${2.0.asin().is_nan()} acos ${close((-1.0).acos(), PI)} nan ${(-1.5).acos().is_nan()} atan ${close(1.0.atan(), PI / 4.0)} ${close(INFINITY.atan(), PI / 2.0)}`);
-  println(`atan2 ${close(1.0.atan2(1.0), PI / 4.0)} ${close((-1.0).atan2(-1.0), -3.0 * PI / 4.0)} ${0.0.atan2(-0.0) == PI && (-0.0).atan2(-0.0) == -PI} ${0.0.atan2(0.0)} ${(-0.0).atan2(0.0)} ${close(1.0.atan2(0.0), PI / 2.0)}`);
-  println(`hyperbolic ${0.0.sinh()} ${0.0.cosh()} ${0.0.tanh()} ${close(1.0.sinh(), (E - 1.0 / E) / 2.0)} ${close(1.0.cosh(), (E + 1.0 / E) / 2.0)} ${INFINITY.tanh()} ${NEG_INFINITY.tanh()} ${1000.0.cosh()}`);
-  println(`degrees ${PI.to_degrees()} ${close(180.0.to_radians(), PI)} ${close(90.0.to_radians().sin(), 1.0)} ${close((-45.0).to_radians().to_degrees(), -45.0)}`);
+  println!(`sin ${0.0.sin()} ${close((PI / 2.0).sin(), 1.0)} ${PI.sin().abs() < 1e-15} nan ${INFINITY.sin().is_nan()}`);
+  println!(`cos ${0.0.cos()} ${close((PI / 3.0).cos(), 0.5)} tan ${0.0.tan()} ${close((PI / 4.0).tan(), 1.0)} nan ${NEG_INFINITY.cos().is_nan() && NAN.tan().is_nan()}`);
+  println!(`asin ${close(1.0.asin(), PI / 2.0)} nan ${2.0.asin().is_nan()} acos ${close((-1.0).acos(), PI)} nan ${(-1.5).acos().is_nan()} atan ${close(1.0.atan(), PI / 4.0)} ${close(INFINITY.atan(), PI / 2.0)}`);
+  println!(`atan2 ${close(1.0.atan2(1.0), PI / 4.0)} ${close((-1.0).atan2(-1.0), -3.0 * PI / 4.0)} ${0.0.atan2(-0.0) == PI && (-0.0).atan2(-0.0) == -PI} ${0.0.atan2(0.0)} ${(-0.0).atan2(0.0)} ${close(1.0.atan2(0.0), PI / 2.0)}`);
+  println!(`hyperbolic ${0.0.sinh()} ${0.0.cosh()} ${0.0.tanh()} ${close(1.0.sinh(), (E - 1.0 / E) / 2.0)} ${close(1.0.cosh(), (E + 1.0 / E) / 2.0)} ${INFINITY.tanh()} ${NEG_INFINITY.tanh()} ${1000.0.cosh()}`);
+  println!(`degrees ${PI.to_degrees()} ${close(180.0.to_radians(), PI)} ${close(90.0.to_radians().sin(), 1.0)} ${close((-45.0).to_radians().to_degrees(), -45.0)}`);
 
   const quarter: f32 = math::PI as f32 / 4.0;
-  println(`f32 ${close32((quarter * 2.0).sin(), 1.0)} ${close32(quarter.tan(), 1.0)} ${close32(1.0f32.atan2(1.0), quarter)} ${close32(90.0f32.to_radians(), quarter * 2.0) && close32(0.5f32.tanh(), 0.46211717)} ${(math::PI as f32).to_degrees()}`);
+  println!(`f32 ${close32((quarter * 2.0).sin(), 1.0)} ${close32(quarter.tan(), 1.0)} ${close32(1.0f32.atan2(1.0), quarter)} ${close32(90.0f32.to_radians(), quarter * 2.0) && close32(0.5f32.tanh(), 0.46211717)} ${(math::PI as f32).to_degrees()}`);
 
   const checks = List::from([
     close(math::sin(PI / 6.0), 0.5),
@@ -53,5 +53,5 @@ fn main() {
     line = line + ` ${check}`;
   }
 
-  println(line);
+  println!("{}", line);
 }

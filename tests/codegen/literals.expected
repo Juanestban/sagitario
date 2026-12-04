@@ -499,6 +499,7 @@ static void sag_fn_1(void) {
   int32_t l22 = 0;
   bool l23 = 0;
   sag_string l24 = {0};
+  sag_string l25 = {0};
 #line 27 "tests/codegen/literals.sag"
   {
     sag_sb sag_template;
@@ -634,7 +635,14 @@ static void sag_fn_1(void) {
   sag_string_release(l24);
   sag_string_release(l21);
 #line 40 "tests/codegen/literals.sag"
-  sag_println(sag_string_from_static((const char *)sag_text_0, 4097));
+  {
+    sag_sb sag_template;
+    sag_sb_init(&sag_template);
+    sag_sb_push_str(&sag_template, sag_string_from_static((const char *)sag_text_0, 4097));
+    l25 = sag_sb_finish(&sag_template);
+  }
+  sag_println(l25);
+  sag_string_release(l25);
 }
 
 void sag_fn_770(int32_t l0, int8_t const* const* l1) {

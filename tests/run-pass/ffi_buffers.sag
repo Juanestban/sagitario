@@ -66,7 +66,7 @@ fn main() {
   devices.resize(count as usize, 0);
   count_devices(&raw mut count, devices.as_mut_ptr());
 
-  println(`${count} ${devices[0]} ${devices[2]} ${devices.len()}`);
+  println!(`${count} ${devices[0]} ${devices[2]} ${devices.len()}`);
 
   var extent = Extent { width: 1, height: 2 };
   const info = Info { next: 0 as *const c_void, extent: Extent { width: 640, height: 480 } };
@@ -75,32 +75,32 @@ fn main() {
     memcpy(&raw mut extent as *mut c_void, &raw const info.extent as *const c_void, mem::size_of<Extent>());
   }
 
-  println(`${extent.width} ${extent.height}`);
+  println!(`${extent.width} ${extent.height}`);
 
   var numbers = [1, 2, 3, 4];
 
   unsafe { memset(&raw mut numbers[2] as *mut c_void, 0, 8); }
 
-  println(`${numbers[0]} ${numbers[1]} ${numbers[2]} ${numbers[3]}`);
+  println!(`${numbers[0]} ${numbers[1]} ${numbers[2]} ${numbers[3]}`);
 
   const chain = Info { next: &raw const info as *const c_void, extent: Extent { width: 0, height: 0 } };
   const first = unsafe { *(chain.next as *const Info) };
 
   devices.resize(1, 0);
 
-  println(`${first.extent.width} ${devices.len()}`);
+  println!(`${first.extent.width} ${devices.len()}`);
 
   write_blob("blob.bin", List::from([97u8, 98, 99, 0, 255, 1]));
 
   match fs::read("blob.bin") {
-    Ok(bytes) => println(`${bytes.len()} ${bytes[0]} ${bytes[3]} ${bytes[4]} ${bytes[5]}`),
-    Err(error) => println(error.message()),
+    Ok(bytes) => println!(`${bytes.len()} ${bytes[0]} ${bytes[3]} ${bytes[4]} ${bytes[5]}`),
+    Err(error) => println!("{}", error.message()),
   }
 
   fs::remove_file("blob.bin").unwrap();
 
   match fs::read("missing.bin") {
-    Ok(_) => println("unexpected"),
-    Err(error) => println(error.message()),
+    Ok(_) => println!("unexpected"),
+    Err(error) => println!("{}", error.message()),
   }
 }

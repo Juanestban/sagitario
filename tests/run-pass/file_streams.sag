@@ -65,7 +65,7 @@ fn main() -> Result<(), io::Error> {
 
   word.resize(5, 0);
   reader.read_exact(&mut word)?;
-  println(f"{text} | {String::from_utf8(word).unwrap()} | {end}");
+  println!(f"{text} | {String::from_utf8(word).unwrap()} | {end}");
 
   {
     // Closed by its `drop` at the end of this block.
@@ -82,7 +82,7 @@ fn main() -> Result<(), io::Error> {
 
   const cut = both.read_to_string()?;
 
-  println(f"{appended} | {cut}");
+  println!("{appended} | {cut}");
 
   // Overwriting from the start, then reading back through a `Read` value.
   both.seek(SeekFrom::Start(0))?;
@@ -94,7 +94,7 @@ fn main() -> Result<(), io::Error> {
   const target = File::create("copy.txt")?;
   const copied = copy(File::open(path)?, target)?;
 
-  println(f"{again} | {fs::read_to_string("copy.txt")?.len()} | copied {copied}");
+  println!(f"{again} | {fs::read_to_string("copy.txt")?.len()} | copied {copied}");
 
   const closed = File::open(path)?;
 
@@ -109,13 +109,13 @@ fn main() -> Result<(), io::Error> {
     },
   };
 
-  println(f"{kind(File::open("missing.txt"))} {kind(OpenOptions::new().write(true).create_new(true).open(path))} {kind(OpenOptions::new().open(path))} {kind(OpenOptions::new().append(true).truncate(true).open(path))} {kind(OpenOptions::new().append(true).open("absent.txt"))} {after_close}");
+  println!(f"{kind(File::open("missing.txt"))} {kind(OpenOptions::new().write(true).create_new(true).open(path))} {kind(OpenOptions::new().open(path))} {kind(OpenOptions::new().append(true).truncate(true).open(path))} {kind(OpenOptions::new().append(true).open("absent.txt"))} {after_close}");
 
   // Every handle is closed, so the files can go.
   both.close()?;
   fs::remove_file(path)?;
   fs::remove_file("copy.txt")?;
-  println(f"removed {!fs::exists(path)}");
+  println!(f"removed {!fs::exists(path)}");
 
   // A clone shares the open file and its position; a closed file has none to share.
   const original = File::create("clone.txt")?;
@@ -123,7 +123,7 @@ fn main() -> Result<(), io::Error> {
 
   original.write_str("a")?;
   clone.write_str("b")?;
-  println(f"cloned: {fs::read_to_string("clone.txt")?} | {original.as_raw_handle() != clone.as_raw_handle()} {kind_of_clone(original)}");
+  println!(f"cloned: {fs::read_to_string("clone.txt")?} | {original.as_raw_handle() != clone.as_raw_handle()} {kind_of_clone(original)}");
   clone.close()?;
   fs::remove_file("clone.txt")?;
   Ok(())

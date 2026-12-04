@@ -98,7 +98,7 @@ fn main() {
   });
   const sixteen = hash_of((h) => h.write(&counting));
 
-  println(f"siphash: {empty} {abc} {text} {word} {mixed} {sixteen}");
+  println!("siphash: {empty} {abc} {text} {word} {mixed} {sixteen}");
 
   // `finish` gives the hash so far, and can be asked again.
   const twice = new DefaultHasher();
@@ -115,8 +115,8 @@ fn main() {
     h.write_str("bc");
   });
 
-  print(f"again: {first == twice.finish()} | order matters: {ab_c != a_bc} | ");
-  println(f"signed: {hash_of((h) => h.write_i64(-1)) == hash_of((h) => h.write_u64(u64::MAX))}");
+  print!(f"again: {first == twice.finish()} | order matters: {ab_c != a_bc} | ");
+  println!(f"signed: {hash_of((h) => h.write_i64(-1)) == hash_of((h) => h.write_u64(u64::MAX))}");
 
   // A type hashed from its fields, as a key of a set.
   const points: HashSet<Point> = new HashSet();
@@ -124,12 +124,12 @@ fn main() {
   points.insert(Point { x: 1, y: 2 });
   points.insert(Point { x: 1, y: 2 });
   points.insert(Point { x: 2, y: 1 });
-  print(f"fields: {Point { x: 1, y: 2 }.hash() == Point { x: 1, y: 2 }.hash()} {Point { x: 1, y: 2 }.hash() == Point { x: 2, y: 1 }.hash()} | ");
-  println(f"set: {points.len()}");
+  print!(f"fields: {Point { x: 1, y: 2 }.hash() == Point { x: 1, y: 2 }.hash()} {Point { x: 1, y: 2 }.hash() == Point { x: 2, y: 1 }.hash()} | ");
+  println!(f"set: {points.len()}");
 
   // The chain of causes.
   const plain: Error = Error("plain");
   const wrapped = new ConfigError(new OpenError(new io::Error(io::ErrorKind::NotFound, "no such file")));
 
-  println(f"source: {chain(plain)} | {chain(wrapped)} | {plain.source().is_none()}");
+  println!(f"source: {chain(plain)} | {chain(wrapped)} | {plain.source().is_none()}");
 }

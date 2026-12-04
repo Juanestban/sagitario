@@ -1,0 +1,41 @@
+// The printing macros, as Rust's (docs/adr/0116-printing-macros.md): positions, names, captures,
+// specifiers, escaped braces, arguments evaluated once and in order, format strings of Sagitario
+// as the only argument, `format!`, and the standard error, which the harness does not read.
+// expect-stdout: hello
+// expect-stdout:
+// expect-stdout: Ada is 36
+// expect-stdout: Ada is   36 Some(1)
+// expect-stdout: [a][b]2 1 1
+// expect-stdout: [n]7 {braces} 3.14
+// expect-stdout: 3 37
+// expect-stdout: template 36
+// expect-stdout: Ada-36 0x1f
+// expect-stdout: no newline here
+
+fn side(label: String, value: i32) -> i32 {
+  print!("[{label}]");
+  value
+}
+
+fn main() {
+  println!("hello");
+  println!();
+
+  const name = "Ada";
+  const age = 36;
+
+  println!("{} is {}", name, age);
+  println!("{name} is {age:>4} {:?}", Some(1));
+  println!("{1} {0} {0}", side("a", 1), side("b", 2));
+  println!("{n} {{braces}} {x:.2}", n = side("n", 7), x = 3.14159);
+  println!(f"{name.len()} {age + 1}");
+  println!(`template ${age}`);
+
+  const joined = format!("{}-{}", name, age);
+
+  println!("{joined} {:#x}", 31);
+  print!("no newline ");
+  print!("here\n");
+  eprint!("to stderr ");
+  eprintln!("{}", 42);
+}

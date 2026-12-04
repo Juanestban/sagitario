@@ -160,31 +160,31 @@ fn describe<T>(value: Maybe<T>, show: bool) -> String {
 
 fn main() {
   const numbers = [10, 20, 30];
-  println(`first: ${first(numbers)}, explicit: ${first<String>(["b", "c", "d"])}`);
+  println!(`first: ${first(numbers)}, explicit: ${first<String>(["b", "c", "d"])}`);
 
   const pair = Pair::new(1, "one");
   const swapped = pair.swap();
-  println(`pair: ${pair.left} and ${pair.right}, swapped: ${swapped.left} and ${swapped.right}`);
+  println!(`pair: ${pair.left} and ${pair.right}, swapped: ${swapped.left} and ${swapped.right}`);
 
   const leaf: Tree<i32> = Tree::Leaf(1);
   const node = Tree::Node(Pair<i32, i32>::new(2, 3));
-  println(`leaves: ${leaf.leaves() + node.leaves()}, depth: ${node.leaves()}`);
+  println!(`leaves: ${leaf.leaves() + node.leaves()}, depth: ${node.leaves()}`);
 
   const boxed = new Box("hello");
   const labeled = new Labeled("answer", 42);
   const doubled = new IntBox(4);
   const as_box: Box<i32> = doubled;
-  println(`boxed: ${boxed.get()}, labeled: ${labeled.label} = ${labeled.get()}, int: ${as_box.get()}`);
+  println!(`boxed: ${boxed.get()}, labeled: ${labeled.label} = ${labeled.get()}, int: ${as_box.get()}`);
 
   const pets = [new Pet("Rex"), new Pet("Tom")];
-  println(`names: ${names(pets)}`);
+  println!(`names: ${names(pets)}`);
 
   const high = biggest(Score { points: 9 }, Score { points: 2 });
   const low = Score { points: 2 }.max(Score { points: 1 });
-  println(`biggest: ${high.points}, smallest: ${low.points}`);
+  println!(`biggest: ${high.points}, smallest: ${low.points}`);
 
-  println(`counted:${drain(new Counter(3))}`);
+  println!(`counted:${drain(new Counter(3))}`);
 
   const some: Maybe<i32> = Maybe::Some(5);
-  println(`maybe: ${describe(some, true)} and ${describe(Maybe<String>::Nothing, true)}`);
+  println!(`maybe: ${describe(some, true)} and ${describe(Maybe<String>::Nothing, true)}`);
 }

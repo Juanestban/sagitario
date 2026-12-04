@@ -71,8 +71,8 @@ fn main() {
   const ada = new Person("Ada");
   const rex = new Pet("Rex");
   ada.adopt(rex);
-  println(`${rex.name} belongs to ${rex.owner_name()}`);
-  println(`${ada.name} has ${ada.pet.unwrap().name}`);
+  println!(`${rex.name} belongs to ${rex.owner_name()}`);
+  println!(`${ada.name} has ${ada.pet.unwrap().name}`);
 
   const root = new Node("root");
   root.add(0, new Node("leaf 0"));
@@ -85,10 +85,10 @@ fn main() {
       count += 1;
     }
   }
-  println(`${root.label} has ${count} children`);
+  println!(`${root.label} has ${count} children`);
 
   const leaf = root.children[2].unwrap();
-  println(`${leaf.label} -> ${leaf.parent.unwrap().label}`);
+  println!(`${leaf.label} -> ${leaf.parent.unwrap().label}`);
 
   // The pet outlives its owner: the weak field becomes `None`.
   const stray = new Pet("Stray");
@@ -96,14 +96,14 @@ fn main() {
     const temporary = new Person("Temporary");
     stray.owner = Some(temporary);
   }
-  println(`owner gone: ${stray.owner.is_none()}`);
+  println!(`owner gone: ${stray.owner.is_none()}`);
 
   stray.owner = Some(new Person("Bo"));
   const grace = new Person("Grace");
   stray.owner = Some(grace);
-  println(`replaced: ${stray.owner_name()}`);
+  println!(`replaced: ${stray.owner_name()}`);
 
   const mirror = new Mirror();
   mirror.me = Some(mirror);
-  println(`self: ${mirror.me.is_some()}`);
+  println!(`self: ${mirror.me.is_some()}`);
 }

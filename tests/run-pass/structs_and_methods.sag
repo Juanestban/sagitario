@@ -66,32 +66,32 @@ fn make() -> Person {
 pub fn main() {
   var p = Point::new(3.0, 4.0);
 
-  println(`${p.len_squared()}`);
+  println!(`${p.len_squared()}`);
   p.move_by(1.0);
   p.y = 1.0;
-  println(`${p.x} ${p.y}`);
-  println(`origin ${Point::origin().len_squared()}`);
+  println!(`${p.x} ${p.y}`);
+  println!(`origin ${Point::origin().len_squared()}`);
 
   var ana = Person::new(`${"Ana"}`, 30);
 
   ana.birthday();
-  println(`${ana.name}: ${ana.get_age()}`);
+  println!(`${ana.name}: ${ana.get_age()}`);
 
   // Copies are independent; renaming with the old name must not free it while it is in use.
   const copy = ana;
 
   ana.rename(ana.name);
   ana.rename(`${ana.name} López`);
-  println(`copy: ${copy.name}, original: ${ana.name}`);
+  println!(`copy: ${copy.name}, original: ${ana.name}`);
 
   var pair = Pair { inner: Point::origin(), count: 5 };
 
   pair.inner.move_by(6.0);
-  println(`inner ${pair.inner.x} ${pair.count}`);
+  println!(`inner ${pair.inner.x} ${pair.count}`);
 
   var keep = Person::new("kept", 1);
 
   keep.name = keep.name;
-  println(keep.name);
-  println(make().name);
+  println!("{}", keep.name);
+  println!("{}", make().name);
 }

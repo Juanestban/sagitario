@@ -1,0 +1,18 @@
+// The errors of the format strings of the printing macros (docs/adr/0116-printing-macros.md).
+
+struct Point {
+  pub x: i32;
+}
+
+fn main() {
+  const point = Point { x: 1 };
+  const name = "Ada";
+
+  println!("{}", name, 2); //~ ERROR E0007
+  println!("{} {}", name); //~ ERROR E0007
+  println!("{point.x}"); //~ ERROR E0007
+  println!(name); //~ ERROR E0346
+  println!(f"{name}", 1); //~ ERROR E0007
+  println!("{unused}", unused = 1, other = 2); //~ ERROR E0007
+  print!(); //~ ERROR E0346
+}

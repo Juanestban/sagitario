@@ -31,7 +31,7 @@ fn main() {
 
   data.store(42, Ordering::Relaxed);
   ready.store(true, Ordering::Release);
-  println(f"published: {reader.join()} {ready.load(Ordering::SeqCst)}");
+  println!(f"published: {reader.join()} {ready.load(Ordering::SeqCst)}");
 
   // Counting with `Relaxed` loses nothing: each addition is atomic.
   const relaxed = new AtomicUsize(0);
@@ -51,7 +51,7 @@ fn main() {
     worker.join();
   }
 
-  println(f"counted: {relaxed.load(Ordering::Relaxed)} {strict.load(Ordering::SeqCst)}");
+  println!(f"counted: {relaxed.load(Ordering::Relaxed)} {strict.load(Ordering::SeqCst)}");
 
   // The small types wrap around at their limits.
   const i8 = new AtomicI8(126);
@@ -60,37 +60,37 @@ fn main() {
   const u16 = new AtomicU16(0);
 
   i8.fetch_add(1, Ordering::SeqCst);
-  print(f"small: {i8.load(Ordering::SeqCst)} ");
+  print!(f"small: {i8.load(Ordering::SeqCst)} ");
   i8.fetch_add(1, Ordering::SeqCst);
   u8.fetch_add(1, Ordering::SeqCst);
-  print(f"{i8.load(Ordering::SeqCst)} | {u8.load(Ordering::SeqCst)} ");
+  print!(f"{i8.load(Ordering::SeqCst)} | {u8.load(Ordering::SeqCst)} ");
   u8.fetch_add(1, Ordering::SeqCst);
   i16.fetch_sub(1, Ordering::SeqCst);
   u16.fetch_sub(1, Ordering::SeqCst);
-  println(f"{u8.load(Ordering::SeqCst)} | {i16.load(Ordering::SeqCst)} {u16.load(Ordering::SeqCst)}");
+  println!(f"{u8.load(Ordering::SeqCst)} | {i16.load(Ordering::SeqCst)} {u16.load(Ordering::SeqCst)}");
 
   // Bitwise operations return the value before them.
   const bits = new AtomicI32(12);
 
-  print(f"bits: {bits.fetch_and(10, Ordering::SeqCst)} {bits.fetch_or(6, Ordering::SeqCst)} ");
-  print(f"{bits.fetch_xor(8, Ordering::SeqCst)} {bits.fetch_nand(12, Ordering::SeqCst)} {bits.load(Ordering::SeqCst)} | ");
+  print!(f"bits: {bits.fetch_and(10, Ordering::SeqCst)} {bits.fetch_or(6, Ordering::SeqCst)} ");
+  print!(f"{bits.fetch_xor(8, Ordering::SeqCst)} {bits.fetch_nand(12, Ordering::SeqCst)} {bits.load(Ordering::SeqCst)} | ");
 
   const wide = new AtomicI64(12);
 
   wide.fetch_nand(7, Ordering::Relaxed);
-  println(f"{wide.fetch_xor(-1, Ordering::Relaxed)} {wide.load(Ordering::Relaxed) & 3}");
+  println!(f"{wide.fetch_xor(-1, Ordering::Relaxed)} {wide.load(Ordering::Relaxed) & 3}");
 
   const high = new AtomicI32(7);
   const low = new AtomicI32(3);
 
-  print(f"max min: {high.fetch_max(9, Ordering::SeqCst)} {high.fetch_max(2, Ordering::SeqCst)} | ");
-  println(f"{low.fetch_min(5, Ordering::SeqCst)} {low.load(Ordering::SeqCst)}");
+  print!(f"max min: {high.fetch_max(9, Ordering::SeqCst)} {high.fetch_max(2, Ordering::SeqCst)} | ");
+  println!(f"{low.fetch_min(5, Ordering::SeqCst)} {low.load(Ordering::SeqCst)}");
 
   const flag = new AtomicBool(true);
 
-  print(f"bool: {flag.fetch_and(true, Ordering::SeqCst)} {flag.fetch_not(Ordering::SeqCst)} {flag.fetch_or(true, Ordering::SeqCst)} ");
-  print(f"{flag.fetch_xor(true, Ordering::SeqCst)} | {flag.fetch_nand(true, Ordering::SeqCst)} {flag.load(Ordering::SeqCst)}");
-  println("");
+  print!(f"bool: {flag.fetch_and(true, Ordering::SeqCst)} {flag.fetch_not(Ordering::SeqCst)} {flag.fetch_or(true, Ordering::SeqCst)} ");
+  print!(f"{flag.fetch_xor(true, Ordering::SeqCst)} | {flag.fetch_nand(true, Ordering::SeqCst)} {flag.load(Ordering::SeqCst)}");
+  println!("");
 
   // A failure ordering stronger than the success one is allowed, as in Rust.
   const cell = new AtomicI32(5);
@@ -100,13 +100,13 @@ fn main() {
   // A weak exchange may fail although the value is the one expected, so it is tried in a loop.
   while cell.compare_exchange_weak(6, 7, Ordering::AcqRel, Ordering::Relaxed).is_err() {}
 
-  println(f"exchange: {first:?} {second:?} | weak: {cell.load(Ordering::SeqCst)}");
+  println!(f"exchange: {first:?} {second:?} | weak: {cell.load(Ordering::SeqCst)}");
 
   const counter = new AtomicU16(10);
   const doubled = counter.fetch_update(Ordering::SeqCst, Ordering::SeqCst, (value) => Some(value * 2));
   const refused = counter.fetch_update(Ordering::SeqCst, Ordering::Acquire, (value) => if value > 15 { None } else { Some(value) });
 
-  println(f"update: {doubled:?} {refused:?} {counter.load(Ordering::SeqCst)}");
+  println!(f"update: {doubled:?} {refused:?} {counter.load(Ordering::SeqCst)}");
 
   // A pointer, exchanged; what it points to is reached through `unsafe`.
   var one = 1;
@@ -117,7 +117,7 @@ fn main() {
   const read = unsafe { *previous };
   const now = unsafe { *pointer.load(Ordering::Acquire) };
 
-  println(f"pointer: {read} {two} {now == 1} {if back.is_ok() { "Ok" } else { "Err" }}");
+  println!(f"pointer: {read} {two} {now == 1} {if back.is_ok() { "Ok" } else { "Err" }}");
 
   // Fences order plain atomics around them.
   const plain = new AtomicI32(0);
@@ -127,5 +127,5 @@ fn main() {
   sync::fence(Ordering::Acquire);
   sync::fence(Ordering::AcqRel);
   sync::fence(Ordering::SeqCst);
-  println(f"fence: {plain.load(Ordering::Relaxed)}");
+  println!(f"fence: {plain.load(Ordering::Relaxed)}");
 }

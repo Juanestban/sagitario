@@ -115,10 +115,10 @@ fn describe(record: Record) -> String {
 fn main() {
   const c = match load() {
     Some(found) => found,
-    None => return println("no C library"),
+    None => return println!("no C library"),
   };
 
-  println("loaded the C library");
+  println!("loaded the C library");
 
   var records = [
     Record { priority: Priority::High, is_float: true, weight: Weight { float: 2.25 }, values: [0, 1, 2] },
@@ -131,7 +131,7 @@ fn main() {
   }
 
   for record in records {
-    println(describe(record));
+    println!("{}", describe(record));
   }
 
   var copy = Record { priority: Priority::Low, is_float: false, weight: Weight { int: 0 }, values: [0, 0, 0] };
@@ -140,7 +140,7 @@ fn main() {
     (c.memcpy)(&raw mut copy as *mut c_void, &raw const records[2] as *const c_void, mem::size_of<Record>());
   }
 
-  println(`copied ${priority_name(copy.priority)} ${weight_text(copy)}`);
+  println!(`copied ${priority_name(copy.priority)} ${weight_text(copy)}`);
 
   const buffer: List<u8> = new List();
 
@@ -153,7 +153,7 @@ fn main() {
 
   buffer[15] = copy.values[0];
 
-  println(`buffer ${buffer.len()} ${buffer[0]} ${buffer[15]}`);
+  println!(`buffer ${buffer.len()} ${buffer[0]} ${buffer[15]}`);
 
   const path = CString::new("records.bin").unwrap();
   const mode = CString::new("wb").unwrap();
@@ -167,14 +167,14 @@ fn main() {
   }
 
   match fs::read("records.bin") {
-    Ok(read) => println(`file ${read.len()} ${read[0]} ${read[3]} ${read[4]}`),
-    Err(error) => println(error.message()),
+    Ok(read) => println!(`file ${read.len()} ${read[0]} ${read[3]} ${read[4]}`),
+    Err(error) => println!("{}", error.message()),
   }
 
   fs::remove_file("records.bin").unwrap();
 
   match Priority::from_raw(9) {
-    Some(found) => println(priority_name(found)),
-    None => println("invalid priority 9"),
+    Some(found) => println!("{}", priority_name(found)),
+    None => println!("invalid priority 9"),
   }
 }

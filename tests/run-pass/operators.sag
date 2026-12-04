@@ -91,38 +91,38 @@ fn main() {
   const a = Vec2 { x: 1.0, y: 2.0 };
   const b = Vec2 { x: 3.0, y: 5.0 };
 
-  println(f"{show(a + b)} {show(b - a)} {show(a * 2.0)} {a * b} {show(-a)}");
+  println!(f"{show(a + b)} {show(b - a)} {show(a * 2.0)} {a * b} {show(-a)}");
 
   var p = a;
   p += b;
   p -= a;
   p *= 0.5;
-  println(show(p));
+  println!("{}", show(p));
 
   var body = Body { pos: a };
   body.pos += b;
-  println(show(body.pos));
+  println!("{}", show(body.pos));
 
   const c = Counter { n: 1 };
   const d = c + 5;
-  println(f"{c.n} {d.n}");
+  println!(f"{c.n} {d.n}");
 
-  println(f"{sum(2, 3)} {sum(1.5, 2.25)} {sum("ab", "cd")} {show(sum(a, b))}");
-  println(f"{twice(21)} {twice("xy")} {show(twice(a))} {negate(4)} {negate(2.5)} {show(negate(a))}");
+  println!(f"{sum(2, 3)} {sum(1.5, 2.25)} {sum("ab", "cd")} {show(sum(a, b))}");
+  println!(f"{twice(21)} {twice("xy")} {show(twice(a))} {negate(4)} {negate(2.5)} {show(negate(a))}");
 
   const adder: Add<Vec2, Vec2> = a;
-  println(show(adder.add(b)));
-  println(f"{7 % 3} {7.5 % 2.0}");
+  println!("{}", show(adder.add(b)));
+  println!(f"{7 % 3} {7.5 % 2.0}");
 
   const n = Name { text: "a" };
   const m = n + "b" + "c";
   var o = m;
   o += "d";
-  println(f"{n.text} {m.text} {o.text}");
+  println!(f"{n.text} {m.text} {o.text}");
 
   const total = new Money(150) + new Money(275);
   var wallet = new Money(1);
   wallet += total;
   const summed: Add<Money, Money> = wallet;
-  println(f"{total.cents} {wallet.cents} {summed.add(new Money(9)).cents}");
+  println!(f"{total.cents} {wallet.cents} {summed.add(new Money(9)).cents}");
 }

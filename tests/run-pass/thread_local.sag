@@ -64,7 +64,7 @@ fn main() {
   record(1);
   record(2);
   record(3);
-  println(f"main: {CREATED.load(Ordering::SeqCst)} created, {SCRATCH.len()} items, total {total()}, calls {CALLS}");
+  println!(f"main: {CREATED.load(Ordering::SeqCst)} created, {SCRATCH.len()} items, total {total()}, calls {CALLS}");
 
   const handles = new List<thread::JoinHandle<i32>>();
 
@@ -85,12 +85,12 @@ fn main() {
     sums = sums + f" {handle.join()}";
   }
 
-  println(f"threads: {CREATED.load(Ordering::SeqCst) - 1} sums{sums}, created {CREATED.load(Ordering::SeqCst)}");
+  println!(f"threads: {CREATED.load(Ordering::SeqCst) - 1} sums{sums}, created {CREATED.load(Ordering::SeqCst)}");
 
   CALLS += 1;
   LABEL = LABEL + "!";
-  println(f"main again: {SCRATCH.len()} items, calls {CALLS}, label {LABEL}");
+  println!(f"main again: {SCRATCH.len()} items, calls {CALLS}, label {LABEL}");
 
   LABEL = "replaced";
-  println(f"label {LABEL}, holder {HOLDER.replace_and_read()}");
+  println!(f"label {LABEL}, holder {HOLDER.replace_and_read()}");
 }

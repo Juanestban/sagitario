@@ -1,0 +1,21 @@
+// The errors of type aliases (docs/adr/0114-type-aliases.md): aliases naming themselves, wrong
+// type arguments, an argument of the wrong type and an alias used as a value.
+
+type Loop = List<Loop>; //~ ERROR E0347
+type First = Second; //~ ERROR E0347
+type Second = First;
+type Pair<T> = (T, T);
+type Number = i32;
+
+struct Meters {
+  pub value: f64;
+}
+
+type Length = Meters;
+
+fn main() {
+  const _a: Pair = (1, 2); //~ ERROR E0318
+  const _b: Number<i32> = 1; //~ ERROR E0318
+  const _c = Length { value: 1.0 }; //~ ERROR E0200
+  const _d: Pair<bool> = (1, 2); //~ ERROR E0300
+}

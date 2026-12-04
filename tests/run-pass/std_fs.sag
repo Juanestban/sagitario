@@ -59,7 +59,7 @@ fn main() -> Result<(), io::Error> {
   const dir = "datos/año";
   const file = "datos/año/notas.txt";
 
-  println(`before: ${fs::exists("datos")} ${fs::is_dir(dir)} ${fs::is_file(file)}`);
+  println!(`before: ${fs::exists("datos")} ${fs::is_dir(dir)} ${fs::is_file(file)}`);
 
   fs::create_dir_all(dir)?;
   fs::create_dir_all(dir)?;
@@ -67,35 +67,35 @@ fn main() -> Result<(), io::Error> {
   fs::append(file, "línea 2\n")?;
   fs::append(file, "más")?;
 
-  println(`after: ${fs::is_dir(dir)} ${fs::is_file(file)} ${fs::is_file(dir)}`);
-  println(`read: [${visible(fs::read_to_string(file)?)}]`);
+  println!(`after: ${fs::is_dir(dir)} ${fs::is_file(file)} ${fs::is_file(dir)}`);
+  println!(`read: [${visible(fs::read_to_string(file)?)}]`);
 
   fs::copy(file, "datos/copia.txt")?;
   fs::rename("datos/copia.txt", "datos/año/zeta.txt")?;
-  println(`copy: [${visible(fs::read_to_string("datos/año/zeta.txt")?)}]`);
+  println!(`copy: [${visible(fs::read_to_string("datos/año/zeta.txt")?)}]`);
 
   fs::create_dir("datos/año/año")?;
   // The sorted names: `año` comes first because `a` < `n` < `z`.
-  println(`entries: [${fs::read_dir(dir)?.join(", ")}]`);
-  println(`empty: [${fs::read_dir("datos/año/año")?.join(", ")}]`);
+  println!(`entries: [${fs::read_dir(dir)?.join(", ")}]`);
+  println!(`empty: [${fs::read_dir("datos/año/año")?.join(", ")}]`);
 
   match fs::read_to_string("nada.txt") {
-    Ok(_) => println("read a missing file"),
-    Err(error) => println(error.message()),
+    Ok(_) => println!("read a missing file"),
+    Err(error) => println!("{}", error.message()),
   }
 
-  println(`missing: ${failure(fs::remove_file("nada.txt"))}`);
-  println(`directory as file: ${failure(fs::read_to_string(dir))}`);
-  println(`not empty: ${failure(fs::remove_dir(dir))}`);
-  println(`already exists: ${failure(fs::create_dir(dir))}`);
-  println(`list a file: ${failure(fs::read_dir(file))}`);
+  println!(`missing: ${failure(fs::remove_file("nada.txt"))}`);
+  println!(`directory as file: ${failure(fs::read_to_string(dir))}`);
+  println!(`not empty: ${failure(fs::remove_dir(dir))}`);
+  println!(`already exists: ${failure(fs::create_dir(dir))}`);
+  println!(`list a file: ${failure(fs::read_dir(file))}`);
 
   fs::write("datos/otro.txt", "nuevo")?;
   fs::rename("datos/otro.txt", "datos/año/zeta.txt")?;
-  println(`replaced: ${fs::read_to_string("datos/año/zeta.txt")?}`);
+  println!(`replaced: ${fs::read_to_string("datos/año/zeta.txt")?}`);
 
   write_invalid_utf8("datos/medio.txt");
-  println(`invalid UTF-8 file: ${failure(fs::read_to_string("datos/medio.txt"))}`);
+  println!(`invalid UTF-8 file: ${failure(fs::read_to_string("datos/medio.txt"))}`);
 
   fs::remove_file("datos/medio.txt")?;
   fs::remove_file(file)?;
@@ -103,7 +103,7 @@ fn main() -> Result<(), io::Error> {
   fs::remove_dir("datos/año/año")?;
   fs::remove_dir(dir)?;
   fs::remove_dir("datos")?;
-  println(`left: [${fs::read_dir(".")?.join(", ")}]`);
+  println!(`left: [${fs::read_dir(".")?.join(", ")}]`);
 
   Ok(())
 }

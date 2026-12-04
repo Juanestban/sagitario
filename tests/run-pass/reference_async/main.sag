@@ -77,7 +77,7 @@ async fn report(
 /// Prints `text` after `millis` milliseconds.
 async fn after(millis: u64, text: String) {
   await task::sleep(Duration::from_millis(millis));
-  println(text);
+  println!("{}", text);
 }
 
 async fn main() -> Result<(), io::Error> {
@@ -98,14 +98,14 @@ async fn main() -> Result<(), io::Error> {
   }
 
   for line in await pipeline::gather(reports) {
-    println(line?);
+    println!("{}", line?);
   }
 
-  println(`total words ${words.total}`);
+  println!(`total words ${words.total}`);
 
   match await report("missing.txt", pipeline::load, summaries) {
-    Ok(_) => println("missing.txt was read"),
-    Err(_) => println("missing.txt failed"),
+    Ok(_) => println!("missing.txt was read"),
+    Err(_) => println!("missing.txt failed"),
   }
 
   const third = after(30, "third");
@@ -119,6 +119,6 @@ async fn main() -> Result<(), io::Error> {
   // Never awaited: it is released, without running further, when `main` ends.
   const _late = after(60000, "late");
 
-  println("done");
+  println!("done");
   Ok(())
 }

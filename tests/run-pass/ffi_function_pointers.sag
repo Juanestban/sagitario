@@ -77,22 +77,22 @@ fn main() {
     qsort(numbers.as_mut_ptr() as *mut c_void, numbers.len(), 4, by_value);
   }
 
-  println(`${numbers[0]} ${numbers[1]} ${numbers[2]} ${numbers[3]} ${numbers[4]}`);
+  println!(`${numbers[0]} ${numbers[1]} ${numbers[2]} ${numbers[3]} ${numbers[4]}`);
 
   const doubled = apply(twice, 21);
   const absolute: unsafe extern "C" fn(c_int) -> c_int = abs;
   const positive = unsafe { absolute(-8) };
 
-  println(`${doubled} ${positive}`);
+  println!(`${doubled} ${positive}`);
 
   var callbacks = Callbacks { on_value: None, scale: 3 };
 
-  println(`${callbacks.on_value.is_some()} ${applied_or_zero(callbacks.on_value, 1)}`);
+  println!(`${callbacks.on_value.is_some()} ${applied_or_zero(callbacks.on_value, 1)}`);
 
   callbacks.on_value = Some(twice);
 
   if let Some(f) = callbacks.on_value {
-    println(`${callbacks.on_value.is_some()} ${f(callbacks.scale)}`);
+    println!(`${callbacks.on_value.is_some()} ${f(callbacks.scale)}`);
   }
 
   const address = twice as usize;
@@ -101,7 +101,7 @@ fn main() {
   const safe_as_unsafe: unsafe extern "C" fn(i32) -> i32 = twice;
   const eight = unsafe { safe_as_unsafe(4) };
 
-  println(`${back(50)} ${half} ${eight}`);
+  println!(`${back(50)} ${half} ${eight}`);
 
   const scaler = Scaler { apply: twice };
   const tripled = unsafe { triple(4) };
@@ -109,5 +109,5 @@ fn main() {
 
   unsafe { counter.add(scaler.apply(10)); }
 
-  println(`${tripled} ${counter.count}`);
+  println!(`${tripled} ${counter.count}`);
 }

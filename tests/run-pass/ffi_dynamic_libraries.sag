@@ -20,22 +20,22 @@ fn c_library() -> Option<Library> {
 fn main() {
   const library = match c_library() {
     Some(found) => found,
-    None => return println("no C library"),
+    None => return println!("no C library"),
   };
 
-  println("loaded");
+  println!("loaded");
 
   if let Some(found) = library.symbol("abs") {
     const abs = unsafe { found as unsafe extern "C" fn(c_int) -> c_int };
     const value = unsafe { abs(-42) };
 
-    println(`${value}`);
+    println!(`${value}`);
   }
 
-  println(`${library.symbol("no_such_function_in_libc").is_some()}`);
+  println!(`${library.symbol("no_such_function_in_libc").is_some()}`);
 
   match Library::open("no-such-library-sagitario.dll") {
-    Ok(_) => println("unexpected"),
-    Err(message) => println(`${message.starts_with("cannot load the library \"no-such-library-sagitario.dll\": ")}`),
+    Ok(_) => println!("unexpected"),
+    Err(message) => println!(`${message.starts_with("cannot load the library \"no-such-library-sagitario.dll\": ")}`),
   }
 }

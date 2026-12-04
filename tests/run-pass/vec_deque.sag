@@ -29,8 +29,8 @@ fn main() {
   deque.push_front(0);
   deque.push_back(4);
   deque[1] = 10;
-  println(f"{deque:?} {deque.len()} {deque.front():?} {deque.back():?} {deque[1]} {deque.iter().rev().collect():?}");
-  println(f"{deque.pop_front():?} {deque.pop_back():?} {deque:?} {deque.len()} {deque.get(3):?} {new VecDeque<i32>().pop_front():?}");
+  println!(f"{deque:?} {deque.len()} {deque.front():?} {deque.back():?} {deque[1]} {deque.iter().rev().collect():?}");
+  println!(f"{deque.pop_front():?} {deque.pop_back():?} {deque:?} {deque.len()} {deque.get(3):?} {new VecDeque<i32>().pop_front():?}");
 
   // Pushing at the front of a full ring, and popping, makes the elements wrap around its end.
   const ring = VecDeque<i32>::with_capacity(4);
@@ -46,13 +46,13 @@ fn main() {
   const rotated = ring.iter().collect();
 
   ring.rotate_left(2);
-  println(f"{before:?} {rotated:?} {ring:?}");
+  println!("{before:?} {rotated:?} {ring:?}");
 
   const same = VecDeque::from(List::from([5, 6, 7, 8, 9, 10]));
   const keys = new Map<VecDeque<i32>, i32>();
 
   keys.insert(same, 1);
-  println(f"{ring == same} {ring == deque} {deque < ring} {List::from([same]) == List::from([ring])} {keys.get(ring).unwrap_or(0)}");
+  println!(f"{ring == same} {ring == deque} {deque < ring} {List::from([same]) == List::from([ring])} {keys.get(ring).unwrap_or(0)}");
 
   const evens = VecDeque::from(List::from([1, 2, 3, 4]));
 
@@ -65,7 +65,7 @@ fn main() {
   const empty: VecDeque<i32> = VecDeque::default();
   const built: VecDeque<i32> = (1..3).collect();
 
-  println(f"{evens:?} {short:?} {empty:?} {total(evens)} {built:?}");
+  println!(f"{evens:?} {short:?} {empty:?} {total(evens)} {built:?}");
 
   const words = VecDeque::from(List::from(["b", "a"]));
   const counted = VecDeque::from(List::from([1, 2, 3]));
@@ -80,9 +80,9 @@ fn main() {
     reversed.push(n);
   }
 
-  println(f"{words:?} {words.iter().any((w) => w == "a")} {words.capacity() >= words.len()} {reversed:?}");
+  println!(f"{words:?} {words.iter().any((w) => w == "a")} {words.capacity() >= words.len()} {reversed:?}");
 
   const one = VecDeque::from(List::from([1]));
 
-  println(f"{one:#?}");
+  println!("{one:#?}");
 }

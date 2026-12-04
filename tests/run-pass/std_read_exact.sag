@@ -22,19 +22,19 @@ fn kind(error: io::Error) -> String {
 
 fn show(result: Result<String, io::Error>) {
   match result {
-    Ok(text) => println(`${text.len()} bytes: [${text.replace("\n", "|")}]`),
-    Err(error) => println(`${kind(error)}: ${error.message()}`),
+    Ok(text) => println!(`${text.len()} bytes: [${text.replace("\n", "|")}]`),
+    Err(error) => println!(`${kind(error)}: ${error.message()}`),
   }
 }
 
 fn main() -> Result<(), io::Error> {
   const word = io::read_exact(5)?;
 
-  println(`[${word}]`);
+  println!(`[${word}]`);
 
   const rest = io::read_line()?.unwrap_or("none");
 
-  println(`[${rest}]`);
+  println!(`[${rest}]`);
 
   // Two bytes of `é`, `!` and the newline.
   show(io::read_exact(4));

@@ -37,18 +37,18 @@ fn main() {
   const b = value(10u8);
   const n = value(12i32);
 
-  println(f"and {a & b} or {a | b} xor {a ^ b} not {!b} {!n}");
-  println(f"bools {value(true) & false} {value(true) | false} {value(true) ^ false} {!value(true)}");
+  println!(f"and {a & b} or {a | b} xor {a ^ b} not {!b} {!n}");
+  println!(f"bools {value(true) & false} {value(true) | false} {value(true) ^ false} {!value(true)}");
 
   const big = value(255u8);
-  println(f"shl {value(3i32) << 3} {value(-1i32) << 3} {value(1i32) << 31} {big << 0} {big << 7 << 1}");
-  println(f"shr {value(24u8) >> 3} {value(-16i32) >> 2} {value(-1i32) >> 31} {value(-1i32) as u32 >> 1} {value(-9223372036854775807i64 - 1) >> 1}");
+  println!(f"shl {value(3i32) << 3} {value(-1i32) << 3} {value(1i32) << 31} {big << 0} {big << 7 << 1}");
+  println!(f"shr {value(24u8) >> 3} {value(-16i32) >> 2} {value(-1i32) >> 31} {value(-1i32) as u32 >> 1} {value(-9223372036854775807i64 - 1) >> 1}");
 
   // The amount of a shift is any integer.
-  println(f"amounts {value(1u32) << value(4u8)} {value(1u32) << value(4i64)} {value(1u32) << value(4usize)} {value(16i16) >> value(3u64)}");
+  println!(f"amounts {value(1u32) << value(4u8)} {value(1u32) << value(4i64)} {value(1u32) << value(4usize)} {value(16i16) >> value(3u64)}");
 
   // Rust's precedence: `&` before `==`, `+` before `<<`, `&` before `^` before `|`.
-  println(f"precedence {value(6) & 3 == 2} {1 + 2 << 3} {value(4) | 2 ^ 3 & 1} {!value(0i64)}");
+  println!(f"precedence {value(6) & 3 == 2} {1 + 2 << 3} {value(4) | 2 ^ 3 & 1} {!value(0i64)}");
 
   var x = value(12u8);
   x &= 6;
@@ -60,13 +60,13 @@ fn main() {
   w <<= 3;
   var v = value(16i32);
   v >>= value(3u8);
-  println(f"assign {x & 255} {y} {z} {w} {v}");
+  println!(f"assign {x & 255} {y} {z} {w} {v}");
 
-  println(f"constants {READ} {READ | WRITE} {ALL} {QUARTER} {LOW} {FULL} {TOP}");
+  println!(f"constants {READ} {READ | WRITE} {ALL} {QUARTER} {LOW} {FULL} {TOP}");
 
   // `>>` closing two generic types is still two `>`.
   const nested: List<List<i32>> = List::from([List::from([1, 2, 3])]);
-  println(f"generics {nested[0].len()}");
+  println!(f"generics {nested[0].len()}");
 
-  println(f"flags {describe(READ | WRITE)}");
+  println!(f"flags {describe(READ | WRITE)}");
 }

@@ -16,7 +16,7 @@ class Pipe impl Drop {
   }
 
   pub fn drop(self) {
-    println("closed");
+    println!("closed");
   }
 }
 
@@ -51,7 +51,7 @@ fn main() {
   var text = Some("a");
   const previous = text.replace("b");
 
-  println(f"{taken:?} {number:?} | {previous:?} {text:?}");
+  println!("{taken:?} {number:?} | {previous:?} {text:?}");
 
   // `child.stdin.take()`, as Rust's: the pipe leaves the child, and its `drop` closes it.
   const child = new Child();
@@ -59,7 +59,7 @@ fn main() {
   {
     const pipe = child.stdin.take();
 
-    print(f"{pipe.map((found) => found.name):?} {child.stdin.is_some():?} ");
+    print!(f"{pipe.map((found) => found.name):?} {child.stdin.is_some():?} ");
   }
 
   var slot = Slot { value: Some(3) };
@@ -70,7 +70,7 @@ fn main() {
   const values = List::from([Some(1), Some(2)]);
 
   values[0].take();
-  println(f"{from_slot:?} {slot.value:?} | {values:?}");
+  println!(f"{from_slot:?} {slot.value:?} | {values:?}");
 
   // The place is evaluated once.
   const counter = new Counter();
@@ -81,5 +81,5 @@ fn main() {
   const old = holder(counter, other).stdin.replace(new Pipe("next"));
 
   other.stdin = None;
-  println(f"{old.is_none()} {counter.calls}");
+  println!(f"{old.is_none()} {counter.calls}");
 }

@@ -28,11 +28,11 @@ fn unreachable(n: i32) -> i32 {
 fn shapes(shape: Shape) {
   match shape {
     Shape::Circle(_, _) => {} //~ ERROR E0320
-    Shape::Rect { w } => println(`${w}`), //~ ERROR E0315
+    Shape::Rect { w } => println!(`${w}`), //~ ERROR E0315
     Shape::Empty(_) => {} //~ ERROR E0320
     Shape::Circle => {} //~ ERROR E0320
     Some(_) => {} //~ ERROR E0300
-    Shape::Rect { w: x, .. } | Shape::Circle(y) => println(`${x}`), //~ ERROR E0206, ERROR E0206
+    Shape::Rect { w: x, .. } | Shape::Circle(y) => println!(`${x}`), //~ ERROR E0206, ERROR E0206
     _ => {}
   }
 }
@@ -51,7 +51,7 @@ fn literals(n: i32, text: String) {
 }
 
 pub fn main() {
-  println(`${area(Shape::Empty)} ${label(None)} ${unreachable(1)}`);
+  println!(`${area(Shape::Empty)} ${label(None)} ${unreachable(1)}`);
   shapes(Shape::Empty);
   literals(1, "a");
 }

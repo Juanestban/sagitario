@@ -20,7 +20,7 @@ fn slow() -> String {
 
 async fn ticks() {
   for i in 0..3 {
-    println(`tick ${i}`);
+    println!(`tick ${i}`);
     await task::sleep(Duration::from_millis(5));
   }
 }
@@ -47,7 +47,7 @@ async fn main() {
   const blocking = task::spawn_blocking(slow);
 
   await ticks();
-  println(await blocking);
+  println!("{}", await blocking);
 
   const limit = 100u64;
   const sum = task::spawn_blocking(() => {
@@ -60,11 +60,11 @@ async fn main() {
     total
   });
 
-  println(`sum ${await sum}`);
+  println!(`sum ${await sum}`);
 
   const words = await task::spawn_blocking(() => List::from(["a", "b", "c"]));
 
-  println(`words ${words.join(",")}`);
-  println(await squares());
-  println("done");
+  println!(`words ${words.join(",")}`);
+  println!("{}", await squares());
+  println!("done");
 }

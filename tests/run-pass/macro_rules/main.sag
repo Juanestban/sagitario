@@ -1,0 +1,108 @@
+// Macros of `macro_rules!`, as Rust's (docs/adr/0117-macro-rules.md): rules tried in order,
+// the fragments, repetitions with separators, recursion, calls with `()`, `[]` and `{}` as
+// expressions, statements and items, macros in blocks, the textual scope that reaches the
+// modules declared after, and `@macro_export` with `use pkg::name` and `$crate`.
+// expect-stdout: 9 7
+// expect-stdout: [1, 2, 3] []
+// expect-stdout: (1, -2)
+// expect-stdout: 0
+// expect-stdout: 4
+// expect-stdout: a = 1
+// expect-stdout: b = 5
+// expect-stdout: 101
+// expect-stdout: 42 9 15
+// expect-stdout: matched Some(3)
+// expect-stdout: maybe 1 maybe
+
+macro_rules! twice {
+  ($e:expr) => { $e * 2 };
+}
+
+mod child;
+mod user;
+mod defs;
+
+use pkg::triple;
+
+macro_rules! square {
+  ($x:expr) => {
+    $x * $x
+  };
+}
+
+macro_rules! my_list {
+  () => { new List<i32>() };
+  ($($x:expr),+ $(,)?) => {
+    List::from([$($x),+])
+  };
+}
+
+macro_rules! point {
+  ($name:ident = ($x:literal, $y:literal)) => {
+    const $name = ($x, $y);
+  };
+}
+
+macro_rules! getter {
+  ($field:ident: $ty:ty) => {
+    fn $field() -> $ty {
+      0 as $ty
+    }
+  };
+}
+
+getter!(zero: i64);
+
+macro_rules! count {
+  () => { 0 };
+  ($head:tt $($rest:tt)*) => { 1 + count!($($rest)*) };
+}
+
+macro_rules! pairs {
+  ($($key:ident => $value:expr);*) => {
+    $(println!("{} = {}", stringify_name!($key), $value);)*
+  };
+}
+
+macro_rules! stringify_name {
+  (a) => { "a" };
+  ($other:ident) => { "b" };
+}
+
+macro_rules! check {
+  ($value:expr, $pattern:pat) => {
+    match $value {
+      $pattern => println!("matched {:?}", $value),
+      _ => println!("no match"),
+    }
+  };
+}
+
+macro_rules! maybe {
+  ($($value:expr)?) => {
+    $(print!("maybe {} ", $value);)?
+    println!("maybe");
+  };
+}
+
+fn main() {
+  println!("{} {}", square!(1 + 2), square! { 2 } + 3);
+
+  const list = my_list![1, 2, 3,];
+
+  println!("{:?} {:?}", list, my_list!());
+  point!(origin = (1, -2));
+  println!("{:?}", origin);
+  println!("{}", zero());
+  println!("{}", count!(a b c d));
+  pairs!(a => 1; b => 2 + 3);
+
+  macro_rules! local {
+    ($e:expr) => { $e + 100 };
+  }
+
+  println!("{}", local!(1));
+  println!("{} {} {}", child::run(), user::run(), triple!(5));
+  check!(Some(3), Some(_));
+  maybe!(1);
+}

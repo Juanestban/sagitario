@@ -16,14 +16,14 @@ fn main() {
     panic("the program has no name");
   }
 
-  println(`${args.len() - 1} arguments after the program`);
-  println(args.iter().skip(1).collect().join("|"));
+  println!(`${args.len() - 1} arguments after the program`);
+  println!("{}", args.iter().skip(1).collect().join("|"));
 
   match env::variable("SAG_TEST_GREETING") {
-    Some(value) => println(`greeting: ${value}`),
-    None => println("greeting: none"),
+    Some(value) => println!(`greeting: ${value}`),
+    None => println!("greeting: none"),
   }
 
-  println(`missing: ${env::variable("SAG_TEST_MISSING_VARIABLE").unwrap_or("none")}`);
-  println(`invalid name: ${env::variable("A=B").unwrap_or("none")}`);
+  println!(`missing: ${env::variable("SAG_TEST_MISSING_VARIABLE").unwrap_or("none")}`);
+  println!(`invalid name: ${env::variable("A=B").unwrap_or("none")}`);
 }

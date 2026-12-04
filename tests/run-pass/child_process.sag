@@ -80,30 +80,30 @@ fn main() -> Result<(), io::Error> {
 
   const read = new BufReader(upper.stdout.take().unwrap()).lines().map((line) => line.unwrap()).collect();
 
-  println(`piped: ${read.join("|")}| ${upper.wait()?.success()} ${upper.id() > 0}`);
+  println!(`piped: ${read.join("|")}| ${upper.wait()?.success()} ${upper.id() > 0}`);
 
   // Both streams read at once, while the child writes more than a pipe holds.
   const big = new Command(me).arg("big").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
   const output = big.wait_with_output()?;
 
-  println(`with output: ${output.stdout.lines().len()} ${output.stderr.lines().len()} | ${output.status.success()}`);
+  println!(`with output: ${output.stdout.lines().len()} ${output.stderr.lines().len()} | ${output.status.success()}`);
 
   // `wait` closes a stdin still in the `Child`, so the child sees its end.
   const counted = new Command(me).arg("count").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?.wait_with_output()?;
 
-  println(`closed by wait: ${lines(counted.stdout).replace("|", "")}`);
+  println!(`closed by wait: ${lines(counted.stdout).replace("|", "")}`);
 
   // Nothing to read, and nowhere to write.
   const from_null = new Command(me).arg("count").stdin(Stdio::null()).output()?;
   const to_null = new Command(me).arg("big").stdout(Stdio::null()).stderr(Stdio::null()).output()?;
 
-  println(`null: ${lines(from_null.stdout).replace("|", "")} | ${to_null.stdout.len() + to_null.stderr.len()} bytes`);
+  println!(`null: ${lines(from_null.stdout).replace("|", "")} | ${to_null.stdout.len() + to_null.stderr.len()} bytes`);
 
   // `input` and `stdin` replace each other.
   const first = new Command(me).arg("count").input("abc").stdin(Stdio::null()).output()?;
   const second = new Command(me).arg("count").stdin(Stdio::null()).input("ab").output()?;
 
-  println(`replaced: ${lines(first.stdout).replace("|", "")} | ${lines(second.stdout).replace("|", "")}`);
+  println!(`replaced: ${lines(first.stdout).replace("|", "")} | ${lines(second.stdout).replace("|", "")}`);
 
   // A file as stdout and as stdin; the `File` stays this program's.
   const written = File::create("child_out.txt")?;
@@ -116,26 +116,26 @@ fn main() -> Result<(), io::Error> {
   const from_file = new Command(me).arg("upper").stdin(File::open("child_in.txt")?.into()).output()?;
   const kept = fs::read_to_string("child_out.txt")?;
 
-  println(`to a file: ${lines(kept).replace("|", "").replace("more", "")} | from a file: ${from_file.stdout} | the file stays: ${kept.ends_with("more")}`);
+  println!(`to a file: ${lines(kept).replace("|", "").replace("more", "")} | from a file: ${from_file.stdout} | the file stays: ${kept.ends_with("more")}`);
   fs::remove_file("child_out.txt")?;
   fs::remove_file("child_in.txt")?;
 
   // A child waiting for input that never ends, killed.
   const blocked = new Command(me).arg("block").stdin(Stdio::piped()).spawn()?;
 
-  print(`running: ${blocked.try_wait()?.is_none()} | `);
+  print!(`running: ${blocked.try_wait()?.is_none()} | `);
   blocked.kill()?;
 
   const killed = blocked.wait()?;
 
-  println(`killed: ${killed.success()} ${blocked.try_wait()?.is_some()} | again: ${blocked.kill().is_ok()} ${blocked.wait()?.code == killed.code}`);
+  println!(`killed: ${killed.success()} ${blocked.try_wait()?.is_some()} | again: ${blocked.kill().is_ok()} ${blocked.wait()?.code == killed.code}`);
 
   // A status found is kept.
   const done = new Command(me).arg("inherited").stdout(Stdio::null()).spawn()?;
   const status = done.wait()?;
 
-  println(`same status: ${done.wait()?.code == status.code && done.try_wait()?.unwrap().code == status.code}`);
-  println(`spawn with input: ${kind_name(new Command(me).input("text").spawn())}`);
-  println(`missing: ${kind_name(new Command("no-such-program-sag").spawn())}`);
+  println!(`same status: ${done.wait()?.code == status.code && done.try_wait()?.unwrap().code == status.code}`);
+  println!(`spawn with input: ${kind_name(new Command(me).input("text").spawn())}`);
+  println!(`missing: ${kind_name(new Command("no-such-program-sag").spawn())}`);
   Ok(())
 }

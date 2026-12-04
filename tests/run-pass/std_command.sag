@@ -76,45 +76,45 @@ fn main() -> Result<(), io::Error> {
   const me = args[0];
 
   const echo = new Command(me).arg("echo").args(List::from(["a b", "c\"d", "", "e\\", "ñ"])).env("SAG_TEST_CHILD", "hijo ñ").output()?;
-  println(`echo: code ${echo.status.code.unwrap_or(-1)}, success ${echo.status.success()}`);
-  print(echo.stdout.replace("\r", ""));
-  println(`stderr: ${echo.stderr.trim()}`);
+  println!(`echo: code ${echo.status.code.unwrap_or(-1)}, success ${echo.status.success()}`);
+  print!("{}", echo.stdout.replace("\r", ""));
+  println!(`stderr: ${echo.stderr.trim()}`);
 
   const upper = new Command(me).arg("upper").input("hola\nmundo\n").output()?;
-  println(`input: ${lines(upper.stdout)}`);
+  println!(`input: ${lines(upper.stdout)}`);
 
   // More input than a pipe holds.
   const long = new Command(me).arg("upper").input("abc
 ".repeat(50000)).output()?;
-  println(`long input: ${long.stdout.replace("", "").len()} bytes`);
+  println!(`long input: ${long.stdout.replace("", "").len()} bytes`);
 
   const big = new Command(me).arg("big").output()?;
-  println(`big: ${big.stdout.lines().len()} lines, ${big.stderr.lines().len()} lines`);
+  println!(`big: ${big.stdout.lines().len()} lines, ${big.stderr.lines().len()} lines`);
 
   const fail = new Command(me).arg("fail").output()?;
   const code = match fail.status.code {
     Some(code) => `Some(${code})`,
     None => "None",
   };
-  println(`fail: ${code}, success ${fail.status.success()}`);
+  println!(`fail: ${code}, success ${fail.status.success()}`);
 
   match new Command("no-such-program-sag").output() {
-    Ok(_) => println("ran a missing program"),
-    Err(error) => println(error.message()),
+    Ok(_) => println!("ran a missing program"),
+    Err(error) => println!("{}", error.message()),
   }
 
-  println(`missing: ${kind_name(new Command("no-such-program-sag").arg("x").output())}`);
-  println(`bad name: ${kind_name(new Command(me).env("A=B", "c").output())}`);
-  println(`nul: ${kind_name(new Command(me).arg("a\0b").output())}`);
+  println!(`missing: ${kind_name(new Command("no-such-program-sag").arg("x").output())}`);
+  println!(`bad name: ${kind_name(new Command(me).env("A=B", "c").output())}`);
+  println!(`nul: ${kind_name(new Command(me).arg("a\0b").output())}`);
 
   fs::create_dir("sub")?;
   const dir = new Command(me).arg("dir").current_dir("sub").output()?;
-  print(dir.stdout.replace("\r", "").replace("sub\n", "directory: sub\n"));
+  print!("{}", dir.stdout.replace("\r", "").replace("sub\n", "directory: sub\n"));
   fs::remove_dir("sub")?;
 
   // Without capturing, the child prints to this program's stdout.
   const status = new Command(me).arg("inherited").status()?;
-  println(`status: ${status.success()}`);
+  println!(`status: ${status.success()}`);
 
   Ok(())
 }

@@ -65,7 +65,7 @@ pub fn main() {
   const tagged: Tagged = Label { name: "a", id: 7 };
   const named: Named = tagged;
 
-  println(`${rename(named, "b")} ${tagged.name} ${tagged.tag()}`);
+  println!(`${rename(named, "b")} ${tagged.name} ${tagged.tag()}`);
 
   const stacks: Stack<Option<List<String>>> = new Stack();
 
@@ -73,12 +73,12 @@ pub fn main() {
   stacks.push(None);
 
   match stacks.top() {
-    Some(Some(items)) => println(`top ${items.len()}`),
-    Some(None) => println("top none"),
-    None => println("empty"),
+    Some(Some(items)) => println!(`top ${items.len()}`),
+    Some(None) => println!("top none"),
+    None => println!("empty"),
   }
 
-  println(`${adder(5)(1)} ${adder(-3)(10)}`);
+  println!(`${adder(5)(1)} ${adder(-3)(10)}`);
 
   var down = "";
 
@@ -90,14 +90,14 @@ pub fn main() {
     down = down + ` ${value}`;
   }
 
-  println(down);
+  println!("{}", down);
   show(parse_all(List::from(["127", "-128", "1"])));
   show(parse_all(List::from(["127", "128"])));
 }
 
 fn show(result: Result<i64, String>) {
   match result {
-    Ok(total) => println(`total ${total}`),
-    Err(message) => println(`error ${message}`),
+    Ok(total) => println!(`total ${total}`),
+    Err(message) => println!(`error ${message}`),
   }
 }

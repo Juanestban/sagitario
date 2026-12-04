@@ -45,11 +45,11 @@ fn main() {
 
   const length = unsafe { strlen(greeting.as_ptr()) };
   const back = unsafe { ffi::string_from_c(greeting.as_ptr()) };
-  println(`${length} ${back}`);
+  println!(`${length} ${back}`);
 
   const result = unsafe { div(17, 5) };
   const absolute = unsafe { abs(-4) };
-  println(`${result.quot} ${result.rem} ${absolute}`);
+  println!(`${result.quot} ${result.rem} ${absolute}`);
 
   var numbers = [1, 2, 3];
   const p = numbers.as_mut_ptr();
@@ -58,25 +58,25 @@ fn main() {
     *p += 100;
   }
   const third = unsafe { *p.add(2) };
-  println(`${numbers[0]} ${numbers[1]} ${third}`);
+  println!(`${numbers[0]} ${numbers[1]} ${third}`);
 
   const raw = unsafe { malloc(8) } as *mut i64;
   unsafe {
     *raw = 42;
     const value = *raw;
-    println(`${value}`);
+    println!(`${value}`);
     free(raw as *mut c_void);
   }
 
   const last = Node { value: 2, next: 0 as *const Node };
   const first = Node { value: 1, next: last.next };
-  println(`${first.next.is_null()} ${add(2, 3)} ${twice(1.5)}`);
+  println!(`${first.next.is_null()} ${add(2, 3)} ${twice(1.5)}`);
 
   match CString::new("a\0b") {
-    Ok(_) => println("unexpected"),
-    Err(message) => println(message),
+    Ok(_) => println!("unexpected"),
+    Err(message) => println!("{}", message),
   }
   const bytes = "hey".as_ptr();
   const second = unsafe { *bytes.add(1) };
-  println(`${second}`);
+  println!(`${second}`);
 }

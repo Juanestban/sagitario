@@ -15,17 +15,17 @@ const SECOND: String = include_str!("parts/second.sag");
 const BYTES: [u8; 3] = [include_bytes!("parts/second.sag")[0], include_bytes!("parts/second.sag")[1], include_bytes!("parts/second.sag")[2]];
 
 fn main() {
-  println(generated_summary() + " " + second_name());
-  println(SECOND.lines()[0]);
+  println!("{}", generated_summary() + " " + second_name());
+  println!("{}", SECOND.lines()[0]);
 
   // The bytes of a file are those of its text; its line endings depend on the checkout.
   const bytes = include_bytes!("parts/second.sag");
   const empty = include_bytes!("parts/empty.sag");
-  println(f"{bytes.len() == SECOND.len()} {BYTES[0]} {BYTES[1]} {BYTES[2]} | {empty.len()}");
+  println!(f"{bytes.len() == SECOND.len()} {BYTES[0]} {BYTES[1]} {BYTES[2]} | {empty.len()}");
 
-  println(concat!("a", 1, -2, 3.5, 'c', true));
-  println(env!("SAG_MACROS_GREETING"));
+  println!("{}", concat!("a", 1, -2, 3.5, 'c', true));
+  println!("{}", env!("SAG_MACROS_GREETING"));
 
   // An expression anywhere, not only a constant.
-  println(f"{include_str!("parts/second.sag").lines().len()} lines");
+  println!(f"{include_str!("parts/second.sag").lines().len()} lines");
 }

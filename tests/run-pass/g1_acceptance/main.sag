@@ -259,7 +259,7 @@ fn read_mesh(path: String) -> Result<List<Vec3>, String> {
     i += 3;
   }
 
-  println(f"mesh {bytes.len()} bytes, {vertices.len()} vertices");
+  println!(f"mesh {bytes.len()} bytes, {vertices.len()} vertices");
 
   Ok(vertices)
 }
@@ -275,7 +275,7 @@ fn main() -> Result<(), String> {
   };
   const qsort = unsafe { symbol as unsafe extern "C" fn(*mut c_void, usize, usize, extern "C" fn(&Depth, &Depth) -> c_int) };
 
-  println("loaded the C library");
+  println!("loaded the C library");
 
   write_mesh("mesh.bin")?;
 
@@ -290,7 +290,7 @@ fn main() -> Result<(), String> {
   const model = Mat4::translation(-up * 2.0) * Mat4::rotation_y(90.0.to_radians());
   const camera = projection * view * model;
 
-  println(f"identity {Mat4::identity() * view == view}, view kept {view * Mat4::identity() == view}");
+  println!(f"identity {Mat4::identity() * view == view}, view kept {view * Mat4::identity() == view}");
 
   const depths: List<Depth> = new List();
 
@@ -306,7 +306,7 @@ fn main() -> Result<(), String> {
   unsafe { qsort(depths.as_mut_ptr() as *mut c_void, depths.len(), std::mem::size_of<Depth>(), farthest_first) };
 
   for found in depths {
-    println(f"vertex {found.index} depth {fixed(found.depth)} at ({fixed(found.x)}, {fixed(found.y)}, {fixed(found.z)})");
+    println!(f"vertex {found.index} depth {fixed(found.depth)} at ({fixed(found.x)}, {fixed(found.y)}, {fixed(found.z)})");
   }
 
   Ok(())

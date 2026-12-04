@@ -39,7 +39,7 @@ fn main() {
   const precision = 3usize;
   const pi = 3.14159265;
 
-  println(f"[{42:>width$}] [{"ab":^width$}] [{pi:.precision$}] [{pi:>width$.precision$}] [{pi:*<width$.precision$}] [{7:0width$}] [{"word":.precision$}]");
+  println!(f"[{42:>width$}] [{"ab":^width$}] [{pi:.precision$}] [{pi:>width$.precision$}] [{pi:*<width$.precision$}] [{7:0width$}] [{"word":.precision$}]");
 
   // A width that changes, also inside a lambda that captures it.
   const sizes: List<String> = new List();
@@ -48,13 +48,13 @@ fn main() {
     sizes.push(f"[{size:>size$}]");
   }
 
-  println(sizes.join(" "));
+  println!("{}", sizes.join(" "));
 
   const items = List::from([1, 2]);
   const w = 8usize;
   const show = () => f"[{items:>w$?}]";
 
-  println(show() + f" [{List::from([3]):<w$?}]");
+  println!("{}", show() + f" [{List::from([3]):<w$?}]");
 
   // Interface values show the value they hold.
   const shapes: List<Shape> = List::from([Circle { r: 1.5 }, new Square(2.0)]);
@@ -62,8 +62,8 @@ fn main() {
   const square: Shape = new Square(4.0);
   const wide = 22usize;
 
-  println(f"{shapes:?}");
-  println(f"{maybe:?}");
-  println(f"{shapes[0]:#?}");
-  println(f"[{square:>wide$?}]");
+  println!("{shapes:?}");
+  println!("{maybe:?}");
+  println!(f"{shapes[0]:#?}");
+  println!("[{square:>wide$?}]");
 }

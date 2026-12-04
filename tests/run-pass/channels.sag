@@ -43,7 +43,7 @@ pub fn main() {
     consumer.join();
   }
 
-  println(`received ${count.load(Ordering::SeqCst)} values adding up to ${sum.load(Ordering::SeqCst)}`);
+  println!(`received ${count.load(Ordering::SeqCst)} values adding up to ${sum.load(Ordering::SeqCst)}`);
 
   const letters: Channel<String> = new Channel();
 
@@ -56,7 +56,7 @@ pub fn main() {
   const second = letters.receive();
   const third = letters.receive();
 
-  println(`first ${first.unwrap()}, then ${second.unwrap()}, then nothing: ${third.is_none()}`);
+  println!(`first ${first.unwrap()}, then ${second.unwrap()}, then nothing: ${third.is_none()}`);
 
   // The receiver waits until the sender, which sleeps first, has sent.
   const words: Channel<String> = new Channel();
@@ -73,6 +73,6 @@ pub fn main() {
   }
 
   sender.join();
-  println(`words: ${received.join(" ")}`);
-  println(`parallelism at least 1: ${thread::available_parallelism() >= 1}`);
+  println!(`words: ${received.join(" ")}`);
+  println!(`parallelism at least 1: ${thread::available_parallelism() >= 1}`);
 }
