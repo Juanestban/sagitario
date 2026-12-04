@@ -37,7 +37,7 @@ pub fn run(options: Options) -> i32 {
   match update(options) {
     Ok(_) => 0,
     Err(message) => {
-      eprintln(`error: ${message}`);
+      eprintln!(`error: ${message}`);
       1
     }
   }
@@ -89,16 +89,16 @@ fn install(options: Options, dir: String, triple: String, base: String, work: St
   const archive = find_archive(text, triple, options.version)?;
 
   if options.version.is_none() && !newer(archive.version, version::VERSION)? {
-    println(`Sagitario ${version::VERSION} is up to date`);
+    println!(`Sagitario ${version::VERSION} is up to date`);
     return Ok(());
   }
 
   if options.check {
-    println(`Sagitario ${archive.version} is available (installed: ${version::VERSION}); run \`nova update self\` to install it`);
+    println!(`Sagitario ${archive.version} is available (installed: ${version::VERSION}); run \`nova update self\` to install it`);
     return Ok(());
   }
 
-  println(`Updating Sagitario from ${version::VERSION} to ${archive.version}`);
+  println!(`Updating Sagitario from ${version::VERSION} to ${archive.version}`);
 
   const file = push_path(work, archive.name);
 
@@ -137,7 +137,7 @@ fn install(options: Options, dir: String, triple: String, base: String, work: St
     replaced.push(tool);
   }
 
-  println(`Installed ${reported(push_path(dir, "sag" + extension))} and ${reported(push_path(dir, "nova" + extension))} to ${dir}`);
+  println!(`Installed ${reported(push_path(dir, "sag" + extension))} and ${reported(push_path(dir, "nova" + extension))} to ${dir}`);
   Ok(())
 }
 

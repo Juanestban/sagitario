@@ -192,6 +192,7 @@ pub fn item_ref(item: ItemRef) -> String {
     ItemRef::Const(id) => `const ${id}`,
     ItemRef::Static(id) => `static ${id}`,
     ItemRef::Type(found) => type_item(found),
+    ItemRef::Alias(id) => `alias ${id}`,
     ItemRef::Module(id) => `module ${id}`,
     ItemRef::Std(std_item) => match std_item {
       StdItem::Root => "std root",
@@ -234,6 +235,8 @@ fn resolved(res: Res) -> String {
 fn type_res(res: TypeRes) -> String {
   match res {
     TypeRes::Item(item) => type_item(item),
+    TypeRes::Alias(id) => `alias ${id}`,
+    TypeRes::AliasParam(index) => `alias param ${index}`,
     TypeRes::Param { owner, index } => match owner {
       ParamOwner::Item(item) => `param ${type_item(item)} ${index}`,
       ParamOwner::Fn(id) => `param fn ${id} ${index}`,

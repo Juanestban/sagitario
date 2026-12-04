@@ -3,9 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct sag_s123 sag_s123;
-typedef struct sag_s124 sag_s124;
+typedef struct sag_s126 sag_s126;
 typedef struct sag_s127 sag_s127;
+typedef struct sag_s130 sag_s130;
 typedef void (*sag_p0)(int32_t);
 typedef void* (*sag_p1)(void*);
 struct Timespec;
@@ -29,12 +29,12 @@ uint8_t* sag_ffi_3(int32_t a0) {
 }
 
 extern int clock_gettime(int a0, struct Timespec* a1);
-int32_t sag_ffi_4(int32_t a0, sag_s123* a1) {
+int32_t sag_ffi_4(int32_t a0, sag_s126* a1) {
   return clock_gettime(a0, (struct Timespec*)a1);
 }
 
 extern int nanosleep(struct Timespec const* a0, struct Timespec* a1);
-int32_t sag_ffi_5(sag_s123 const* a0, sag_s123* a1) {
+int32_t sag_ffi_5(sag_s126 const* a0, sag_s126* a1) {
   return nanosleep((struct Timespec const*)a0, (struct Timespec*)a1);
 }
 
@@ -46,6 +46,11 @@ uint8_t const* sag_ffi_6(uint8_t const* a0) {
 extern int chdir(char const* a0);
 int32_t sag_ffi_9(uint8_t const* a0) {
   return chdir((char const*)a0);
+}
+
+extern intptr_t readlink(char const* a0, char* a1, size_t a2);
+intptr_t sag_ffi_13(uint8_t const* a0, uint8_t* a1, size_t a2) {
+  return readlink((char const*)a0, (char*)a1, a2);
 }
 
 extern size_t fwrite(void const* a0, size_t a1, size_t a2, void* a3);
@@ -114,7 +119,7 @@ int32_t sag_ffi_28(uint8_t const* a0) {
 }
 
 extern int stat(char const* a0, struct StatBuffer* a1);
-int32_t sag_ffi_31(uint8_t const* a0, sag_s124* a1) {
+int32_t sag_ffi_31(uint8_t const* a0, sag_s127* a1) {
   return stat((char const*)a0, (struct StatBuffer*)a1);
 }
 
@@ -164,7 +169,7 @@ sag_p0 sag_ffi_41(int32_t a0, sag_p0 a1) {
 }
 
 extern int poll(struct PollFd* a0, size_t a1, int a2);
-int32_t sag_ffi_42(sag_s127* a0, size_t a1, int32_t a2) {
+int32_t sag_ffi_42(sag_s130* a0, size_t a1, int32_t a2) {
   return poll((struct PollFd*)a0, a1, a2);
 }
 

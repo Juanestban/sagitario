@@ -3,15 +3,22 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct sag_s123 sag_s123;
-typedef struct sag_s124 sag_s124;
+typedef struct sag_s126 sag_s126;
 typedef struct sag_s127 sag_s127;
+typedef struct sag_s130 sag_s130;
 typedef void (*sag_p0)(int32_t);
 typedef void* (*sag_p1)(void*);
 struct Timespec;
 struct StatBuffer;
 struct PollFd;
 typedef void (*sag_cp0)(int);
+#if defined(__GNUC__)
+#define SAG_LINK_STRING(text) #text
+#define SAG_LINK_PREFIX(prefix) SAG_LINK_STRING(prefix)
+#define SAG_LINK_NAME(symbol) SAG_LINK_PREFIX(__USER_LABEL_PREFIX__) symbol
+#else
+#error "a `@link_name` holding `$` needs clang or gcc"
+#endif
 
 extern void* memcpy(void* a0, void const* a1, size_t a2);
 void* sag_ffi_1(void* a0, void const* a1, size_t a2) {
@@ -29,18 +36,23 @@ int8_t* sag_ffi_3(int32_t a0) {
 }
 
 extern int clock_gettime(int a0, struct Timespec* a1);
-int32_t sag_ffi_4(int32_t a0, sag_s123* a1) {
+int32_t sag_ffi_4(int32_t a0, sag_s126* a1) {
   return clock_gettime(a0, (struct Timespec*)a1);
 }
 
 extern int nanosleep(struct Timespec const* a0, struct Timespec* a1);
-int32_t sag_ffi_5(sag_s123 const* a0, sag_s123* a1) {
+int32_t sag_ffi_5(sag_s126 const* a0, sag_s126* a1) {
   return nanosleep((struct Timespec const*)a0, (struct Timespec*)a1);
 }
 
 extern char const* getenv(char const* a0);
 int8_t const* sag_ffi_6(int8_t const* a0) {
   return (int8_t const*)getenv((char const*)a0);
+}
+
+extern int _NSGetExecutablePath(char* a0, uint32_t* a1);
+int32_t sag_ffi_13(int8_t* a0, uint32_t* a1) {
+  return _NSGetExecutablePath((char*)a0, (uint32_t*)a1);
 }
 
 extern size_t fwrite(void const* a0, size_t a1, size_t a2, void* a3);
@@ -109,7 +121,7 @@ int32_t sag_ffi_28(int8_t const* a0) {
 }
 
 extern int stat(char const* a0, struct StatBuffer* a1);
-int32_t sag_ffi_31(int8_t const* a0, sag_s124* a1) {
+int32_t sag_ffi_31(int8_t const* a0, sag_s127* a1) {
   return stat((char const*)a0, (struct StatBuffer*)a1);
 }
 
@@ -159,7 +171,7 @@ sag_p0 sag_ffi_41(int32_t a0, sag_p0 a1) {
 }
 
 extern int poll(struct PollFd* a0, uint32_t a1, int a2);
-int32_t sag_ffi_42(sag_s127* a0, uint32_t a1, int32_t a2) {
+int32_t sag_ffi_42(sag_s130* a0, uint32_t a1, int32_t a2) {
   return poll((struct PollFd*)a0, a1, a2);
 }
 
@@ -231,6 +243,11 @@ int32_t sag_ffi_82(void* a0) {
 extern int dup(int a0);
 int32_t sag_ffi_83(int32_t a0) {
   return dup(a0);
+}
+
+extern char* sag_link_89(char const* a0, char* a1) __asm__(SAG_LINK_NAME("realpath$DARWIN_EXTSN"));
+int8_t* sag_ffi_89(int8_t const* a0, int8_t* a1) {
+  return (int8_t*)sag_link_89((char const*)a0, (char*)a1);
 }
 
 extern void* __stdinp;

@@ -139,15 +139,15 @@ fn main() {
   const args = env::args();
 
   if !fs::is_file(VERSION_FILE) {
-    eprintln("error: run it from the root of the repository");
+    eprintln!("error: run it from the root of the repository");
     process::exit(2);
   }
 
   if args.len() == 1 {
     match current_version() {
-      Ok(version) => println(version),
+      Ok(version) => println!("{}", version),
       Err(message) => {
-        eprintln(`error: ${message}`);
+        eprintln!(`error: ${message}`);
         process::exit(1);
       }
     }
@@ -155,14 +155,14 @@ fn main() {
   }
 
   if args.len() != 2 || !is_version(args[1]) {
-    eprintln(`error: expected a version X.Y.Z\n\n${USAGE}`);
+    eprintln!(`error: expected a version X.Y.Z\n\n${USAGE}`);
     process::exit(2);
   }
 
   match run(args[1]) {
-    Ok(message) => println(message),
+    Ok(message) => println!("{}", message),
     Err(message) => {
-      eprintln(`error: ${message}`);
+      eprintln!(`error: ${message}`);
       process::exit(1);
     }
   }

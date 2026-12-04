@@ -5,7 +5,7 @@
 //! module and its files (docs/adr/0052-resolver-port-and-resolution-dumps.md,
 //! docs/adr/0060-driver-parity-for-nova.md).
 
-use pkg::ast::{Module, Package, PackageInfo, TargetInfo};
+use pkg::ast::{MacroRules, Module, Package, PackageInfo, TargetInfo};
 use pkg::diagnostics::{Diagnostic, Diagnostics};
 use pkg::diagnostics::codes;
 use pkg::lexer;
@@ -513,6 +513,13 @@ pub class Loader {
   /// Texts that replace the embedded standard library, by module: `prelude`, `std` (the file of
   /// `std` itself) or the name of a module of `std`, for its sources open in an editor.
   pub var std_overrides: Map<String, String>;
+  /// The macros each package exports, by its index, once a first load has found them
+  /// (docs/adr/0117-macro-rules.md).
+  prv const exports: Map<usize, List<MacroRules>>;
+  /// The files and diagnostics there were before loading, which a second load starts from.
+  prv var start_sources: usize;
+  prv var start_diagnostics: usize;
+  prv var reloaded: bool;
 
   /// A loader for the program whose root module is `entry`, without dependencies until
   /// `add_dependency`.
@@ -524,6 +531,10 @@ pub class Loader {
     self.std = new List();
     self.overrides = new Map<String, String>();
     self.std_overrides = new Map<String, String>();
+    self.exports = new Map<usize, List<MacroRules>>();
+    self.start_sources = 0;
+    self.start_diagnostics = 0;
+    self.reloaded = false;
   }
 
   /// Adds a package the input depends on, directly or not: package `index + 1` for dependency
@@ -566,8 +577,11 @@ pub class Loader {
 
   /// Loads the root module of every package: the input's first.
   pub fn load_entries(self, sources: SourceMap, diagnostics: Diagnostics) -> bool {
+    self.start_sources = sources.len();
+    self.start_diagnostics = diagnostics.len();
+
     for package in 0..self.packages.len() {
-      if !self.load(self.packages[package].entry, new List(), package, sources, diagnostics) {
+      if !self.load(self.packages[package].entry, new List(), package, new List(), sources, diagnostics) {
         return false;
       }
     }
@@ -577,13 +591,14 @@ pub class Loader {
 
   /// Adds a module of `package` unless it has lexical errors, which are reported later with the
   /// others. Returns `false`, after printing why, if the file cannot be read.
-  pub fn load(self, file: String, module_path: List<String>, package: usize, sources: SourceMap, diagnostics: Diagnostics) -> bool {
+  /// `scope` holds the macros the file sees from its enclosing modules.
+  pub fn load(self, file: String, module_path: List<String>, package: usize, scope: List<MacroRules>, sources: SourceMap, diagnostics: Diagnostics) -> bool {
     const text = match self.overrides.get(path_key(file)) {
       Some(found) => found,
       None => match fs::read_to_string(file) {
         Ok(found) => found,
         Err(error) => {
-          eprintln(`error: cannot read \`${file}\`: ${error.message()}`);
+          eprintln!(`error: cannot read \`${file}\`: ${error.message()}`);
           return false;
         }
       },
@@ -593,7 +608,7 @@ pub class Loader {
     const tokens = lexer::lex(id, text, diagnostics);
 
     if diagnostics.error_count() == errors {
-      var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(file), self.package_env(package));
+      var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(file), self.package_env(package), scope, self.package_exports(package));
 
       self.expand_includes(module, package, sources, diagnostics);
       module.path = module_path;
@@ -637,7 +652,7 @@ pub class Loader {
         continue;
       }
 
-      const included = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(include.path), self.package_env(package));
+      const included = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, Some(include.path), self.package_env(package), new List(), self.package_exports(package));
 
       for nested in included.includes {
         diagnostics.push(
@@ -694,7 +709,74 @@ pub class Loader {
       index += 1;
     }
 
-    true
+    self.reload_for_macros(sources, diagnostics)
+  }
+
+  /// Loads the program again when a file calls a macro it could not see and a package exports
+  /// macros, which `use` imports wherever they are defined: the second load knows them all
+  /// (docs/adr/0117-macro-rules.md).
+  prv fn reload_for_macros(self, sources: SourceMap, diagnostics: Diagnostics) -> bool {
+    if self.reloaded {
+      return true;
+    }
+
+    var unknown = false;
+    var exported = false;
+
+    for module in self.modules {
+      unknown = unknown || module.unknown_macros;
+      exported = exported || !module.exported.is_empty();
+    }
+
+    if !unknown || !exported {
+      return true;
+    }
+
+    for module in self.modules {
+      for rules in module.exported {
+        match self.exports.get(module.package) {
+          Some(found) => found.push(rules),
+          None => {
+            self.exports.insert(module.package, List::from([rules]));
+          }
+        }
+      }
+    }
+
+    self.reloaded = true;
+    sources.truncate(self.start_sources);
+    diagnostics.truncate(self.start_diagnostics);
+    self.modules.clear();
+    self.std.clear();
+
+    self.load_entries(sources, diagnostics) && self.load_references(sources, diagnostics)
+  }
+
+  /// The macros the files of `package` can import: its own under `pkg`, and those of each of
+  /// its dependencies under its name, whose `$crate` is that name.
+  prv fn package_exports(self, package: usize) -> Map<String, List<MacroRules>> {
+    const result = new Map<String, List<MacroRules>>();
+
+    if let Some(own) = self.exports.get(package) {
+      result.insert("pkg", own);
+    }
+
+    if let Some(found) = self.packages.get(package) {
+      for dependency in found.dependencies {
+        if let Some(exported) = self.exports.get(dependency) {
+          const name = self.packages[dependency].name;
+          const renamed: List<MacroRules> = new List();
+
+          for rules in exported {
+            renamed.push(MacroRules { name: rules.name, arms: rules.arms, exported: rules.exported, krate: name });
+          }
+
+          result.insert(name, renamed);
+        }
+      }
+    }
+
+    result
   }
 
   /// Loads the modules `module` declares: the file of each `mod name;`, and each inline
@@ -734,7 +816,7 @@ pub class Loader {
             .with_help("keep one file for the module: merge one into the other"),
         );
       } else if has_file || has_nested {
-        if !self.load(if has_file { file } else { nested }, path, module.package, sources, diagnostics) {
+        if !self.load(if has_file { file } else { nested }, path, module.package, decl.macros, sources, diagnostics) {
           return false;
         }
       } else {
@@ -767,7 +849,7 @@ pub class Loader {
   prv fn load_embedded(self, file: String, text: String, module_path: List<String>, sources: SourceMap, diagnostics: Diagnostics) -> usize {
     const id = sources.add(file, text);
     const tokens = lexer::lex(id, text, diagnostics);
-    var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, None, new Map<String, String>());
+    var module = parser::parse_module_from(id, tokens, self.ids, self.target, diagnostics, None, new Map<String, String>(), new List(), new Map<String, List<MacroRules>>());
 
     module.path = module_path;
     self.modules.push(module);

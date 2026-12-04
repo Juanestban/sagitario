@@ -1017,6 +1017,7 @@ pub fn check_until(package: Package, resolution: Resolution, diagnostics: Diagno
   collections::prelude_items(checker);
   send::sync_classes(checker);
   send::net_items(checker);
+  checker.alias_defs();
   checker.struct_defs();
   checker.enum_defs();
   classes::class_defs(checker);
@@ -1207,6 +1208,12 @@ pub class Checker {
   /// The expressions of an `Atomic` type not yet used through a method or as the value of its
   /// field: those left when a function ends are errors (docs/adr/0087-atomic-storage-and-std-sync.md).
   pub var atomic_uses: List<Expr>;
+  /// The type arguments of the alias being expanded, and the aliases being expanded, innermost
+  /// last (docs/adr/0114-type-aliases.md).
+  pub var alias_args: List<Type>;
+  pub var expanding: List<u32>;
+  /// The aliases whose type has errors: their uses are errors without a message of their own.
+  pub var bad_aliases: List<u32>;
 
   pub fn new(self, package: Package, resolution: Resolution, diagnostics: Diagnostics) {
     self.package = package;
@@ -1240,6 +1247,77 @@ pub class Checker {
     self.receiver_checks = new List();
     self.atomic_field = false;
     self.atomic_uses = new List();
+    self.alias_args = new List();
+    self.expanding = new List();
+    self.bad_aliases = new List();
+  }
+
+  /// Checks the type of each alias once, with its parameters unknown, so an alias with errors
+  /// reports them once, where it is declared, even if nothing uses it.
+  pub fn alias_defs(self) {
+    for index in 0..self.resolution.aliases.len() {
+      const id = index as u32;
+      const decl = match self.resolution.alias_decl(self.package, id) {
+        Some(found) => found,
+        None => continue,
+      };
+      const args: List<Type> = new List();
+
+      for _ in decl.generics {
+        args.push(error());
+      }
+
+      const before = self.diagnostics.error_count();
+
+      self.alias_type(id, decl.name.span, args);
+
+      if self.diagnostics.error_count() > before {
+        self.bad_aliases.push(id);
+      }
+    }
+  }
+
+  /// The type alias `id` names, given its type arguments: its type, with the arguments in place
+  /// of its parameters.
+  pub fn alias_type(self, id: u32, span: Span, args: List<Type>) -> Type {
+    const decl = match self.resolution.alias_decl(self.package, id) {
+      Some(found) => found,
+      None => return error(),
+    };
+
+    if self.expanding.contains(id) {
+      const first = self.expanding[0];
+      const name = match self.resolution.alias_decl(self.package, first) {
+        Some(found) => found.name,
+        None => decl.name,
+      };
+
+      // Reported once, on the alias that starts the cycle.
+      if !self.bad_aliases.contains(first) {
+        self.bad_aliases.push(first);
+        self.diagnostics.push(
+          Diagnostic::error(codes::RECURSIVE_ALIAS, name.span, "the type alias `" + name.name + "` names itself")
+            .with_help("an alias is another name for a type; use a struct or an enum for a recursive type"),
+        );
+      }
+
+      return error();
+    }
+
+    if !self.check_arg_count(span, "`" + decl.name.name + "`", decl.generics.len(), args.len()) {
+      return error();
+    }
+
+    const saved = self.alias_args;
+
+    self.alias_args = args;
+    self.expanding.push(id);
+
+    const result = self.type_expr(decl.ty);
+
+    self.expanding.pop();
+    self.alias_args = saved;
+    result
   }
 
   pub fn error(self, code: String, span: Span, message: String) {
@@ -1799,6 +1877,20 @@ pub class Checker {
           return self.atomic_type(ty.span, args, atomic_allowed);
         }
 
+        if let Some(TypeRes::Alias(id)) = self.resolution.type_paths.get(path.id) {
+          const types: List<Type> = new List();
+
+          for arg in args {
+            types.push(self.type_expr(arg));
+          }
+
+          if self.bad_aliases.contains(id) {
+            return error();
+          }
+
+          return self.alias_type(id, ty.span, types);
+        }
+
         const name = match path.segments.last() {
           Some(segment) => segment.name,
           None => "",
@@ -1902,6 +1994,14 @@ pub class Checker {
             return ffi::c_type(c, self.target);
           }
           Some(TypeRes::CString) => return of(TypeKind::CString),
+          Some(TypeRes::Alias(id)) => {
+            if self.bad_aliases.contains(id) {
+              return error();
+            }
+
+            return self.alias_type(id, path.span, new List());
+          }
+          Some(TypeRes::AliasParam(index)) => return self.alias_args.get(index as usize).unwrap_or(error()),
           Some(TypeRes::Atomic) => {
             self.error(codes::WRONG_TYPE_ARGUMENTS, path.span, "`Atomic` needs a type argument: `Atomic<T>`");
 

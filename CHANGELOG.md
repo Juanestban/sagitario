@@ -11,10 +11,35 @@ followed them.
 
 ## [Unreleased]
 
-The sources say 0.32.0.
+The sources say 1.1.0.
 
 ### Added
 
+- Macros defined by programs, as Rust's `macro_rules!`: rules with the fragments `expr`, `ident`,
+  `ty`, `literal`, `tt`, `block`, `pat` and `path`, repetitions `$(...),*`, `+` and `?`,
+  recursion, calls with `()`, `[]` and `{}` as expressions, statements and items, textual scope
+  into the modules declared after them, and `@macro_export`, which `use geo::name;` and
+  `use pkg::name;` import, with `$crate`. `$` is a token. The VS Code extension highlights them
+  and has the snippet `macro_rules` ([ADR-0117](docs/adr/0117-macro-rules.md)).
+- The formatting macros of Rust: `print!`, `println!`, `eprint!`, `eprintln!` and `format!`, with
+  `{}`, positions `{0}`, named arguments and captured bindings `{name}`, specifiers `{:>8.2}` and
+  `{{ }}`; each argument is evaluated once, in order. A format string `f"..."` or a template string
+  may be their only argument. `eprint!` is new. The VS Code extension highlights the `{}` of their
+  format strings ([ADR-0116](docs/adr/0116-printing-macros.md)).
+- Packages with a library and several programs, as Cargo's: `src/lib.sag` together with
+  `src/main.sag`, `src/bin/<name>.sag` and `src/bin/<name>/main.sag`, whose programs use the library
+  by the package's name; `[lib]` (`path`, `outputs`) and `[[bin]]` (`name`, `path`) in `Nova.toml`,
+  whose TOML now has arrays of tables; and `--bin <name>` for `nova build`, `run` and `check`. The
+  language server analyses each file with the library or the program that reaches it
+  ([ADR-0115](docs/adr/0115-libraries-and-binaries.md)).
+- Type aliases, as Rust's: `pub type Meters = f64;`, `type Pair<T> = (T, T);`, the same type as
+  the one they name, imported with `use` and documented with `///`; `type` is a keyword only
+  before the name of one. The language server shows them on hover, and the VS Code extension
+  highlights them and has the snippet `type` ([ADR-0114](docs/adr/0114-type-aliases.md)).
+- The language server fades a file that no `mod` declaration reaches, as rust-analyzer fades
+  code the compiler does not see, and completes the C types of `std::ffi` (`c_int`, `c_char`...)
+  and `CString` after `std::ffi::`, with what each stands for
+  ([ADR-0113](docs/adr/0113-the-editor-catches-up.md)).
 - Inlay hints in the language server, as rust-analyzer's: the inferred type after each binding
   written without one (`const`, `var`, `for`, the bindings of patterns) and after each parameter
   of a closure without one; and, inside `env!("`, completion of `OUT_DIR` and of the variables of
@@ -36,6 +61,12 @@ The sources say 0.32.0.
 
 ### Changed
 
+- **Breaking:** the prelude functions `print`, `println` and `eprintln` are now the macros
+  `print!`, `println!` and `eprintln!`: `println(text)` is `println!("{}", text)`, and
+  `println(f"...")` is `println!(f"...")` or `println!("...")`. The old calls are an error whose help
+  shows the macro ([ADR-0116](docs/adr/0116-printing-macros.md)).
+- **Breaking:** `[library]` in `Nova.toml` is now `[lib]`, as Cargo's
+  ([ADR-0115](docs/adr/0115-libraries-and-binaries.md)).
 - **Breaking:** modules are declared as in Rust ([ADR-0111](docs/adr/0111-modules-as-rust.md)).
   A file is part of the program only if a `mod name;` declares it, in the file of its parent
   module; to migrate, add `pub mod name;` for each module a path reached. `mod` is a keyword.

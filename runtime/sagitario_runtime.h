@@ -115,6 +115,7 @@ sag_string sag_sb_finish(sag_sb *sb);
 void sag_print(sag_string s);
 void sag_println(sag_string s);
 void sag_eprintln(sag_string s);
+void sag_eprint(sag_string s);
 
 /* Like `sag_panic_at`, with a message held in a `String` (`expect`). */
 _Noreturn void sag_panic_str_at(sag_string message, const char *file, int line);

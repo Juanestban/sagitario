@@ -317,8 +317,13 @@
   },
   "println": {
     "prefix": "println",
-    "description": "Print a line with interpolated values",
-    "body": ["println(f\"${1:text}\");$0"]
+    "description": "Print a line with formatted values: println!(\"{} {name}\", value)",
+    "body": ["println!(\"${1:{\\}}\"${2:, value});$0"]
+  },
+  "macro_rules": {
+    "prefix": "macro_rules",
+    "description": "Define a macro, as Rust's: each rule is a pattern of fragments and its expansion",
+    "body": ["macro_rules! ${1:name} {", "  (${2:\\$value:expr}) => {", "    ${0:\\$value}", "  };", "}"]
   },
   "format string": {
     "prefix": "fstr",
@@ -362,7 +367,7 @@
       "  const out = env::variable(\"OUT_DIR\").unwrap();",
       "",
       "  fs::write(out + \"/${1:generated}.sag\", \"${2}\").unwrap();",
-      "  println(\"nova::${3|link-lib,link-search,link-source,rerun-if-changed,rerun-if-env-changed,warning|}=${4:value}\");$0",
+      "  println!(\"nova::${3|link-lib,link-search,link-source,rerun-if-changed,rerun-if-env-changed,warning|}=${4:value}\");$0",
       "}"
     ]
   },
@@ -427,6 +432,11 @@
     "prefix": "union",
     "description": "A union with the C layout: its fields share their memory",
     "body": ["@repr(C)", "pub union ${1:Name} {", "  pub ${2:field}: ${3:i32};$0", "}"]
+  },
+  "type alias": {
+    "prefix": "type",
+    "description": "A type alias: another name for a type",
+    "body": ["pub type ${1:Name} = ${2:Type};$0"]
   },
   "@repr(i32) enum": {
     "prefix": "reprenum",

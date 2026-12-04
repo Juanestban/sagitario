@@ -128,7 +128,7 @@ class Connection impl Drop {
   pub const name: String;
 
   pub fn new(self, name: String) { self.name = name; }
-  pub fn drop(self) { println(f"closing {self.name}"); }
+  pub fn drop(self) { println!(f"closing {self.name}"); }
 }
 
 {

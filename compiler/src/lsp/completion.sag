@@ -35,10 +35,11 @@ const KEYWORD: i64 = 14;
 const ENUM_MEMBER: i64 = 20;
 const CONSTANT: i64 = 21;
 const STRUCT: i64 = 22;
+const TYPE_PARAMETER: i64 = 25;
 
 const KEYWORDS: String = "abstract as async await break class const continue else enum extends extern false fn for if impl in interface let loop match mod new override pkg prv pub return self Self static struct super true union unsafe use var weak where while zod";
 
-const BUILTINS: String = "print println eprintln panic assert assert_eq assert_ne unreachable todo";
+const BUILTINS: String = "panic assert assert_eq assert_ne unreachable todo";
 
 /// The types the language provides (docs/spec/02-types.md).
 const BUILTIN_TYPES: String = "i8 i16 i32 i64 isize u8 u16 u32 u64 usize f32 f64 bool char String StringBuilder List Option Result";
@@ -336,11 +337,18 @@ pub fn complete(analysis: Option<Analysis>, module: Option<Module>, module_index
 
 /// The built-in macros, as Rust's (docs/adr/0103-build-scripts-and-binding-generation.md, Q723).
 fn macros(items: Items) {
+  // The printing macros, as Rust's (docs/adr/0116-printing-macros.md).
+  items.add_snippet("println!", FUNCTION, "println!(\"{}\", value): the formatted text and a new line, to the standard output", "println!(\"${1}\"$2);");
+  items.add_snippet("print!", FUNCTION, "print!(\"{}\", value): the formatted text, to the standard output", "print!(\"${1}\"$2);");
+  items.add_snippet("eprintln!", FUNCTION, "eprintln!(\"{}\", value): the formatted text and a new line, to the standard error", "eprintln!(\"${1}\"$2);");
+  items.add_snippet("eprint!", FUNCTION, "eprint!(\"{}\", value): the formatted text, to the standard error", "eprint!(\"${1}\"$2);");
+  items.add_snippet("format!", FUNCTION, "format!(\"{}\", value): the formatted text, as a `String`", "format!(\"${1}\"$2)");
   items.add_snippet("include!", FUNCTION, "include!(\"file.sag\"): puts the items of a file in the module", "include!(\"${1:file.sag}\");");
   items.add_snippet("include_str!", FUNCTION, "include_str!(\"file\"): the text of a file, read when the program is compiled", "include_str!(\"${1:file}\")");
   items.add_snippet("include_bytes!", FUNCTION, "include_bytes!(\"file\"): the bytes of a file, as a `[u8; N]`", "include_bytes!(\"${1:file}\")");
   items.add_snippet("concat!", FUNCTION, "concat!(a, b, ...): literals joined into one string literal", "concat!(${1})");
   items.add_snippet("env!", FUNCTION, "env!(\"NAME\"): an environment variable of the compiler, read when the program is compiled", "env!(\"${1:NAME}\")");
+  items.add_snippet("macro_rules!", FUNCTION, "macro_rules! name { (pattern) => { expansion }; }: defines a macro, as Rust's", "macro_rules! ${1:name} {\n  (${2:\\$value:expr}) => {\n    ${0:\\$value}\n  };\n}");
 }
 
 // ---- Attributes -------------------------------------------------------------------------------
@@ -568,6 +576,7 @@ fn item_kind(item: ItemRef) -> i64 {
     ItemRef::Type(TypeItem::Enum(_)) => ENUM,
     ItemRef::Type(TypeItem::Class(_)) => CLASS,
     ItemRef::Type(TypeItem::Interface(_)) => INTERFACE,
+    ItemRef::Alias(_) => TYPE_PARAMETER,
     ItemRef::Module(_) => MODULE,
     ItemRef::Std(StdItem::Root) => MODULE,
     ItemRef::Std(StdItem::Ffi) => MODULE,
@@ -580,7 +589,7 @@ fn item_detail(analysis: Analysis, item: ItemRef) -> String {
     ItemRef::Fn(id) => query::signature(analysis, id).unwrap_or(""),
     ItemRef::Extern(id) => query::extern_signature(analysis, id).unwrap_or(""),
     // Module-level constants, the globals of a program, with their types.
-    ItemRef::Const(_) | ItemRef::Static(_) => query::item_text(analysis, item).unwrap_or(""),
+    ItemRef::Const(_) | ItemRef::Static(_) | ItemRef::Alias(_) => query::item_text(analysis, item).unwrap_or(""),
     _ => "",
   }
 }
@@ -818,6 +827,12 @@ fn path_members(items: Items, analysis: Analysis, module: Option<Module>, module
         // The functions the compiler provides to modules of `std`.
         if info.in_std && info.path.len() == 2 {
           add_statics(items, info.path[1]);
+
+          if info.path[1] == "ffi" {
+            for found in builtins::c_types() {
+              items.add_documented(found.name, STRUCT, found.signature, found.doc, "");
+            }
+          }
         }
       }
     }

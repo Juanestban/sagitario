@@ -249,6 +249,13 @@ class Dumper {
 
         self.depth -= 1;
       }
+      Item::Alias(decl) => {
+        self.line("item", "Alias", Some(decl.span), None, ident(decl.name) + " " + visibility(decl.visibility));
+        self.depth += 1;
+        self.generics(decl.generics);
+        self.type_expr("ty", decl.ty);
+        self.depth -= 1;
+      }
       Item::Const(decl) => {
         self.line("item", "Const", Some(decl.span), None, ident(decl.name) + " " + visibility(decl.visibility));
         self.depth += 1;

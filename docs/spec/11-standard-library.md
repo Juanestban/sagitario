@@ -56,7 +56,7 @@ const queue = VecDeque::from(List::from([1, 2, 3]));
 
 queue.push_front(0);
 queue[1] = 10;
-println(f"{queue.pop_back():?} {queue:?}");   // Some(3) [0, 10, 2]
+println!(f"{queue.pop_back():?} {queue:?}");   // Some(3) [0, 10, 2]
 ```
 
 **`VecDeque<T>`** (Q648), a queue with two ends in a ring buffer:
@@ -85,10 +85,10 @@ use std::collections::{BTreeMap, BTreeSet};
 const scores = BTreeMap::from(List::from([("bob", 3), ("ada", 5)]));
 
 for (name, score) in scores {
-  println(f"{name} {score}");                    // ada 5, then bob 3
+  println!("{name} {score}");                    // ada 5, then bob 3
 }
 
-println(f"{scores.range_from("b").collect():?} {BTreeSet::from(List::from([3, 1, 2])):?}");   // [("bob", 3)] {1, 2, 3}
+println!(f"{scores.range_from("b").collect():?} {BTreeSet::from(List::from([3, 1, 2])):?}");   // [("bob", 3)] {1, 2, 3}
 ```
 
 **`BTreeMap<K: Ord, V>`** (Q649), a map ordered by its keys, in a B-tree of nodes of 5 to 11 keys:
@@ -170,7 +170,7 @@ written `env::OS`, since a module of `std` is one file:
 | `FAMILY: String` | `"unix"`, `"windows"` |
 
 They hold what [`@cfg`](09-modules.md#conditional-compilation-s1) tests, for code that prints or
-compares them (`println(f"{env::OS} on {env::ARCH}")`).
+compares them (`println!("{} on {}", env::OS, env::ARCH)`).
 
 ## `std::io`
 
@@ -186,9 +186,9 @@ compares them (`println(f"{env::OS} on {env::ARCH}")`).
 | `is_terminal(stream: io::Stream) -> bool` | Whether `io::Stream::Stdin`, `Stdout` or `Stderr` is connected to a terminal rather than to a file or a pipe |
 | `read_exact(count: usize) -> Result<String, io::Error>` | Exactly `count` bytes of stdin, such as a message whose length is known; an input that ends before is an error of kind `UnexpectedEof` |
 
-- The functions without a stated result return `Result<(), io::Error>`. The prelude's `print`,
-  `println` and `eprintln` panic instead ([prelude](09-modules.md#prelude)); both write to the
-  same streams, in order.
+- The functions without a stated result return `Result<(), io::Error>`. The prelude's `print!`,
+  `println!`, `eprint!` and `eprintln!` panic instead ([formatting
+  macros](09-modules.md#formatting-macros)); both write to the same streams, in order.
 - Input that is not valid UTF-8 is an error of kind `InvalidData`; the bytes read are lost.
 - stdin, stdout and stderr are read and written byte for byte on every system: `\n` is written as
   `\n`, also on Windows, and nothing is translated when reading
@@ -278,7 +278,7 @@ use std::io;
 use std::io::{BufReader, BufWriter, Write};
 
 for line in new BufReader(File::open("input.txt")?).lines() {
-  println(line?);
+  println!("{}", line?);
 }
 
 const out = new BufWriter(File::create("output.txt")?);
@@ -452,7 +452,7 @@ use std::math;
 
 fn main() {
   const angle = math::PI / 4.0;
-  println(`${math::clamp(angle, 0.0, 0.5)} ${(-angle).abs().floor()} ${0.0.lerp(10.0, 0.25)}`);
+  println!(`${math::clamp(angle, 0.0, 0.5)} ${(-angle).abs().floor()} ${0.0.lerp(10.0, 0.25)}`);
 }
 ```
 
@@ -509,7 +509,7 @@ use std::net::{AddrParseError, IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 const local = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8080);
 const parsed: Result<SocketAddr, AddrParseError> = "[::1]:443".try_into();
 
-println(f"{local} {parsed.unwrap().port()} {Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)}");
+println!(f"{local} {parsed.unwrap().port()} {Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)}");
 // 127.0.0.1:8080 443 2001:db8::1
 ```
 
@@ -563,7 +563,7 @@ const server = thread::spawn(() => {
   }
 });
 
-println(TcpStream::connect(f"localhost:{port}").unwrap().read_to_string().unwrap());   // hello
+println!("{}", TcpStream::connect(f"localhost:{port}").unwrap().read_to_string().unwrap());   // hello
 ```
 
 | Item | Meaning |
@@ -734,7 +734,7 @@ use std::process::Command;
 
 const output = new Command("git").arg("status").arg("--short").current_dir("repo").output()?;
 if output.status.success() {
-  print(output.stdout);
+  print!("{}", output.stdout);
 }
 ```
 
@@ -815,10 +815,10 @@ const child = new Command("sort").stdin(Stdio::piped()).stdout(Stdio::piped()).s
 }                                    // closed: `sort` sees the end of its input
 
 for line in new BufReader(child.stdout.take().unwrap()).lines() {
-  println(line?);                    // apple, then pear
+  println!("{}", line?);                    // apple, then pear
 }
 
-println(child.wait()?.success());
+println!("{}", child.wait()?.success());
 ```
 
 A `Child` has the fields `pub var stdin: Option<ChildStdin>`, `stdout: Option<ChildStdout>` and
@@ -861,7 +861,7 @@ const worker = thread::spawn(() => {
 });
 
 worker.join();
-println(`${hits.load(Ordering::Relaxed)} ${names.get()}`);
+println!(`${hits.load(Ordering::Relaxed)} ${names.get()}`);
 ```
 
 A [static](03-memory.md#global-state-g1) holds a `Mutex` or an atomic that every thread
@@ -1009,7 +1009,7 @@ ready.store(true, Ordering::Release);
 const jobs: Channel<i64> = new Channel();
 const worker = thread::spawn(() => {
   for job in jobs.iter() {
-    println(`job ${job}`);
+    println!(`job ${job}`);
   }
 });
 
@@ -1027,7 +1027,7 @@ use std::thread;
 
 const name = "Ada";
 const handle = thread::spawn(() => `hello, ${name}`);
-println(handle.join());
+println!("{}", handle.join());
 ```
 
 | Item | Meaning |
@@ -1066,7 +1066,7 @@ use std::thread::Builder;
 
 const worker = new Builder().name("worker").spawn(() => thread::current().name()).unwrap();
 
-println(f"{worker.join():?} {thread::current().id()}");   // Some("worker") ThreadId(1)
+println!(f"{worker.join():?} {thread::current().id()}");   // Some("worker") ThreadId(1)
 ```
 
 - The `body` of `Builder::spawn` is checked as `spawn`'s (`E0332`, `E0333`). A name holding a NUL

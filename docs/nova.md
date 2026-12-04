@@ -25,9 +25,25 @@ hello/
     release/hello     built by `nova build --release`
 ```
 
-A package is a **program** if it has `src/main.sag`, or a **library** if it has `src/lib.sag`;
-it must have exactly one of them. Its other modules are the files under `src/` that it declares
-with `mod`, as described in [modules](spec/09-modules.md).
+A package has a **library**, `src/lib.sag`, and any number of **programs**, as a Cargo package
+([ADR-0115](adr/0115-libraries-and-binaries.md)): `src/main.sag`, named as the package, each
+`src/bin/<name>.sag` or `src/bin/<name>/main.sag`, named `<name>`, and those `[[bin]]` declares. It
+needs a library or at least one program. Each root's other modules are the files it declares with
+`mod`, as described in [modules](spec/09-modules.md).
+
+```
+geo/
+  Nova.toml
+  src/
+    lib.sag           the library: `use geo::...` in the programs and in other packages
+    main.sag          the program `geo`
+    bin/cube.sag      the program `cube`
+    bin/plot/main.sag the program `plot`, with its modules next to it
+```
+
+The programs of a package see its library as a dependency named as the package, `geo::square(2.0)`,
+with the package's own dependencies: they use it as any other package would, through its public
+items. Other packages depend on the library only.
 
 Programs use libraries through [dependencies](#dependencies), and C uses them through the
 [library outputs](#library-outputs) that `nova build` writes.
@@ -38,9 +54,9 @@ Programs use libraries through [dependencies](#dependencies), and C uses them th
 |---|---|
 | `nova new <name>` | Creates the directory `<name>` with a new program (`--lib`: a library) |
 | `nova init` | Creates a package in the current directory, named after it (`--name <name>` to choose; `--lib`). It never replaces a file: an existing `src/main.sag` or `src/lib.sag` decides the kind of package |
-| `nova build` | Compiles the package into `target/debug/<name>` |
-| `nova run [-- args]` | Compiles and runs the program with `args`; Nova exits with the program's exit code |
-| `nova check` | Checks the package without generating code |
+| `nova build` | Compiles each program of the package into `target/debug/<program>`, and the library's [outputs](#library-outputs) when the package has no programs or `[lib] outputs` asks for them |
+| `nova run [-- args]` | Compiles and runs the program with `args`; Nova exits with the program's exit code. A package with several programs needs `--bin <name>` |
+| `nova check` | Checks the library, then each program, without generating code |
 | `nova clean` | Removes `target/`, the outputs of [build scripts](#build-scripts) with it |
 | `nova update self` | Updates Sagitario (`sag` and `nova`) to the latest release ([updating](#updating)) |
 | `nova bindgen <header>` | Writes the Sagitario declarations of a C header once, to standard output or `--output <file>` ([bindings](#bindings-from-c-headers)); it needs no package |
@@ -51,6 +67,7 @@ Nova uses the nearest `Nova.toml` above.
 
 | Option | Commands | Effect |
 |---|---|---|
+| `--bin <name>` | build, run, check | Only the program `name` of the package |
 | `--release` | build, run | Optimizes, and integer overflow wraps; output in `target/release/` |
 | `--sanitize` | build, run | AddressSanitizer and UndefinedBehaviorSanitizer, where the C compiler has them |
 | `--sanitize=thread` | build, run | ThreadSanitizer instead, where the C compiler has it (Linux, macOS) |
@@ -94,9 +111,36 @@ license = "MIT OR Apache-2.0"        # optional
 | `description`, `license` | Optional strings |
 | `authors` | An optional array of strings |
 
-`[dependencies]` lists the package's [dependencies](#dependencies), `[library]` chooses a
-library's [outputs](#library-outputs), and `[link]` adds [C libraries and sources](#linking-c).
+`[dependencies]` lists the package's [dependencies](#dependencies), `[lib]` and `[[bin]]` describe
+its [library and programs](#lib-and-bin), and `[link]` adds [C libraries and sources](#linking-c).
 Any other key or table is an error.
+
+### `[lib]` and `[[bin]]`
+
+```toml
+[lib]
+path = "src/geo.sag"          # the root of the library; `src/lib.sag` by default
+outputs = ["static"]          # the C outputs of `nova build` (library outputs, below)
+
+[[bin]]
+name = "area"                 # the name of the program and of its executable
+path = "tools/area.sag"       # its root; by default `src/bin/<name>.sag`, `src/bin/<name>/main.sag`,
+                              # or `src/main.sag` for the package's name
+
+[[bin]]
+name = "plot"
+```
+
+| Table | Key | Value |
+|---|---|---|
+| `[lib]` | `path` | The root of the library, relative to `Nova.toml` |
+| `[lib]` | `outputs` | `"static"`, `"dynamic"` or both: the [library outputs](#library-outputs). Without it, a package with programs builds none, and one without builds both |
+| `[[bin]]` | `name` | Required: ASCII letters, digits, `_` and `-` |
+| `[[bin]]` | `path` | The root of the program, relative to `Nova.toml` |
+
+- A `[[bin]]` named as a program found in `src/` replaces its root with `path`; any other adds a
+  program. Two `[[bin]]` with one name are an error.
+- `[library]`, the name of `[lib]` in earlier versions, is an error that says so.
 
 ### Syntax
 
@@ -111,9 +155,10 @@ lines with bare keys, comments (`#`) and these values:
 | Booleans | `true`, `false` |
 | Arrays, over several lines if needed, with an optional trailing comma | `["a", "b"]` |
 | Inline tables, on one line and without a trailing comma | `{ path = "../util" }` |
+| Arrays of tables, each element after its own header | `[[bin]]` |
 
-Other TOML features (dotted and quoted keys, arrays of tables, multi-line strings, floats and
-dates) are reported as unsupported.
+Other TOML features (dotted and quoted keys, multi-line strings, floats and dates) are reported as
+unsupported.
 
 ## Dependencies
 
@@ -128,7 +173,7 @@ geometry = { path = "../geometry" }
 use geometry::shapes::Circle;
 
 fn main() {
-  println(`${geometry::area(Circle { radius: 2.0 })}`);
+  println!(`${geometry::area(Circle { radius: 2.0 })}`);
 }
 ```
 
@@ -151,7 +196,7 @@ fn main() {
 
 Rationale: [ADR-0042](adr/0042-library-outputs-and-linking-c.md).
 
-`nova build` in a library builds files that C (or any language calling C) links against, with a
+`nova build` in a package with a library and no programs, or with `[lib] outputs`, builds files that C (or any language calling C) links against, with a
 header declaring what they export:
 
 | | Static library | Dynamic library |
@@ -162,7 +207,7 @@ header declaring what they export:
 | Windows (MinGW) | `libgeo.a` | `geo.dll`, with the import library `libgeo.dll.a` |
 
 All of them, and the header `geo.h`, go to `target/debug/` (or `target/release/`).
-`[library] outputs = ["static"]` (or `["dynamic"]`) builds only one kind.
+`[lib] outputs = ["static"]` (or `["dynamic"]`) builds only one kind.
 
 ```sag
 /// The squared distance between two points.
@@ -221,8 +266,8 @@ fn main() {
   const out = env::variable("OUT_DIR").unwrap();
 
   fs::write(out + "/version.sag", "pub const BUILT_FOR: String = \"" + env::variable("TARGET").unwrap() + "\";\n").unwrap();
-  println("nova::link-lib=SDL3");
-  println("nova::rerun-if-changed=build.sag");
+  println!("nova::link-lib=SDL3");
+  println!("nova::rerun-if-changed=build.sag");
 }
 ```
 
@@ -281,7 +326,7 @@ fn main() {
     .write_to_file(env::variable("OUT_DIR").unwrap() + "/sdl.sag")
     .unwrap();
 
-  println("nova::link-lib=SDL3");
+  println!("nova::link-lib=SDL3");
 }
 ```
 
@@ -371,7 +416,7 @@ nova check --target armv7-linux-androideabi
   (Android 7.0). A library's `.so` is what an app loads with JNI; programs run with `adb shell`.
 - **iOS** needs macOS with Xcode, found through `xcrun`; the minimum version is iOS 13.0. iOS runs
   no standalone programs, so only libraries build, and only the static one unless
-  `[library] outputs` asks for the dynamic one too.
+  `[lib] outputs` asks for the dynamic one too.
 - The sizes of `isize`, `usize`, `c_long` and the sign of `c_char` follow the target
   ([FFI](spec/10-ffi.md#stdffi)): a literal that fits on one target may not fit on another.
 - Programs built for a target cannot run on this machine (`nova run --target` is an error), and
@@ -404,11 +449,11 @@ error[N0006]: `Hello App` is not a valid package name: it must start with a lowe
 | N0006 | An invalid package name |
 | N0007 | An invalid version |
 | N0008 | A part of `Nova.toml` that is not available yet (dependencies by `version` or `git`) |
-| N0009 | A package without exactly one of `src/main.sag` and `src/lib.sag` |
+| N0009 | A package with neither a library nor a program |
 | N0010 | A dependency whose `path` holds no package |
 | N0011 | A dependency whose package has another name |
 | N0012 | A dependency that is a program, not a library |
 | N0013 | Packages that depend on each other in a cycle |
 | N0014 | A value that the key does not accept (a library output, a library name, a source not ending in `.c`) |
-| N0015 | A table that does not apply to this kind of package (`[library]` in a program) |
-| N0016 | A path in `[link]` that does not exist |
+| N0015 | A table that does not apply to this kind of package (`[lib]` without a library) |
+| N0016 | A path in `[link]`, `[lib]` or `[[bin]]` that does not exist |

@@ -126,7 +126,7 @@ pub fn run(script: Script) -> Result<Outcome, String> {
     }
   }
 
-  eprintln(`Building ${script.name} v${script.version} (build script)`);
+  eprintln!(`Building ${script.name} v${script.version} (build script)`);
 
   const extension = if windows() { ".exe" } else { "" };
   const executable = push_path(build_dir, "build-script" + extension);
@@ -198,7 +198,7 @@ pub fn run(script: Script) -> Result<Outcome, String> {
   };
 
   for warning in directives.warnings {
-    eprintln(`warning: ${script.name}@${script.version}: ${warning}`);
+    eprintln!(`warning: ${script.name}@${script.version}: ${warning}`);
   }
 
   if let Err(error) = fs::write(stamp_file, fingerprint(script, directives)) {

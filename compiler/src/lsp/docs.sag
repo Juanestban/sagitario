@@ -214,6 +214,10 @@ pub fn of_item(analysis: Analysis, item: ItemRef) -> String {
       Some(decl) => Some(decl.span),
       None => None,
     },
+    ItemRef::Alias(id) => match resolution.alias_decl(package, id) {
+      Some(decl) => Some(decl.span),
+      None => None,
+    },
     ItemRef::Type(TypeItem::Struct(id)) => match resolution.struct_decl(package, id) {
       Some(decl) => Some(decl.span),
       None => None,

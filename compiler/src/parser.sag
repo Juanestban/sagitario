@@ -3,7 +3,7 @@
 //! reported") and the parser recovers at item and statement boundaries.
 
 use pkg::ast::{
-  ModDecl,
+  AliasDecl, ModDecl, MacroArm, MacroRules, Matcher, Transcriber,
   ArrayLen, BinaryOp, Include, Block, ClassDecl, ConstDecl, StaticDecl, Discriminant, EnumDecl, Export, Expr, ExprKind, ExternBlock, ExternFn, FieldDecl, FieldInit, FieldPattern,
   FnDecl, GenericParam, Ident, ImplBlock, InterfaceDecl, Item, LambdaParam, LetStmt, MatchArm, Module, Param, Path, Pattern, PatternKind, Stmt,
   StructDecl, TargetInfo, FormatSpec, TemplatePart, TupleShape, TypeArgs, TypeExpr, TypeExprKind, UnaryOp, UseDecl, UseTree, UseTreeKind, VariantDecl, VariantFieldDecl,
@@ -40,12 +40,17 @@ pub fn parse_module(file: u32, tokens: List<Token>, target: TargetInfo, diagnost
 
 /// Parses one module of a package; node ids continue from `ids`, so they stay unique across the
 /// modules of the package. `location` is the file on disk, which the paths of `include_str!`,
-/// `include_bytes!` and `include!` are relative to; an embedded module has none.
-pub fn parse_module_from(file: u32, tokens: List<Token>, ids: Ids, target: TargetInfo, diagnostics: Diagnostics, location: Option<String>, env: Map<String, String>) -> Module {
+/// `include_bytes!` and `include!` are relative to; an embedded module has none. `scope` holds
+/// the macros of `macro_rules!` the file sees from its enclosing modules, and `exports` those the
+/// packages it sees export, by the root of their paths: `pkg` or a dependency's name
+/// (docs/adr/0117-macro-rules.md).
+pub fn parse_module_from(file: u32, tokens: List<Token>, ids: Ids, target: TargetInfo, diagnostics: Diagnostics, location: Option<String>, env: Map<String, String>, scope: List<MacroRules>, exports: Map<String, List<MacroRules>>) -> Module {
   const parser = new Parser(file, tokens, ids, target, diagnostics);
 
   parser.location = location;
   parser.env = env;
+  parser.scope.extend(scope.iter());
+  parser.exports = exports;
 
   var module = parser.module(file);
 
@@ -242,6 +247,17 @@ fn ends_expression(kind: TokenKind) -> bool {
   }
 }
 
+/// The name of the hidden binding a path reads.
+fn hidden_name(path: Expr) -> String {
+  match path.kind {
+    ExprKind::Path(found) => match found.segments.first() {
+      Some(segment) => segment.name,
+      None => "",
+    },
+    _ => "",
+  }
+}
+
 /// How a token is named in diagnostics, e.g. "`;`" or "identifier `x`".
 pub fn describe(kind: TokenKind) -> String {
   match kind {
@@ -251,11 +267,31 @@ pub fn describe(kind: TokenKind) -> String {
     TokenKind::Float { .. } => "float literal",
     TokenKind::Str(_) => "string literal",
     TokenKind::Template(_) => "template string",
+    TokenKind::FormatArgs(_) => "format string",
     TokenKind::Char(_) => "character literal",
     TokenKind::DocComment { .. } => "documentation comment",
     TokenKind::Eof => "end of file",
     TokenKind::Punct(text) => "`" + text + "`",
   }
+}
+
+/// `name = value` among the arguments of a formatting macro.
+struct NamedArg {
+  pub name: Ident;
+  pub value: Expr;
+}
+
+/// What a `{...}` of the format string of a macro formats: an argument, by its position among
+/// the arguments, or a binding in scope, which it captures.
+enum FormatSlot {
+  Arg(usize),
+  Capture(Expr),
+}
+
+/// A piece of the format string of a macro.
+enum FormatPiece {
+  Text(String),
+  Value { slot: FormatSlot, spec: Option<FormatSpec> },
 }
 
 /// `name!(args)`, before it is expanded.
@@ -324,6 +360,21 @@ class Parser {
   prv var includes: List<Include>;
   /// The names of the macros called, shared with the parsers of template interpolations.
   prv var macros: List<Span>;
+  /// The macros of `macro_rules!` in scope, the latest last (docs/adr/0117-macro-rules.md).
+  pub var scope: List<MacroRules>;
+  /// The macros the packages the file sees export, by the root of their paths.
+  pub var exports: Map<String, List<MacroRules>>;
+  /// The macros of the file marked `@macro_export`.
+  prv var exported: List<MacroRules>;
+  /// Whether the file calls a macro it cannot see.
+  prv var unknown_macros: bool;
+  /// The macros expanded in the file, which stops a macro that expands to itself without end.
+  prv var expansions: usize;
+  /// The expansions of macros written as expressions being parsed, one inside the other.
+  prv var depth: usize;
+  /// Set while a fragment of a macro's arguments is measured: calls of macros are skipped, not
+  /// expanded.
+  prv var skimming: bool;
 
   pub fn new(self, file: u32, tokens: List<Token>, ids: Ids, target: TargetInfo, diagnostics: Diagnostics) {
     // Documentation comments are not processed in the MVP (docs/spec/01-lexical.md).
@@ -355,6 +406,13 @@ class Parser {
     self.env = new Map<String, String>();
     self.includes = new List();
     self.macros = new List();
+    self.scope = new List();
+    self.exports = new Map<String, List<MacroRules>>();
+    self.exported = new List();
+    self.unknown_macros = false;
+    self.expansions = 0;
+    self.depth = 0;
+    self.skimming = false;
   }
 
   prv fn current(self) -> Token {
@@ -492,6 +550,8 @@ class Parser {
 
     module.includes = self.includes;
     module.macros = self.macros;
+    module.exported = self.exported;
+    module.unknown_macros = self.unknown_macros;
     module
   }
 
@@ -504,6 +564,8 @@ class Parser {
     while !self.at_eof() && !(inline && self.at("}")) {
       const start = self.pos;
       const item_start = self.span();
+      // A macro put its expansion where its call was, which is parsed next.
+      var expanded = false;
 
       match self.attributes() {
         Ok(attributes) => {
@@ -511,7 +573,13 @@ class Parser {
           // What follows a visibility: `pub use` and `pub mod` are not items of their own.
           const after = self.nth_kind(self.visibility_len());
 
-          if self.at_macro("include") {
+          if self.at_macro_rules() {
+            if self.macro_rules_decl(attributes, kept).is_err() {
+              self.skip_item();
+            }
+          } else if self.at_user_macro_call() {
+            expanded = self.item_macro(attributes, kept);
+          } else if self.at_macro("include") {
             match self.include_item() {
               Ok(include) => {
                 self.apply_attributes(attributes, AttributeTarget::Use);
@@ -530,7 +598,10 @@ class Parser {
                 self.apply_attributes(attributes, AttributeTarget::Use);
 
                 if kept {
-                  uses.push(decl);
+                  // The macros it imports are put in scope, not left to the resolver.
+                  if let Some(tree) = self.macro_imports(decl.tree, new List()) {
+                    uses.push(UseDecl { visibility: decl.visibility, tree: tree, span: decl.span });
+                  }
                 }
               }
               Err(_) => self.skip_item(),
@@ -569,12 +640,12 @@ class Parser {
         Err(_) => self.skip_item(),
       }
 
-      if self.pos == start {
+      if self.pos == start && !expanded {
         self.advance();
       }
     }
 
-    Module { file: file, path: new List(), package: 0, location: None, uses: uses, items: items, mods: mods, dir: None, includes: new List(), macros: new List() }
+    Module { file: file, path: new List(), package: 0, location: None, uses: uses, items: items, mods: mods, dir: None, includes: new List(), macros: new List(), exported: new List(), unknown_macros: false }
   }
 
   /// `mod name;` or `mod name { items }` (docs/adr/0111-modules-as-rust.md, Q790).
@@ -586,15 +657,23 @@ class Parser {
     if self.at("{") {
       self.advance();
 
+      // The macros defined inside stay inside.
+      const saved = self.scope.len();
       const body = self.module_body(file, true);
+
+      self.scope.truncate(saved);
+
       const end = self.expect("}")?.span;
 
-      return Ok(ModDecl { name: name, visibility: visibility, span: start.to(end), body: Some(body) });
+      return Ok(ModDecl { name: name, visibility: visibility, span: start.to(end), macros: new List(), body: Some(body) });
     }
 
     const end = self.expect(";")?.span;
+    const visible: List<MacroRules> = new List();
 
-    Ok(ModDecl { name: name, visibility: visibility, span: start.to(end), body: None })
+    visible.extend(self.scope.iter());
+
+    Ok(ModDecl { name: name, visibility: visibility, span: start.to(end), macros: visible, body: None })
   }
 
   /// Whether a call of the macro `name` starts here: `name!(`.
@@ -648,9 +727,1138 @@ class Parser {
     Ok(MacroCall { name: name, args: args, span: name.span.to(end) })
   }
 
+  /// `print!`, `println!`, `eprint!`, `eprintln!` and `format!`, as Rust's
+  /// (docs/adr/0116-printing-macros.md): a format string and its arguments, expanded to a format
+  /// string `f"..."` given to the printing builtin, or the format string itself for `format!`.
+  /// The arguments are evaluated once, in order: through hidden bindings when the format string
+  /// uses them otherwise.
+  prv fn format_macro(self) -> Result<Expr, ()> {
+    const name = self.ident("the name of a macro")?;
+    const bang = self.expect("!")?.span;
+    const macro_name = name.name + "!";
+
+    self.macros.push(name.span.to(bang));
+    self.expect("(")?;
+
+    var pieces: List<FormatPiece> = new List();
+    var format_span = name.span;
+    var whole: Option<Expr> = None;
+    var given = false;
+    const args: List<Expr> = new List();
+    const named: List<NamedArg> = new List();
+
+    if !self.at(")") {
+      given = true;
+      format_span = self.span();
+
+      match self.kind() {
+        TokenKind::FormatArgs(parts) => {
+          self.advance();
+          pieces = self.format_pieces(parts)?;
+        }
+        _ => {
+          const first = self.expr()?;
+
+          match first.kind {
+            ExprKind::Template(_) => {
+              whole = Some(first);
+            }
+            _ => {
+              return Err(self.macro_error(
+                first.span,
+                "the first argument of `" + macro_name + "` is a format string",
+                Some("write `" + macro_name + "(\"{}\", value)`"),
+              ));
+            }
+          }
+        }
+      }
+
+      while self.eat(",") {
+        if self.at(")") {
+          break;
+        }
+
+        if is_ident(self.kind()) && is_punct(self.nth_kind(1), "=") {
+          const arg_name = self.ident("the name of an argument")?;
+
+          self.advance();
+
+          const value = self.expr()?;
+
+          for previous in named {
+            if previous.name.name == arg_name.name {
+              return Err(self.macro_error(arg_name.span, "the argument `" + arg_name.name + "` is named twice", None));
+            }
+          }
+
+          named.push(NamedArg { name: arg_name, value: value });
+        } else {
+          const value = self.expr()?;
+
+          if !named.is_empty() {
+            return Err(self.macro_error(value.span, "positional arguments go before the named ones", None));
+          }
+
+          args.push(value);
+        }
+      }
+    }
+
+    const end = self.expect(")")?.span;
+    const span = name.span.to(end);
+
+    if !given && name.name != "println" && name.name != "eprintln" {
+      return Err(self.macro_error(span, "`" + macro_name + "` needs a format string", Some("write `" + macro_name + "(\"text\")`")));
+    }
+
+    // `println!(f"...")`: a format string of Sagitario's, which names what it formats itself.
+    if let Some(template) = whole {
+      if let Some(extra) = args.first() {
+        return Err(self.format_error(extra.span, "a format string `f\"...\"` or template string takes no arguments", Some("write `\"{}\"` where the argument goes: `" + macro_name + "(\"{}\", value)`")));
+      }
+
+      if let Some(extra) = named.first() {
+        return Err(self.format_error(extra.name.span, "a format string `f\"...\"` or template string takes no arguments", None));
+      }
+
+      return Ok(self.format_result(name, template, new List(), span));
+    }
+
+    // The arguments by position: those written first, then the named ones.
+    const values: List<Expr> = new List();
+
+    for arg in args {
+      values.push(arg);
+    }
+
+    for arg in named {
+      values.push(arg.value);
+    }
+
+    // `{name}` names a named argument, or captures a binding.
+    var next = 0usize;
+    const uses: List<usize> = new List();
+    const resolved: List<FormatPiece> = new List();
+
+    for piece in pieces {
+      match piece {
+        FormatPiece::Text(text) => resolved.push(FormatPiece::Text(text)),
+        FormatPiece::Value { slot, spec } => {
+          var found = slot;
+
+          if let FormatSlot::Arg(position) = slot {
+            // `{}` is the next argument by position.
+            const at = if position == usize::MAX { next } else { position };
+
+            if position == usize::MAX {
+              next += 1;
+            }
+
+            if at >= values.len() {
+              const count = values.len();
+
+              return Err(self.format_error(format_span, `the format string refers to argument ${at}, but \`${macro_name}\` was given ${count} argument${if count == 1 { "" } else { "s" }}`, None));
+            }
+
+            found = FormatSlot::Arg(at);
+            uses.push(at);
+          } else if let FormatSlot::Capture(expr) = slot {
+            if let ExprKind::Path(path) = expr.kind {
+              for index in 0..named.len() {
+                if path.segments.len() == 1 && named[index].name.name == path.segments[0].name {
+                  found = FormatSlot::Arg(args.len() + index);
+                  uses.push(args.len() + index);
+                }
+              }
+            }
+          }
+
+          resolved.push(FormatPiece::Value { slot: found, spec: spec });
+        }
+      }
+    }
+
+    for index in 0..values.len() {
+      if !uses.contains(index) {
+        const what = if index < args.len() { "this argument is never used" } else { "the argument `" + named[index - args.len()].name.name + "` is never used" };
+
+        return Err(self.format_error(values[index].span, what, Some("format it with `{}` in the format string, or remove it")));
+      }
+    }
+
+    // Each argument once, in order: in place. Otherwise each one is evaluated first, in order.
+    var in_place = uses.len() == values.len();
+
+    for index in 0..uses.len() {
+      in_place = in_place && uses[index] == index;
+    }
+
+    const lets: List<Stmt> = new List();
+    const slots: List<Expr> = new List();
+
+    for index in 0..values.len() {
+      const value = values[index];
+
+      if in_place {
+        slots.push(value);
+        continue;
+      }
+
+      const at = Span::new(value.span.file, value.span.end, value.span.end);
+      const hidden = Ident { name: `_arg#${self.next_id()}`, span: at };
+
+      lets.push(Stmt::Let(LetStmt { id: self.next_id(), mutable: false, name: hidden, ty: None, init: Some(value), span: value.span, shape: None }));
+      slots.push(self.expr_node(ExprKind::Path(Path { id: self.next_id(), segments: List::from([hidden]), type_args: None, span: at }), at));
+    }
+
+    const parts: List<TemplatePart> = new List();
+    const text = new StringBuilder();
+    var plain = true;
+
+    for piece in resolved {
+      match piece {
+        FormatPiece::Text(found) => {
+          text.append(found);
+          parts.push(TemplatePart::Text(found));
+        }
+        FormatPiece::Value { slot, spec } => {
+          plain = false;
+
+          const expr = match slot {
+            FormatSlot::Arg(at) => if in_place { slots[at] } else { self.expr_node(ExprKind::Path(Path { id: self.next_id(), segments: List::from([Ident { name: hidden_name(slots[at]), span: slots[at].span }]), type_args: None, span: slots[at].span }), slots[at].span) },
+            FormatSlot::Capture(found) => found,
+          };
+
+          match spec {
+            Some(found) => parts.push(TemplatePart::Formatted { expr: expr, spec: found }),
+            None => parts.push(TemplatePart::Expr(expr)),
+          }
+        }
+      }
+    }
+
+    // Text alone is a plain string, as before the macro.
+    const formatted = if plain { ExprKind::Str(text.to_string()) } else { ExprKind::Template(parts) };
+
+    return Ok(self.format_result(name, self.expr_node(formatted, format_span), lets, span));
+  }
+
+  /// The call of the printing builtin with `formatted`, or `formatted` itself for `format!`,
+  /// after the hidden bindings of the arguments.
+  prv fn format_result(self, name: Ident, formatted: Expr, lets: List<Stmt>, span: Span) -> Expr {
+    var result = formatted;
+
+    if name.name != "format" {
+      // The builtin is named with its `!`, which no source can call (docs/adr/0116-printing-macros.md).
+      const callee_name = Ident { name: name.name + "!", span: name.span };
+      const callee = self.expr_node(ExprKind::Path(Path { id: self.next_id(), segments: List::from([callee_name]), type_args: None, span: name.span }), name.span);
+
+      result = self.expr_node(ExprKind::Call { callee: callee, args: List::from([formatted]) }, span);
+    }
+
+    if lets.is_empty() {
+      return result;
+    }
+
+    self.expr_node(ExprKind::Block(Block { stmts: lets, tail: Some(result), span: span }), span)
+  }
+
+  /// The pieces of the format string of a macro: text, and `{}`, `{0}` or `{name}` with their
+  /// specifiers. `{}` is `FormatSlot::Arg(usize::MAX)`, the next argument.
+  prv fn format_pieces(self, parts: List<lexer::TemplatePart>) -> Result<List<FormatPiece>, ()> {
+    const pieces: List<FormatPiece> = new List();
+
+    for part in parts {
+      match part {
+        lexer::TemplatePart::Text(text) => pieces.push(FormatPiece::Text(text)),
+        lexer::TemplatePart::Spec { text, start } => {
+          const spec = self.format_spec(text, start)?;
+
+          match pieces.pop() {
+            Some(FormatPiece::Value { slot, .. }) => pieces.push(FormatPiece::Value { slot: slot, spec: Some(spec) }),
+            Some(other) => pieces.push(other),
+            None => {}
+          }
+        }
+        lexer::TemplatePart::Expr(tokens) => {
+          const first = match tokens.first() {
+            Some(found) => found,
+            None => continue,
+          };
+
+          if tokens.len() == 1 {
+            pieces.push(FormatPiece::Value { slot: FormatSlot::Arg(usize::MAX), spec: None });
+            continue;
+          }
+
+          if tokens.len() == 2 {
+            match first.kind {
+              TokenKind::Int { value, suffix } => {
+                if suffix.is_none() {
+                  if let Ok(position) = value.parse_usize() {
+                    pieces.push(FormatPiece::Value { slot: FormatSlot::Arg(position), spec: None });
+                    continue;
+                  }
+                }
+              }
+              TokenKind::Ident(found) => {
+                const ident = Ident { name: found, span: first.span };
+                const path = self.expr_node(ExprKind::Path(Path { id: self.next_id(), segments: List::from([ident]), type_args: None, span: first.span }), first.span);
+
+                pieces.push(FormatPiece::Value { slot: FormatSlot::Capture(path), spec: None });
+                continue;
+              }
+              _ => {}
+            }
+          }
+
+          return Err(self.format_error(
+            first.span,
+            "the format string of a macro names its arguments: `{}`, a position `{0}` or a name `{name}`",
+            Some("pass the expression as an argument: `(\"{}\", expression)`, or write it in a format string `f\"{...}\"`"),
+          ));
+        }
+      }
+    }
+
+    Ok(pieces)
+  }
+
+  prv fn format_error(self, span: Span, message: String, help: Option<String>) {
+    var diagnostic = Diagnostic::error(codes::INVALID_FORMAT_STRING, span, message);
+
+    if let Some(text) = help {
+      diagnostic = diagnostic.with_help(text);
+    }
+
+    self.diagnostics.push(diagnostic);
+  }
+
+  // `macro_rules!`, as Rust's (docs/adr/0117-macro-rules.md). A call is replaced, among the
+  // tokens, by the expansion of the rule its arguments match, which is parsed next: as items
+  // where an item may be, as statements where a statement may be, and in parentheses as an
+  // expression elsewhere.
+
+  /// Whether `macro_rules! name` starts here.
+  prv fn at_macro_rules(self) -> bool {
+    is_contextual(self.kind(), "macro_rules") && is_punct(self.nth_kind(1), "!") && is_ident(self.nth_kind(2))
+  }
+
+  /// Whether the call of a macro that is not built in starts here: `name!(...)`, `name![...]` or
+  /// `name!{...}`.
+  prv fn at_user_macro_call(self) -> bool {
+    match self.kind() {
+      TokenKind::Ident(name) => !is_builtin_macro(name) && is_punct(self.nth_kind(1), "!") && closing_delimiter(self.nth_kind(2)).is_some(),
+      _ => false,
+    }
+  }
+
+  /// The macro named `name` in scope here: the latest defined or imported.
+  prv fn user_macro(self, name: String) -> Option<MacroRules> {
+    var index = self.scope.len();
+
+    while index > 0 {
+      index -= 1;
+
+      if self.scope[index].name.name == name {
+        return Some(self.scope[index]);
+      }
+    }
+
+    None
+  }
+
+  /// `macro_rules! name { (pattern) => { expansion }; ... }`, which puts the macro in scope from
+  /// here to the end of the enclosing block or module, and of the modules it declares after.
+  prv fn macro_rules_decl(self, attributes: List<Attribute>, kept: bool) -> Result<(), ()> {
+    const keyword = self.advance().span;
+    const bang = self.expect("!")?.span;
+
+    self.macros.push(keyword.to(bang));
+
+    const name = self.ident("the name of the macro")?;
+    var exported = false;
+
+    for attribute in attributes {
+      if attribute.name.name == "macro_export" && attribute.args.is_empty() {
+        exported = true;
+      } else if attribute.name.name != "cfg" {
+        self.attribute_error(attribute.span, "a macro takes only `@macro_export` and `@cfg`", None);
+      }
+    }
+
+    const close = match closing_delimiter(self.kind()) {
+      Some(found) => found,
+      None => return Err(self.unexpected("`{` and the rules of the macro")),
+    };
+
+    self.advance();
+
+    const arms: List<MacroArm> = new List();
+    var valid = true;
+
+    while !self.at(close) && !self.at_eof() {
+      const pattern = self.token_group("the pattern of a rule, such as `($value:expr)`")?;
+
+      self.expect("=>")?;
+
+      const expansion = self.token_group("the expansion of a rule, such as `{ ... }`")?;
+      const names: List<String> = new List();
+
+      match self.matchers(pattern, 0, pattern.len(), names) {
+        Ok(matcher) => match self.transcribers(expansion, 0, expansion.len(), names) {
+          Ok(body) => arms.push(MacroArm { matcher: matcher, body: body }),
+          Err(_) => {
+            valid = false;
+          }
+        },
+        Err(_) => {
+          valid = false;
+        }
+      }
+
+      if !self.eat(";") {
+        break;
+      }
+    }
+
+    const end = self.expect(close)?.span;
+
+    if close != "}" {
+      self.expect(";")?;
+    }
+
+    // The definition is read whole: what follows is parsed as usual.
+    if is_builtin_macro(name.name) || name.name == "macro_rules" {
+      self.macro_error(name.span, "`" + name.name + "!` is a built-in macro, which cannot be defined again", Some("give the macro another name"));
+
+      return Ok(());
+    }
+
+    if valid && arms.is_empty() {
+      self.macro_error(keyword.to(end), "a macro needs at least one rule", Some("write `(pattern) => { expansion }` inside its braces"));
+
+      return Ok(());
+    }
+
+    if valid && kept {
+      const rules = MacroRules { name: name, arms: arms, exported: exported, krate: "pkg" };
+
+      self.scope.push(rules);
+
+      if exported {
+        self.exported.push(rules);
+      }
+    }
+
+    Ok(())
+  }
+
+  /// The tokens inside the group in `()`, `[]` or `{}` that starts here, which it moves past.
+  prv fn token_group(self, expected: String) -> Result<List<Token>, ()> {
+    if closing_delimiter(self.kind()).is_none() {
+      return Err(self.unexpected(expected));
+    }
+
+    match group_end(self.tokens, self.pos) {
+      Some(end) => {
+        const inner = slice(self.tokens, self.pos + 1, end);
+
+        self.pos = end + 1;
+
+        Ok(inner)
+      }
+      None => Err(self.macro_error(self.span(), "this delimiter is not closed by the one that matches it", None)),
+    }
+  }
+
+  /// The pattern of a rule in `tokens[start..end]`; `names` collects the names of its fragments.
+  prv fn matchers(self, tokens: List<Token>, start: usize, end: usize, names: List<String>) -> Result<List<Matcher>, ()> {
+    const result: List<Matcher> = new List();
+    var index = start;
+
+    while index < end {
+      const token = tokens[index];
+
+      if is_punct(token.kind, "$") {
+        if index + 1 < end && is_punct(tokens[index + 1].kind, "(") {
+          const close = match group_end(tokens, index + 1) {
+            Some(found) => found,
+            None => return Err(self.macro_error(token.span, "this `$(` is not closed", None)),
+          };
+          const inner = self.matchers(tokens, index + 2, close, names)?;
+          const tail = self.repetition(tokens, close + 1, end, token.span)?;
+
+          result.push(Matcher::Repeat { inner: inner, separator: tail.separator, op: tail.op });
+          index = tail.next;
+          continue;
+        }
+
+        const name = if index + 1 < end { fragment_name(tokens[index + 1].kind) } else { None };
+        const kind = if index + 3 < end + 1 && index + 3 <= end - 1 + 1 && index + 2 < end && is_punct(tokens[index + 2].kind, ":") && index + 3 < end { fragment_name(tokens[index + 3].kind) } else { None };
+
+        match name {
+          Some(found) => match kind {
+            Some(fragment) => {
+              if !FRAGMENTS.split(" ").contains(fragment) {
+                return Err(self.macro_error(tokens[index + 3].span, "there is no fragment `" + fragment + "`", Some("the fragments are `expr`, `ident`, `ty`, `literal`, `tt`, `block`, `pat` and `path`")));
+              }
+
+              if names.contains(found) {
+                return Err(self.macro_error(token.span.to(tokens[index + 1].span), "`$" + found + "` is in the pattern twice", None));
+              }
+
+              names.push(found);
+              result.push(Matcher::Fragment { name: found, kind: fragment });
+              index += 4;
+              continue;
+            }
+            None => {}
+          },
+          None => {}
+        }
+
+        return Err(self.macro_error(
+          token.span,
+          "expected a fragment `$name:kind` or a repetition `$(...)*` after `$`",
+          Some("the fragments are `expr`, `ident`, `ty`, `literal`, `tt`, `block`, `pat` and `path`"),
+        ));
+      }
+
+      if closing_delimiter(token.kind).is_some() {
+        const close = match group_end(tokens, index) {
+          Some(found) => found,
+          None => return Err(self.macro_error(token.span, "this delimiter is not closed by the one that matches it", None)),
+        };
+        const inner = self.matchers(tokens, index + 1, close, names)?;
+
+        result.push(Matcher::Group { open: token, close: tokens[close], inner: inner });
+        index = close + 1;
+        continue;
+      }
+
+      result.push(Matcher::Token(token));
+      index += 1;
+    }
+
+    Ok(result)
+  }
+
+  /// The end of a repetition at `tokens[at]`: an optional separator and `*`, `+` or `?`.
+  prv fn repetition(self, tokens: List<Token>, at: usize, end: usize, span: Span) -> Result<RepeatTail, ()> {
+    if at < end {
+      if let Some(op) = repeat_op(tokens[at].kind) {
+        return Ok(RepeatTail { separator: None, op: op, next: at + 1 });
+      }
+    }
+
+    if at + 1 < end && closing_delimiter(tokens[at].kind).is_none() && !is_close_delimiter(tokens[at].kind) {
+      if let Some(op) = repeat_op(tokens[at + 1].kind) {
+        return Ok(RepeatTail { separator: Some(tokens[at]), op: op, next: at + 2 });
+      }
+    }
+
+    Err(self.macro_error(span, "a repetition `$(...)` ends with `*`, `+` or `?`, after a separator such as `,` if any", None))
+  }
+
+  /// The expansion of a rule in `tokens[start..end]`; `names` are the fragments of its pattern.
+  prv fn transcribers(self, tokens: List<Token>, start: usize, end: usize, names: List<String>) -> Result<List<Transcriber>, ()> {
+    const result: List<Transcriber> = new List();
+    var index = start;
+
+    while index < end {
+      const token = tokens[index];
+
+      if is_punct(token.kind, "$") && index + 1 < end {
+        const next = tokens[index + 1];
+
+        if is_punct(next.kind, "(") {
+          const close = match group_end(tokens, index + 1) {
+            Some(found) => found,
+            None => return Err(self.macro_error(token.span, "this `$(` is not closed", None)),
+          };
+          const inner = self.transcribers(tokens, index + 2, close, names)?;
+          const tail = self.repetition(tokens, close + 1, end, token.span)?;
+
+          result.push(Transcriber::Repeat { inner: inner, separator: tail.separator, span: token.span });
+          index = tail.next;
+          continue;
+        }
+
+        if let Some(name) = fragment_name(next.kind) {
+          const span = token.span.to(next.span);
+
+          if name == "crate" {
+            result.push(Transcriber::Crate(span));
+          } else if names.contains(name) {
+            result.push(Transcriber::Var { name: name, span: span });
+          } else {
+            return Err(self.macro_error(span, "`$" + name + "` is not a fragment of the pattern of this rule", None));
+          }
+
+          index += 2;
+          continue;
+        }
+      }
+
+      result.push(Transcriber::Token(token));
+      index += 1;
+    }
+
+    Ok(result)
+  }
+
+  /// The expansion of the call of `rules` that starts here: the tokens of the first rule whose
+  /// pattern its arguments match.
+  prv fn expand(self, rules: MacroRules) -> Result<Expansion, ()> {
+    const name = self.current();
+    const open = self.pos + 2;
+    const close = match group_end(self.tokens, open) {
+      Some(found) => found,
+      None => return Err(self.macro_error(name.span, "the arguments of this macro are not closed by the delimiter that matches", None)),
+    };
+    const span = name.span.to(self.tokens[close].span);
+
+    self.macros.push(name.span.to(self.tokens[self.pos + 1].span));
+    self.expansions += 1;
+
+    if self.expansions > MAX_EXPANSIONS {
+      return Err(self.macro_error(span, "too many macros expanded in this file", Some("`" + rules.name.name + "!` may expand to itself without end")));
+    }
+
+    const input = slice(self.tokens, open + 1, close);
+
+    for arm in rules.arms {
+      const bindings = new Map<String, Binding>();
+
+      if let Some(at) = self.match_seq(arm.matcher, input, 0, input.len(), bindings) {
+        if at == input.len() {
+          const tokens: List<Token> = new List();
+
+          self.transcribe(arm.body, bindings, new List(), tokens, rules.krate)?;
+
+          return Ok(Expansion { tokens: tokens, close: close, braces: is_punct(self.tokens[open].kind, "{"), span: span });
+        }
+      }
+    }
+
+    Err(self.macro_error(span, "no rule of `" + rules.name.name + "!` matches these arguments", None))
+  }
+
+  /// Matches `matchers` from `input[pos]` without passing `end`, adding what the fragments match
+  /// to `bindings`; the position after them. Repetitions take as much as they can.
+  prv fn match_seq(self, matchers: List<Matcher>, input: List<Token>, pos: usize, end: usize, bindings: Map<String, Binding>) -> Option<usize> {
+    var at = pos;
+
+    for matcher in matchers {
+      match matcher {
+        Matcher::Token(expected) => {
+          if at >= end || !same_token(input[at], expected) {
+            return None;
+          }
+
+          at += 1;
+        }
+        Matcher::Group { open, close: _, inner } => {
+          if at >= end || !same_token(input[at], open) {
+            return None;
+          }
+
+          const group_close = match group_end(input, at) {
+            Some(found) => found,
+            None => return None,
+          };
+
+          if group_close >= end {
+            return None;
+          }
+
+          match self.match_seq(inner, input, at + 1, group_close, bindings) {
+            Some(found) => {
+              if found != group_close {
+                return None;
+              }
+            }
+            None => return None,
+          }
+
+          at = group_close + 1;
+        }
+        Matcher::Fragment { name, kind } => {
+          const taken = match self.fragment(kind, input, at, end) {
+            Some(found) => found,
+            None => return None,
+          };
+
+          bindings.insert(name, Binding::One { tokens: slice(input, at, at + taken), kind: kind });
+          at += taken;
+        }
+        Matcher::Repeat { inner, separator, op } => {
+          const found: List<Map<String, Binding>> = new List();
+
+          loop {
+            if op == "?" && found.len() == 1 {
+              break;
+            }
+
+            var from = at;
+
+            if !found.is_empty() {
+              if let Some(token) = separator {
+                if from >= end || !same_token(input[from], token) {
+                  break;
+                }
+
+                from += 1;
+              }
+            }
+
+            const iteration = new Map<String, Binding>();
+
+            match self.match_seq(inner, input, from, end, iteration) {
+              Some(next) => {
+                if next == from {
+                  break;
+                }
+
+                found.push(iteration);
+                at = next;
+              }
+              None => break,
+            }
+          }
+
+          if op == "+" && found.is_empty() {
+            return None;
+          }
+
+          const names: List<String> = new List();
+
+          matcher_names(inner, names);
+
+          for name in names {
+            const each: List<Binding> = new List();
+
+            for iteration in found {
+              if let Some(binding) = iteration.get(name) {
+                each.push(binding);
+              }
+            }
+
+            bindings.insert(name, Binding::Many(each));
+          }
+        }
+      }
+    }
+
+    Some(at)
+  }
+
+  /// How many tokens from `input[at]` the fragment `kind` takes, if it matches there.
+  prv fn fragment(self, kind: String, input: List<Token>, at: usize, end: usize) -> Option<usize> {
+    if at >= end {
+      return None;
+    }
+
+    const first = input[at];
+
+    if kind == "tt" || kind == "block" {
+      if is_close_delimiter(first.kind) || (kind == "block" && !is_punct(first.kind, "{")) {
+        return None;
+      }
+
+      if closing_delimiter(first.kind).is_none() {
+        return if kind == "tt" { Some(1) } else { None };
+      }
+
+      return match group_end(input, at) {
+        Some(close) => if close < end { Some(close - at + 1) } else { None },
+        None => None,
+      };
+    }
+
+    if kind == "ident" {
+      return if is_ident(first.kind) { Some(1) } else { None };
+    }
+
+    if kind == "literal" {
+      return match first.kind {
+        TokenKind::Int { .. } | TokenKind::Float { .. } | TokenKind::Str(_) | TokenKind::Char(_) => Some(1),
+        TokenKind::Keyword(word) => if word == "true" || word == "false" { Some(1) } else { None },
+        TokenKind::Punct(text) => {
+          if text == "-" && at + 1 < end {
+            match input[at + 1].kind {
+              TokenKind::Int { .. } | TokenKind::Float { .. } => Some(2),
+              _ => None,
+            }
+          } else {
+            None
+          }
+        }
+        _ => None,
+      };
+    }
+
+    // `expr`, `ty`, `pat` and `path`: as many tokens as the parser takes for one.
+    const scratch = new Diagnostics();
+    const sub = new Parser(first.span.file, slice(input, at, end), self.ids, self.target, scratch);
+
+    sub.location = self.location;
+    sub.env = self.env;
+    sub.skimming = true;
+
+    const parsed = if kind == "expr" {
+      sub.expr().is_ok()
+    } else if kind == "ty" {
+      sub.type_expr().is_ok()
+    } else if kind == "pat" {
+      sub.pattern().is_ok()
+    } else {
+      sub.path().is_ok()
+    };
+
+    if !parsed || scratch.has_errors() || sub.pos == 0 {
+      return None;
+    }
+
+    Some(sub.pos)
+  }
+
+  /// Writes the expansion `items` to `out`, with what the fragments matched; `indices` are the
+  /// iterations of the enclosing repetitions.
+  prv fn transcribe(self, items: List<Transcriber>, bindings: Map<String, Binding>, indices: List<usize>, out: List<Token>, krate: String) -> Result<(), ()> {
+    for item in items {
+      match item {
+        Transcriber::Token(token) => out.push(token),
+        Transcriber::Crate(span) => out.push(Token { kind: if krate == "pkg" { TokenKind::Keyword("pkg") } else { TokenKind::Ident(krate) }, span: span }),
+        Transcriber::Var { name, span } => {
+          var binding = match bindings.get(name) {
+            Some(found) => found,
+            None => return Err(self.macro_error(span, "`$" + name + "` is not a fragment of the pattern of this rule", None)),
+          };
+          var depth = 0usize;
+
+          loop {
+            match binding {
+              Binding::One { tokens, kind } => {
+                // An expression stays one, whatever surrounds it, as in Rust.
+                const wrap = kind == "expr" && tokens.len() > 1;
+
+                if wrap {
+                  out.push(Token { kind: TokenKind::Punct("("), span: tokens[0].span });
+                }
+
+                out.extend(tokens.iter());
+
+                if wrap {
+                  out.push(Token { kind: TokenKind::Punct(")"), span: tokens[tokens.len() - 1].span });
+                }
+
+                break;
+              }
+              Binding::Many(each) => {
+                if depth >= indices.len() || indices[depth] >= each.len() {
+                  return Err(self.macro_error(span, "`$" + name + "` repeats, so it is written inside as many `$(...)*` as in the pattern", None));
+                }
+
+                binding = each[indices[depth]];
+                depth += 1;
+              }
+            }
+          }
+        }
+        Transcriber::Repeat { inner, separator, span } => {
+          const names: List<String> = new List();
+
+          transcriber_names(inner, names);
+
+          var count: Option<usize> = None;
+
+          for name in names {
+            if let Some(length) = repeat_length(bindings.get(name), indices) {
+              match count {
+                Some(found) => {
+                  if found != length {
+                    return Err(self.macro_error(span, "the fragments of this repetition repeat a different number of times", None));
+                  }
+                }
+                None => {
+                  count = Some(length);
+                }
+              }
+            }
+          }
+
+          const times = match count {
+            Some(found) => found,
+            None => return Err(self.macro_error(span, "this repetition has no fragment that repeats", None)),
+          };
+
+          for index in 0..times {
+            if index > 0 {
+              if let Some(token) = separator {
+                out.push(token);
+              }
+            }
+
+            const deeper: List<usize> = new List();
+
+            deeper.extend(indices.iter());
+            deeper.push(index);
+            self.transcribe(inner, bindings, deeper, out, krate)?;
+          }
+        }
+      }
+    }
+
+    Ok(())
+  }
+
+  /// Puts `tokens` in place of `self.tokens[from..to]`.
+  prv fn splice(self, from: usize, to: usize, tokens: List<Token>) {
+    const rest = self.tokens.split_off(to);
+
+    self.tokens.truncate(from);
+    self.tokens.extend(tokens.iter());
+    self.tokens.extend(rest.iter());
+  }
+
+  /// A call of a macro where an item may be, replaced by its expansion, which is parsed as items
+  /// next. Returns whether it was replaced.
+  prv fn item_macro(self, attributes: List<Attribute>, kept: bool) -> bool {
+    const name = match self.kind() {
+      TokenKind::Ident(found) => found,
+      _ => "",
+    };
+
+    for attribute in attributes {
+      if attribute.name.name != "cfg" {
+        self.attribute_error(attribute.span, "the call of a macro takes only `@cfg`", None);
+      }
+    }
+
+    const rules = match self.user_macro(name) {
+      Some(found) => found,
+      None => {
+        self.unknown_macro(name);
+        self.skip_item();
+
+        return false;
+      }
+    };
+
+    if !kept {
+      self.skip_item();
+
+      return false;
+    }
+
+    match self.expand(rules) {
+      Ok(expansion) => {
+        var to = expansion.close + 1;
+
+        // `name!(...);`: the `;` ends the call.
+        if !expansion.braces && to < self.tokens.len() && is_punct(self.tokens[to].kind, ";") {
+          to += 1;
+        }
+
+        self.splice(self.pos, to, expansion.tokens);
+
+        true
+      }
+      Err(_) => {
+        self.skip_item();
+
+        false
+      }
+    }
+  }
+
+  /// A call of a macro that is a whole statement, `name!(...);` or `name! { ... }`, replaced by
+  /// its expansion, which is parsed as statements next. Returns whether it was replaced; other
+  /// calls are expressions.
+  prv fn stmt_macro(self) -> Result<bool, ()> {
+    if self.skimming || !self.at_user_macro_call() {
+      return Ok(false);
+    }
+
+    const rules = match self.kind() {
+      TokenKind::Ident(found) => match self.user_macro(found) {
+        Some(rules) => rules,
+        None => return Ok(false),
+      },
+      _ => return Ok(false),
+    };
+    const close = match group_end(self.tokens, self.pos + 2) {
+      Some(found) => found,
+      None => return Ok(false),
+    };
+    const after = self.tokens.get(close + 1);
+    const braces = is_punct(self.nth_kind(2), "{");
+    const whole = match after {
+      Some(token) => braces || is_punct(token.kind, ";") || is_punct(token.kind, "}"),
+      None => true,
+    };
+
+    if !whole {
+      return Ok(false);
+    }
+
+    const expansion = self.expand(rules)?;
+    var to = expansion.close + 1;
+    const ends_statement = match expansion.tokens.last() {
+      Some(token) => is_punct(token.kind, ";"),
+      None => true,
+    };
+
+    // The `;` after the call, when the expansion ends its own statements.
+    if ends_statement && to < self.tokens.len() && is_punct(self.tokens[to].kind, ";") {
+      to += 1;
+    }
+
+    self.splice(self.pos, to, expansion.tokens);
+
+    Ok(true)
+  }
+
+  /// A call of a macro that is not built in, written as an expression: its expansion in
+  /// parentheses.
+  prv fn user_macro_expr(self, name: String) -> Result<Expr, ()> {
+    const close = match group_end(self.tokens, self.pos + 2) {
+      Some(found) => found,
+      None => return Err(self.macro_error(self.span(), "the arguments of this macro are not closed by the delimiter that matches", None)),
+    };
+
+    // A fragment being measured: the call is one expression, whatever it expands to.
+    if self.skimming {
+      const span = self.span().to(self.tokens[close].span);
+
+      self.pos = close + 1;
+
+      return Ok(self.expr_node(ExprKind::Unit, span));
+    }
+
+    const rules = match self.user_macro(name) {
+      Some(found) => found,
+      None => {
+        self.unknown_macro(name);
+        self.pos = close + 1;
+
+        return Err(());
+      }
+    };
+    if self.depth >= MAX_DEPTH {
+      return Err(self.macro_error(self.span().to(self.tokens[close].span), "macros expanded one inside the other too many times", Some("`" + name + "!` may expand to itself without end")));
+    }
+
+    const expansion = self.expand(rules)?;
+    const tokens: List<Token> = List::from([Token { kind: TokenKind::Punct("("), span: expansion.span }]);
+
+    tokens.extend(expansion.tokens.iter());
+    tokens.push(Token { kind: TokenKind::Punct(")"), span: expansion.span });
+    self.splice(self.pos, expansion.close + 1, tokens);
+    self.depth += 1;
+
+    const result = self.primary_expr();
+
+    self.depth -= 1;
+    result
+  }
+
+  /// Reports the call of a macro that is neither built in nor in scope.
+  prv fn unknown_macro(self, name: String) {
+    const span = self.span().to(match self.tokens.get(self.pos + 1) {
+      Some(token) => token.span,
+      None => self.span(),
+    });
+
+    self.unknown_macros = true;
+    self.macro_error(
+      span,
+      "there is no macro `" + name + "!` in scope",
+      Some("define it before with `macro_rules! " + name + " { ... }`, or import a macro another package exports with `use`; the built-in macros are `include!`, `include_str!`, `include_bytes!`, `concat!`, `env!`, `print!`, `println!`, `eprint!`, `eprintln!` and `format!`"),
+    );
+  }
+
+  /// `tree` without the macros it imports, which it puts in scope: `use geo::square;` for a
+  /// macro the package `geo` exports, `use pkg::square;` for one of this package.
+  prv fn macro_imports(self, tree: UseTree, base: List<String>) -> Option<UseTree> {
+    if self.exports.is_empty() {
+      return Some(tree);
+    }
+
+    const path: List<String> = new List();
+
+    path.extend(base.iter());
+
+    for segment in tree.prefix {
+      path.push(segment.name);
+    }
+
+    match tree.kind {
+      UseTreeKind::Simple(alias) => {
+        if path.len() == 2 {
+          if let Some(exported) = self.exports.get(path[0]) {
+            for rules in exported {
+              if rules.name.name == path[1] {
+                const name = match alias {
+                  Some(found) => found,
+                  None => rules.name,
+                };
+
+                self.scope.push(MacroRules { name: name, arms: rules.arms, exported: false, krate: rules.krate });
+
+                return None;
+              }
+            }
+          }
+        }
+
+        Some(tree)
+      }
+      UseTreeKind::Group(trees) => {
+        const kept: List<UseTree> = new List();
+
+        for inner in trees {
+          if let Some(rest) = self.macro_imports(inner, path) {
+            kept.push(rest);
+          }
+        }
+
+        if kept.is_empty() && !trees.is_empty() {
+          return None;
+        }
+
+        Some(UseTree { prefix: tree.prefix, kind: UseTreeKind::Group(kept), span: tree.span })
+      }
+      UseTreeKind::Glob => {
+        if path.len() == 1 {
+          if let Some(exported) = self.exports.get(path[0]) {
+            for rules in exported {
+              self.scope.push(rules);
+            }
+          }
+        }
+
+        Some(tree)
+      }
+    }
+  }
+
   /// A built-in macro written as an expression, expanded to the literal it gives (Q723, Q725,
   /// Q726).
   prv fn macro_expr(self) -> Result<Expr, ()> {
+    if let TokenKind::Ident(found) = self.kind() {
+      if lexer::is_format_macro(found) {
+        return self.format_macro();
+      }
+
+      if !is_builtin_macro(found) {
+        return self.user_macro_expr(found);
+      }
+    }
+
     const call = self.macro_call()?;
     const name = call.name.name;
     const span = call.span;
@@ -729,7 +1937,7 @@ class Parser {
       return Err(self.macro_error(span, "`include!` puts the items of a file in the module, so it is written where an item may be", Some("move it to the module level: `include!(\"file.sag\");`")));
     }
 
-    Err(self.macro_error(call.name.span, "there is no macro `" + name + "!`", Some("the built-in macros are `include!`, `include_str!`, `include_bytes!`, `concat!` and `env!`; programs cannot define macros")))
+    Err(self.macro_error(call.name.span, "there is no macro `" + name + "!`", Some("the built-in macros are `include!`, `include_str!`, `include_bytes!`, `concat!`, `env!`, `print!`, `println!`, `eprint!`, `eprintln!` and `format!`")))
   }
 
   /// `[1u8, 2u8, ...]`, the bytes of `include_bytes!`, or `[0u8; 0]` for none.
@@ -981,6 +2189,15 @@ class Parser {
       return Ok(Some(Item::Struct(decl)));
     }
 
+    // `type` is a keyword only before the name of an alias, as `union` (docs/adr/0114-type-aliases.md).
+    if is_contextual(kind, "type") && is_ident(self.nth_kind(1)) {
+      const decl = self.alias_decl(visibility, start)?;
+
+      self.apply_attributes(attributes, AttributeTarget::Const);
+
+      return Ok(Some(Item::Alias(decl)));
+    }
+
     if is_keyword(kind, "enum") {
       var decl = self.enum_decl(visibility, start)?;
       const applied = self.apply_attributes(attributes, AttributeTarget::Enum);
@@ -1144,6 +2361,30 @@ class Parser {
     const end = self.expect(";")?.span;
 
     Ok(ConstDecl { visibility: visibility, name: name, ty: ty, value: value, span: start.to(end) })
+  }
+
+  /// `type Name<T> = Type;` (docs/adr/0114-type-aliases.md). Its type parameters take no bounds.
+  prv fn alias_decl(self, visibility: Visibility, start: Span) -> Result<AliasDecl, ()> {
+    self.advance();
+
+    const name = self.ident("the name of a type alias")?;
+    const generics = self.generic_params()?;
+
+    for param in generics {
+      if let Some(bound) = param.bounds.first() {
+        self.diagnostics.push(
+          Diagnostic::error(codes::UNEXPECTED_TOKEN, bound.span, "the type parameters of a type alias take no bounds")
+            .with_help("an alias only names a type; write the bounds where the type is used"),
+        );
+      }
+    }
+
+    self.expect("=")?;
+
+    const ty = self.type_expr()?;
+    const end = self.expect(";")?.span;
+
+    Ok(AliasDecl { visibility: visibility, name: name, generics: generics, ty: ty, span: start.to(end) })
   }
 
   /// `static NAME: Type = value;` or `static var ...` at module level; the type is required
@@ -2958,6 +4199,8 @@ class Parser {
     const start = self.expect("{")?.span;
     const stmts: List<Stmt> = new List();
     var tail: Option<Expr> = None;
+    // The macros defined in the block stay in it.
+    const saved = self.scope.len();
 
     loop {
       if self.at("}") {
@@ -2990,10 +4233,22 @@ class Parser {
 
     const end = self.advance().span;
 
+    self.scope.truncate(saved);
+
     Ok(Block { stmts: stmts, tail: tail, span: start.to(end) })
   }
 
   prv fn stmt(self) -> Result<StmtOrTail, ()> {
+    if self.at_macro_rules() {
+      self.macro_rules_decl(new List(), true)?;
+
+      return Ok(StmtOrTail::Stmts(new List()));
+    }
+
+    if self.stmt_macro()? {
+      return Ok(StmtOrTail::Stmts(new List()));
+    }
+
     if (self.at_keyword("const") || self.at_keyword("var")) && is_punct(self.nth_kind(1), "(") {
       return Ok(StmtOrTail::Stmts(self.let_pattern()?));
     }
@@ -3538,8 +4793,8 @@ class Parser {
       return self.lambda_body(span, params);
     }
 
-    // `name!(...)`, a built-in macro (Q723).
-    if is_ident(kind) && is_punct(self.nth_kind(1), "!") && is_punct(self.nth_kind(2), "(") {
+    // `name!(...)`, a built-in macro (Q723), or one of `macro_rules!`, also with `[]` and `{}`.
+    if is_ident(kind) && is_punct(self.nth_kind(1), "!") && closing_delimiter(self.nth_kind(2)).is_some() {
       return self.macro_expr();
     }
 
@@ -4346,12 +5601,19 @@ class Parser {
           sub.location = self.location;
           sub.env = self.env;
           sub.macros = self.macros;
+          sub.scope.extend(self.scope.iter());
+          sub.exports = self.exports;
+          sub.skimming = self.skimming;
 
           if sub.at_eof() {
             return Err(sub.unexpected("an expression inside `${}`"));
           }
 
           const expr = sub.expr()?;
+
+          if sub.unknown_macros {
+            self.unknown_macros = true;
+          }
 
           if !sub.at_eof() {
             return Err(sub.unexpected("`}` closing the interpolation"));
@@ -4393,4 +5655,191 @@ fn byte_offset(chars: List<char>, index: usize) -> usize {
   }
 
   offset
+}
+
+/// The fragments of `macro_rules!` (docs/adr/0117-macro-rules.md).
+const FRAGMENTS: String = "expr ident ty literal tt block pat path";
+
+/// The macros one file may expand, which stops a macro that expands to itself without end.
+const MAX_EXPANSIONS: usize = 20000;
+
+/// How deep macros written as expressions may expand one inside the other, as Rust's
+/// `recursion_limit`, half of its 128 so that the parser's recursion fits the stack.
+const MAX_DEPTH: usize = 64;
+
+/// Whether `name` is a built-in macro.
+fn is_builtin_macro(name: String) -> bool {
+  MACROS.split(" ").contains(name) || lexer::is_format_macro(name)
+}
+
+/// The expansion of the call of a macro.
+struct Expansion {
+  pub tokens: List<Token>;
+  /// The index of the token that ends the call.
+  pub close: usize;
+  /// Whether the call is `name! { ... }`.
+  pub braces: bool;
+  pub span: Span;
+}
+
+/// What a fragment of a pattern matched: its tokens, or one match for each time its repetition
+/// matched.
+enum Binding {
+  One { tokens: List<Token>, kind: String },
+  Many(List<Binding>),
+}
+
+/// The end of a repetition `$(...) sep op`.
+struct RepeatTail {
+  pub separator: Option<Token>;
+  pub op: String;
+  /// The index after it.
+  pub next: usize;
+}
+
+/// The delimiter that closes the one `kind` opens.
+fn closing_delimiter(kind: TokenKind) -> Option<String> {
+  match kind {
+    TokenKind::Punct(text) => {
+      if text == "(" {
+        Some(")")
+      } else if text == "[" {
+        Some("]")
+      } else if text == "{" {
+        Some("}")
+      } else {
+        None
+      }
+    }
+    _ => None,
+  }
+}
+
+fn is_close_delimiter(kind: TokenKind) -> bool {
+  match kind {
+    TokenKind::Punct(text) => text == ")" || text == "]" || text == "}",
+    _ => false,
+  }
+}
+
+/// The index of the token that closes the group opened at `tokens[start]`, if it is closed by
+/// the delimiter that matches.
+fn group_end(tokens: List<Token>, start: usize) -> Option<usize> {
+  const open: List<String> = new List();
+  var index = start;
+
+  while index < tokens.len() {
+    const kind = tokens[index].kind;
+
+    if let Some(close) = closing_delimiter(kind) {
+      open.push(close);
+    } else if is_close_delimiter(kind) {
+      match open.pop() {
+        Some(expected) => {
+          if !is_punct(kind, expected) {
+            return None;
+          }
+        }
+        None => return None,
+      }
+
+      if open.is_empty() {
+        return Some(index);
+      }
+    }
+
+    index += 1;
+  }
+
+  None
+}
+
+/// A copy of `tokens[from..to]`.
+fn slice(tokens: List<Token>, from: usize, to: usize) -> List<Token> {
+  const result: List<Token> = new List();
+
+  for index in from..to {
+    result.push(tokens[index]);
+  }
+
+  result
+}
+
+/// The name after `$`: an identifier, or a keyword such as `type`.
+fn fragment_name(kind: TokenKind) -> Option<String> {
+  match kind {
+    TokenKind::Ident(name) => Some(name),
+    TokenKind::Keyword(name) => Some(name),
+    _ => None,
+  }
+}
+
+fn repeat_op(kind: TokenKind) -> Option<String> {
+  match kind {
+    TokenKind::Punct(text) => if text == "*" || text == "+" || text == "?" { Some(text) } else { None },
+    _ => None,
+  }
+}
+
+/// Whether two tokens are the same, wherever they are.
+fn same_token(a: Token, b: Token) -> bool {
+  match a.kind {
+    TokenKind::Ident(x) => is_ident(b.kind) && fragment_name(b.kind) == Some(x),
+    TokenKind::Keyword(x) => is_keyword(b.kind, x),
+    TokenKind::Punct(x) => is_punct(b.kind, x),
+    _ => token_text(a) == token_text(b),
+  }
+}
+
+/// A token as `--dump=tokens` writes it, without its position.
+fn token_text(token: Token) -> String {
+  const text = lexer::dump(List::from([token]));
+
+  match text.find(" ") {
+    Some(at) => text.substring(at + 1, text.len()),
+    None => text,
+  }
+}
+
+/// The names of the fragments of a pattern, in repetitions too.
+fn matcher_names(matchers: List<Matcher>, names: List<String>) {
+  for matcher in matchers {
+    match matcher {
+      Matcher::Fragment { name, .. } => names.push(name),
+      Matcher::Group { inner, .. } => matcher_names(inner, names),
+      Matcher::Repeat { inner, .. } => matcher_names(inner, names),
+      Matcher::Token(_) => {}
+    }
+  }
+}
+
+/// The names of the fragments an expansion writes, in repetitions too.
+fn transcriber_names(items: List<Transcriber>, names: List<String>) {
+  for item in items {
+    match item {
+      Transcriber::Var { name, .. } => names.push(name),
+      Transcriber::Repeat { inner, .. } => transcriber_names(inner, names),
+      _ => {}
+    }
+  }
+}
+
+/// How many times `binding` repeats inside the iterations `indices` of the enclosing
+/// repetitions, if it repeats there.
+fn repeat_length(binding: Option<Binding>, indices: List<usize>) -> Option<usize> {
+  var current = binding?;
+
+  for index in indices {
+    match current {
+      Binding::Many(each) => {
+        current = each.get(index)?;
+      }
+      Binding::One { .. } => return None,
+    }
+  }
+
+  match current {
+    Binding::Many(each) => Some(each.len()),
+    Binding::One { .. } => None,
+  }
 }

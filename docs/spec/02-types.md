@@ -24,6 +24,34 @@ Sagitario is statically typed with **local type inference**:
 - An interface that uses `Self` in a parameter or return type cannot be used as a dynamic
   type (see [interfaces](05-interfaces-generics.md#interfaces-as-types)).
 
+## Type aliases
+
+Rationale: [ADR-0114](../adr/0114-type-aliases.md).
+
+```sag
+/// A length in meters.
+pub type Meters = f64;
+type Pair<T> = (T, T);
+type Lookup<V> = Map<String, V>;
+
+fn total(values: List<Meters>) -> Meters { ... }
+const point: Pair<i32> = (4, 4);
+```
+
+- `type Name = Type;` declares another name for a type, as Rust's `type`: the alias and the type
+  are the same type, interchangeable everywhere, and the compiled program does not tell them
+  apart. It is a module-level item: `pub`, `pub(pkg)`, `pub(super)` or private, imported with
+  `use` and documented with `///` like any other.
+- An alias may have type parameters, which take no bounds (`E0100`): `Pair<i32>` is `(i32, i32)`.
+  Using it with the wrong number of type arguments is `E0318`.
+- An alias may name another alias, but not itself, directly or through other aliases (`E0347`):
+  a recursive type is a struct or an enum.
+- An alias names a type only where a type is written: in signatures, fields, bindings, type
+  arguments and casts. Its functions, literals and `new` are reached through the type itself:
+  `Length::new()` or `Length { ... }` for an alias `Length` is an error (`E0200`).
+- `type` is a keyword only before the name of an alias, as `union` is before a union's: elsewhere
+  it is an ordinary name ([keywords](01-lexical.md#keywords-f1f2-f8)).
+
 ## Primitive types (F1)
 
 | Type | Meaning |
@@ -340,7 +368,7 @@ fn divmod(a: i32, b: i32) -> (i32, i32) {
 
 const pair = ("Ada", 36);
 const (q, r) = divmod(17, 5);
-println(f"{pair.0} is {pair.1}, {q} rest {r}, {pair:?}");   // Ada is 36, 3 rest 2, ("Ada", 36)
+println!(f"{pair.0} is {pair.1}, {q} rest {r}, {pair:?}");   // Ada is 36, 3 rest 2, ("Ada", 36)
 ```
 
 - `(T1, T2, ..., Tn)` is a tuple of two or more values, of any types, with a trailing comma
@@ -504,7 +532,7 @@ const ages = new Map<String, i32>();
 ages.insert("Ada", 36);
 const age = ages.get("Ada").unwrap_or(0);
 for entry in ages {
-  println(`${entry.key}: ${entry.value}`);
+  println!(`${entry.key}: ${entry.value}`);
 }
 ```
 
@@ -542,7 +570,7 @@ seen.insert("a");                                    // true
 seen.insert("a");                                    // false: already there
 const other = HashSet::from(List::from(["a", "b"]));
 
-println(f"{seen.is_subset(other)} {other.difference(seen).collect():?} {seen:?}");   // true ["b"] {"a"}
+println!(f"{seen.is_subset(other)} {other.difference(seen).collect():?} {seen:?}");   // true ["b"] {"a"}
 ```
 
 - `HashSet<T: Hash>` is a prelude class, Rust's `HashSet`, on a `Map` of its values: it keeps

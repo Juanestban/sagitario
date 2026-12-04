@@ -69,6 +69,28 @@ pub fn configure(loader: Loader, entry: Entry) -> List<String> {
       direct.push(used - 1);
     }
 
+    // A program of a package with a library sees it under the package's name, as Nova gives it
+    // (docs/adr/0115-libraries-and-binaries.md, Q815).
+    if !entry.library {
+      if let Some(root) = lib_root(dir) {
+        const index = graph.len() - 1;
+
+        const uses: List<usize> = new List();
+
+        for used in direct {
+          uses.push(used);
+        }
+
+        loader.add_dependency(first.package_name, root, uses);
+
+        if fs::is_file(push_path(dir, "build.sag")) {
+          loader.set_env(index + 1, "OUT_DIR", out_dir_of(dir, first.package_name));
+        }
+
+        direct.push(index);
+      }
+    }
+
     loader.set_direct_dependencies(direct);
   }
 
@@ -194,10 +216,24 @@ fn read_graph(dir: String) -> List<Member> {
   graph
 }
 
+/// The root of the library of the package in `dir`: `[lib] path`, else `src/lib.sag`, if it exists.
+pub fn lib_root(dir: String) -> Option<String> {
+  var root = push_path(push_path(dir, "src"), "lib.sag");
+
+  if let Some(found) = read_manifest(dir) {
+    if let Some(library) = found.library {
+      if let Some(written) = library.path {
+        root = push_path(dir, written.text);
+      }
+    }
+  }
+
+  if fs::is_file(root) { Some(root) } else { None }
+}
+
 fn add_member(graph: List<Member>, name: String, dir: String) {
-  const src = push_path(dir, "src");
-  const main = push_path(src, "main.sag");
-  const entry = if fs::is_file(main) { main } else { push_path(src, "lib.sag") };
+  // Dependents compile a package's library.
+  const entry = lib_root(dir).unwrap_or(push_path(push_path(dir, "src"), "lib.sag"));
   var package_name = name;
   var dependencies: List<manifest::DependencySpec> = new List();
 

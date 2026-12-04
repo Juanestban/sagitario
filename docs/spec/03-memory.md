@@ -338,7 +338,7 @@ fn swap(a: &mut i32, b: &mut i32) { const kept = *a; *a = *b; *b = kept; }
 
 var position = Vec2 { x: 3.0, y: 4.0 };
 scale(&mut position, 2.0);
-println(`${length(&position)}`);
+println!(`${length(&position)}`);
 ```
 
 - `&T` and `&mut T` are only the **types of parameters**: of functions, methods, initializers,

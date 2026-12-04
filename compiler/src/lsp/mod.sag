@@ -37,6 +37,7 @@ const VARIABLE: i64 = 13;
 const CONSTANT: i64 = 14;
 const ENUM_MEMBER: i64 = 22;
 const STRUCT: i64 = 23;
+const TYPE_PARAMETER: i64 = 26;
 
 class Server {
   /// The open documents, by `path_key`.
@@ -214,6 +215,14 @@ class Server {
       result = analysis::analyze(entry, self.documents, internal);
     }
 
+    // A file the library of its package does not reach may be a module of its program.
+    if !result.contains(document.path) && path_key(entry.path) != path_key(document.path) {
+      if let Some(program) = analysis::program_after(entry) {
+        entry = program;
+        result = analysis::analyze(entry, self.documents, internal);
+      }
+    }
+
     // A file the program of its directory does not reach is analysed alone.
     if !result.contains(document.path) && path_key(entry.path) != path_key(document.path) {
       if entry.std_module.is_none() && result.package.is_some() {
@@ -245,7 +254,7 @@ class Server {
       // Files without diagnostics now and before need no message.
       if path_key(entry_of_file.key) == path_key(document.path) {
         if let Some(root) = unlinked {
-          entry_of_file.value.push(analysis::unlinked_hint(document.path, root));
+          entry_of_file.value.push(analysis::unlinked_hint(document.path, root, document.text));
         }
       }
 
@@ -609,6 +618,8 @@ fn document_symbols(analysis: Analysis, module: Module) -> List<Json> {
       Item::Fn(decl) => found.push(symbol(analysis, decl.name.name, FUNCTION, decl.span, decl.name.span, new List())),
       Item::Const(decl) => found.push(symbol(analysis, decl.name.name, CONSTANT, decl.span, decl.name.span, new List())),
       Item::Static(decl) => found.push(symbol(analysis, decl.name.name, VARIABLE, decl.span, decl.name.span, new List())),
+      // As rust-analyzer shows type aliases.
+      Item::Alias(decl) => found.push(symbol(analysis, decl.name.name, TYPE_PARAMETER, decl.span, decl.name.span, new List())),
       Item::Struct(decl) => {
         const children: List<Json> = new List();
 

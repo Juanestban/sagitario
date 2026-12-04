@@ -55,8 +55,8 @@ button.on_click(counter);
 - A generic function used as a value needs its type arguments, written (`first<i32>`) or taken
   from the expected type (`const f: fn(i32) -> i32 = identity;`).
 - Methods bound to an instance (`obj.method` without a call) are not values (E0316, which
-  suggests a lambda), nor are C functions and prelude functions such as `println` (E0314).
-  Wrap them in a lambda: `() => obj.method()`, `(s) => println(s)`.
+  suggests a lambda), nor are C functions and prelude functions such as `panic` (E0314).
+  Wrap them in a lambda: `() => obj.method()`, `(s) => panic(s)`.
 
 ## Captures
 

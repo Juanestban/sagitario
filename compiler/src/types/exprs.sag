@@ -33,7 +33,7 @@ use pkg::types::typed::{BuiltinMethod, Conversion, item_key};
 pub fn builtin_sig(name: String, target: TargetInfo) -> FnSig {
   const string = types::string();
 
-  if name == "print" || name == "println" || name == "eprintln" {
+  if name == "print" || name == "println" || name == "eprint" || name == "eprintln" {
     return FnSig { receiver: None, params: List::from([string]), ret: types::unit() };
   }
 
@@ -952,7 +952,7 @@ fn other_expr_kind(cx: Checker, value: Expr, expected: Option<Type>) -> Type {
       Some(Res::Extern(_)) | Some(Res::Builtin(_)) => {
         cx.diagnostics.push(
           Diagnostic::error(codes::WRONG_CALL_FORM, value.span, "C functions and prelude functions cannot be used as values")
-            .with_help("wrap the call in a lambda, such as `(text) => println(text)`"),
+            .with_help("wrap the call in a lambda, such as `(text) => panic(text)`"),
         );
 
         types::error()

@@ -17,6 +17,8 @@ pub struct Table {
   /// The header `[name]`; empty for the keys before any header.
   pub span: Span;
   pub entries: List<Entry>;
+  /// `[[name]]`: one element of an array of tables, which may repeat.
+  pub array: bool;
 }
 
 pub struct Entry {
@@ -69,7 +71,7 @@ pub fn find(entries: List<Entry>, key: String) -> Option<Entry> {
 /// Parses `text`, stopping at the first error.
 pub fn parse(file: u32, text: String) -> Result<Document, Diagnostic> {
   const parser = new Parser(file, text);
-  const tables = List::from([Table { name: "", span: Span::new(file, 0, 0), entries: new List() }]);
+  const tables = List::from([Table { name: "", span: Span::new(file, 0, 0), entries: new List(), array: false }]);
 
   while true {
     parser.skip_blank(true);
@@ -83,7 +85,11 @@ pub fn parse(file: u32, text: String) -> Result<Document, Diagnostic> {
       const table = parser.header()?;
 
       for previous in tables {
-        if previous.name == table.name {
+        if previous.name == table.name && previous.array != table.array {
+          return Err(Diagnostic::error(codes::DUPLICATE, table.span, `\`${table.name}\` is both a table and an array of tables`).with_label(previous.span, "first defined here"));
+        }
+
+        if previous.name == table.name && !table.array {
           return Err(Diagnostic::error(codes::DUPLICATE, table.span, `the table \`[${table.name}]\` is defined twice`).with_label(previous.span, "first defined here"));
         }
       }
@@ -223,16 +229,16 @@ class Parser {
     Err(self.error(self.here(), "expected the end of the line"))
   }
 
-  /// `[name]`
+  /// `[name]`, or `[[name]]` for an element of an array of tables.
   pub fn header(self) -> Result<Table, Diagnostic> {
     const start = self.position;
 
     self.bump();
 
-    if self.next_is('[') {
-      self.bump();
+    const array = self.next_is('[');
 
-      return Err(self.unsupported(self.span(start), "arrays of tables (`[[name]]`)"));
+    if array {
+      self.bump();
     }
 
     self.skip_blank(false);
@@ -251,11 +257,19 @@ class Parser {
 
     self.bump();
 
+    if array {
+      if !self.next_is(']') {
+        return Err(self.error(self.here(), "expected `]]` closing the header of an array of tables"));
+      }
+
+      self.bump();
+    }
+
     const span = self.span(start);
 
     self.line_end()?;
 
-    Ok(Table { name: name, span: span, entries: new List() })
+    Ok(Table { name: name, span: span, entries: new List(), array: array })
   }
 
   /// A bare key: ASCII letters, digits, `_` and `-`.

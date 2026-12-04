@@ -43,7 +43,7 @@ fn command(program: String, args: List<String>) -> Command {
 fn step(program: String, args: List<String>, dir: String) -> Result<(), String> {
   const shown = f"{program} {args.join(" ")}";
 
-  println(f"> {shown}");
+  println!("> {shown}");
 
   match command(program, args).current_dir(dir).status() {
     Ok(status) => {
@@ -99,22 +99,22 @@ fn run(options: Options) -> Result<String, String> {
 
 fn main() {
   if !fs::is_file(f"{EXTENSION}/package.json") {
-    eprintln("error: run it from the root of the repository");
+    eprintln!("error: run it from the root of the repository");
     process::exit(2);
   }
 
   const options = match parse(env::args()) {
     Some(found) => found,
     None => {
-      eprintln(f"error: unexpected arguments\n\n{USAGE}");
+      eprintln!("error: unexpected arguments\n\n{USAGE}");
       process::exit(2);
     }
   };
 
   match run(options) {
-    Ok(message) => println(message),
+    Ok(message) => println!("{}", message),
     Err(message) => {
-      eprintln(f"error: {message}");
+      eprintln!("error: {message}");
       process::exit(1);
     }
   }

@@ -62,6 +62,7 @@ fn item_kind(item: ItemRef) -> Option<u32> {
     ItemRef::Fn(_) => Some(FUNCTION),
     ItemRef::Extern(_) => Some(FUNCTION),
     ItemRef::Type(found) => Some(type_item_kind(found)),
+    ItemRef::Alias(_) => Some(TYPE),
     ItemRef::Std(StdItem::Root) => Some(NAMESPACE),
     ItemRef::Std(StdItem::Ffi) => Some(NAMESPACE),
     ItemRef::Std(StdItem::CType(_)) => Some(TYPE),
@@ -198,6 +199,7 @@ class Collector {
 
     const kind = match self.resolution.type_paths.get(path.id) {
       Some(TypeRes::Item(item)) => Some(type_item_kind(item)),
+      Some(TypeRes::Alias(_)) | Some(TypeRes::AliasParam(_)) => Some(TYPE),
       _ => None,
     };
 
@@ -374,6 +376,7 @@ class Collector {
           self.expr(decl.value);
         }
         Item::Static(decl) => self.function(decl.init),
+        Item::Alias(decl) => self.type_expr(decl.ty),
         Item::Impl(block) => {
           self.type_expr(block.implemented);
           self.type_expr(block.target);
@@ -609,7 +612,8 @@ pub fn semantic_tokens(analysis: Analysis, module: Module, module_index: usize) 
   var first = true;
 
   for token in tokens {
-    if !first && token.span.start < previous_end {
+    // What a macro defined in another file expands to is colored there, not here.
+    if token.span.file != module.file || (!first && token.span.start < previous_end) {
       continue;
     }
 

@@ -4,6 +4,7 @@
 
 pub mod dump;
 
+use pkg::lexer::Token;
 use pkg::loader;
 use pkg::span::Span;
 
@@ -101,6 +102,51 @@ pub struct Module {
   /// The names of the built-in macros called in the module, with their `!`, which the parser
   /// expands: the language server colors them.
   pub macros: List<Span>;
+  /// The macros of `macro_rules!` marked `@macro_export` in the file (docs/adr/0117-macro-rules.md).
+  pub exported: List<MacroRules>;
+  /// Whether the file calls a macro it cannot see, which a macro exported elsewhere may be.
+  pub unknown_macros: bool;
+}
+
+/// `macro_rules! name { (pattern) => { expansion }; ... }`, as Rust's
+/// (docs/adr/0117-macro-rules.md).
+pub struct MacroRules {
+  pub name: Ident;
+  pub arms: List<MacroArm>;
+  pub exported: bool;
+  /// What `$crate` becomes where the macro is expanded: `pkg` in its own package, the name of
+  /// the package in the others.
+  pub krate: String;
+}
+
+/// A rule of a macro: the pattern its arguments must match and what they expand to.
+pub struct MacroArm {
+  pub matcher: List<Matcher>;
+  pub body: List<Transcriber>;
+}
+
+/// A piece of the pattern of a rule.
+pub enum Matcher {
+  /// A token that must be there.
+  Token(Token),
+  /// `$name:kind`, a fragment of the arguments.
+  Fragment { name: String, kind: String },
+  /// A group in `()`, `[]` or `{}`, whose contents match `inner`.
+  Group { open: Token, close: Token, inner: List<Matcher> },
+  /// `$( ... ) sep op`: `inner` any number of times (`*`), at least once (`+`) or at most once
+  /// (`?`), with `separator` between them.
+  Repeat { inner: List<Matcher>, separator: Option<Token>, op: String },
+}
+
+/// A piece of the expansion of a rule.
+pub enum Transcriber {
+  Token(Token),
+  /// `$name`: what the fragment `name` matched.
+  Var { name: String, span: Span },
+  /// `$crate`: the package of the macro.
+  Crate(Span),
+  /// `$( ... ) sep op`: `inner` once for each time its fragments repeat.
+  Repeat { inner: List<Transcriber>, separator: Option<Token>, span: Span },
 }
 
 /// `include!(path);` where an item may be: the path, as the macros inside it give it.
@@ -122,6 +168,8 @@ pub struct ModDecl {
   pub name: Ident;
   pub visibility: Visibility;
   pub span: Span;
+  /// The macros of `macro_rules!` its file sees, those written before it in the enclosing ones.
+  pub macros: List<MacroRules>;
   /// The items of an inline module, which the loader makes a module of its own.
   pub body: Option<Module>;
 }
@@ -152,6 +200,17 @@ pub enum Item {
   Const(ConstDecl),
   Impl(ImplBlock),
   Static(StaticDecl),
+  Alias(AliasDecl),
+}
+
+/// `type Name<T> = Type;`: another name for a type, interchangeable with it
+/// (docs/adr/0114-type-aliases.md).
+pub struct AliasDecl {
+  pub visibility: Visibility;
+  pub name: Ident;
+  pub generics: List<GenericParam>;
+  pub ty: TypeExpr;
+  pub span: Span;
 }
 
 /// `impl<T> Interface<A> for Type<T> { methods }`: the methods of one interface for one type,
@@ -476,10 +535,10 @@ pub struct LetStmt {
   pub shape: Option<TupleShape>;
 }
 
-/// Whether `name` is that of a hidden binding the parser makes for a tuple pattern: no source
-/// can write it.
+/// Whether `name` is that of a hidden binding the parser makes for a tuple pattern, or for an
+/// argument of a formatting macro (docs/adr/0116-printing-macros.md): no source can write it.
 pub fn is_hidden(name: String) -> bool {
-  name.starts_with("_tuple#")
+  name.starts_with("_tuple#") || name.starts_with("_arg#")
 }
 
 /// Whether `value` reads an element of the hidden binding of a tuple pattern: the parser wrote

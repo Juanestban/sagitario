@@ -33,7 +33,8 @@ while     zod
 [static](03-memory.md#global-state-g1) (G1, [ADR-0083](../adr/0083-global-state.md)).
 
 `union` is a contextual keyword, as in Rust: it declares a [union](10-ffi.md#unions) only before
-the name of one, and is an ordinary name elsewhere.
+the name of one, and is an ordinary name elsewhere. `type` is one too: it declares a
+[type alias](02-types.md#type-aliases) only before the name of one.
 
 `include`, `include_str`, `include_bytes`, `concat` and `env` are the names of the
 [built-in macros](09-modules.md#built-in-macros-s4) when `!(` follows them (`include_str!("file")`),
@@ -112,6 +113,10 @@ struct Timespec { pub tv_sec: i64; pub tv_nsec: i64; }
   ([ADR-0089](../adr/0089-display-debug-and-format-specifiers.md)): the first `:` outside
   parentheses, brackets, braces and strings that is not part of `::`, so `{a::b}` names a path.
   Template strings have no specifiers.
+- `$` is a token of its own, which writes the fragments of [`macro_rules!`](09-modules.md#macro_rules).
+- The string right after `print!(`, `println!(`, `eprint!(`, `eprintln!(` or `format!(` is the
+  format string of the macro ([formatting macros](09-modules.md#formatting-macros)): it is read as
+  a format string, whose braces may also be empty (`{}`) or hold a position (`{0}`).
 - Template strings: `` `total = ${expr}` `` interpolates expressions too. They are
   **deprecated**: they keep compiling with the same meaning, but new code writes format strings.
 - Escapes, valid in `'...'`, `"..."`, `f"..."` and `` `...` ``: `\n` `\r` `\t` `\\` `\0` `\"`

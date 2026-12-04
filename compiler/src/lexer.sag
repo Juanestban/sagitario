@@ -26,6 +26,10 @@ pub enum TokenKind {
   /// A template string: literal text alternating with `${...}` interpolations; a format string
   /// `f"...{...}..."` is one too.
   Template(List<TemplatePart>),
+  /// The format string of a formatting macro, `println!("{} {name:?}", value)`, as Rust's: a
+  /// format string whose interpolations may be empty (`{}`) or a position (`{0}`)
+  /// (docs/adr/0116-printing-macros.md).
+  FormatArgs(List<TemplatePart>),
   Char(char),
   /// `///` (outer) or `//!` (inner) documentation.
   DocComment { inner: bool, text: String },
@@ -49,6 +53,18 @@ struct Interpolated {
   pub tokens: List<Token>;
   pub spec: Option<String>;
   pub spec_start: usize;
+}
+
+/// The macros that format their arguments, as Rust's (docs/adr/0116-printing-macros.md).
+pub fn is_format_macro(name: String) -> bool {
+  name == "print" || name == "println" || name == "eprint" || name == "eprintln" || name == "format"
+}
+
+fn is_punct_token(token: Token, text: String) -> bool {
+  match token.kind {
+    TokenKind::Punct(found) => found == text,
+    _ => false,
+  }
 }
 
 /// Whether `text` is a keyword (docs/spec/01-lexical.md#keywords-f1f2-f8).
@@ -123,7 +139,9 @@ class Lexer {
     } else if c.is_ascii_digit() {
       self.number(start);
     } else if c == 'f' && self.at(1, '"') {
-      self.format_string(start);
+      self.format_string(start, 2, false);
+    } else if c == '"' && self.after_format_macro() {
+      self.format_string(start, 1, true);
     } else if c == '_' || unicode::is_alphabetic(c as u32) {
       self.ident(start);
     } else if c == '"' {
@@ -611,11 +629,32 @@ class Lexer {
     self.push(TokenKind::Template(parts), start);
   }
 
+  /// Whether the tokens so far end with `print!(`, `println!(`, `eprint!(`, `eprintln!(` or
+  /// `format!(`: the string that follows is their format string.
+  prv fn after_format_macro(self) -> bool {
+    const count = self.tokens.len();
+
+    if count < 3 {
+      return false;
+    }
+
+    match self.tokens[count - 3].kind {
+      TokenKind::Ident(name) => {
+        if !is_format_macro(name) {
+          return false;
+        }
+      }
+      _ => return false,
+    }
+
+    is_punct_token(self.tokens[count - 2], "!") && is_punct_token(self.tokens[count - 1], "(")
+  }
+
   /// A format string `f"...{expr}..."` (docs/adr/0082-format-strings.md): the token of a
-  /// template, with the escapes of `"..."` and `{{`, `}}` for braces.
-  prv fn format_string(self, start: usize) {
-    // `f` and `"`.
-    self.pos += 2;
+  /// template, with the escapes of `"..."` and `{{`, `}}` for braces. `quote` is where its `"`
+  /// is; the format string of a macro (`macro_args`) may hold `{}` and positions.
+  prv fn format_string(self, start: usize, quote: usize, macro_args: bool) {
+    self.pos += quote;
 
     const parts: List<TemplatePart> = new List();
     const text = new StringBuilder();
@@ -655,7 +694,7 @@ class Lexer {
 
           const inner = self.interpolation(start, "format string", true);
 
-          if inner.tokens.len() <= 1 {
+          if inner.tokens.len() <= 1 && !macro_args {
             self.error(codes::INVALID_FORMAT_STRING, brace, "empty `{}` in a format string: write an expression inside, or `{{}}` for braces");
           } else {
             parts.push(TemplatePart::Expr(inner.tokens));
@@ -682,7 +721,7 @@ class Lexer {
       parts.push(TemplatePart::Text(text.to_string()));
     }
 
-    self.push(TokenKind::Template(parts), start);
+    self.push(if macro_args { TokenKind::FormatArgs(parts) } else { TokenKind::Template(parts) }, start);
   }
 
   /// Lexes the tokens of a `${...}` or `{...}` interpolation up to its closing `}`, which is
@@ -781,7 +820,8 @@ class Lexer {
     self.bump();
 
     const text = match c {
-      '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | '@' | '?' => `${c}`,
+      // `$` writes the fragments of `macro_rules!` (docs/adr/0117-macro-rules.md).
+      '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | '@' | '?' | '$' => `${c}`,
       ':' => if self.eat(':') { "::" } else { ":" },
       // `...` ends the parameters of a variadic C function
       // (docs/adr/0103-build-scripts-and-binding-generation.md, Q720).
@@ -957,13 +997,19 @@ fn dump_into(tokens: List<Token>, depth: usize, out: StringBuilder) {
       TokenKind::Char(value) => "char " + quote(`${value}`),
       TokenKind::DocComment { inner, text } => if inner { "doc inner " + quote(text) } else { "doc outer " + quote(text) },
       TokenKind::Template(_) => "template",
+      TokenKind::FormatArgs(_) => "format args",
       TokenKind::Eof => "eof",
       TokenKind::Punct(text) => "punct " + text,
     };
 
     out.append(`${indent}${token.span.start}..${token.span.end} ${description}\n`);
 
-    if let TokenKind::Template(parts) = token.kind {
+    const parts = match token.kind {
+      TokenKind::Template(found) | TokenKind::FormatArgs(found) => Some(found),
+      _ => None,
+    };
+
+    if let Some(parts) = parts {
       for part in parts {
         match part {
           TemplatePart::Text(text) => out.append(`${indent}  text ${quote(text)}\n`),

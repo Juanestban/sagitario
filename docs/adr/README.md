@@ -27,7 +27,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0016](0016-engineering-process.md) | Testing, quality gates, conventions and license | Accepted (refined by 0036) |
 | [0017](0017-resolution-of-open-questions-q1-q11.md) | Resolution of open questions Q1–Q11 | Accepted (refined by 0034) |
 | [0018](0018-windows-c-toolchain.md) | Windows C toolchain: official LLVM (MSVC target), MinGW clang tolerated | Accepted (refined by 0036, 0044) |
-| [0019](0019-prelude-and-printing.md) | Prelude and printing | Accepted (refined by 0037) |
+| [0019](0019-prelude-and-printing.md) | Prelude and printing | Accepted (refined by 0037; printing superseded by 0116) |
 | [0020](0020-expressions-bindings-and-build-modes.md) | Operators, bindings, control flow, interpolation and build modes | Accepted |
 | [0021](0021-structs-and-fixed-arrays.md) | Structs, methods and fixed arrays | Accepted (amended by 0028) |
 | [0022](0022-enums-match-option-result.md) | Enums, `match`, `Option`/`Result` and `?` | Accepted |
@@ -120,6 +120,11 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0110](0110-the-core-in-sagitario.md) | The core in Sagitario | Accepted |
 | [0111](0111-modules-as-rust.md) | Modules as Rust's | Accepted |
 | [0112](0112-language-server-packages-and-inlay-hints.md) | The language server sees packages as Nova builds them, and shows inferred types | Accepted |
+| [0113](0113-the-editor-catches-up.md) | Faded files outside the program, and the C types in completion | Accepted |
+| [0114](0114-type-aliases.md) | Type aliases | Accepted |
+| [0115](0115-libraries-and-binaries.md) | A library and programs in one package | Accepted |
+| [0116](0116-printing-macros.md) | Printing and formatting are macros, as Rust's | Accepted |
+| [0117](0117-macro-rules.md) | `macro_rules!`, as Rust's | Accepted |
 
 ## Template
 

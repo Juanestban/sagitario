@@ -833,9 +833,11 @@ pub fn tuple_members(ty: Type) -> List<Member> {
 /// where `owner` is the type or module before `::` (`int` and `float` for each number type, whose
 /// name `T` stands for), or empty for the builtins of every module. A signature without `fn` is a
 /// constant.
-const STATICS: String = "|print|fn print(text: String)|Writes `text` to the standard output.
-|println|fn println(text: String)|Writes `text` and a new line to the standard output.
-|eprintln|fn eprintln(text: String)|Writes `text` and a new line to the standard error.
+const STATICS: String = "|print!|print!(format, args...)|Writes the formatted text to the standard output, as Rust's `print!`: `print!(\"{} {name:?}\", value)`.
+|println!|println!(format, args...)|Writes the formatted text and a new line to the standard output, as Rust's `println!`.
+|eprint!|eprint!(format, args...)|Writes the formatted text to the standard error.
+|eprintln!|eprintln!(format, args...)|Writes the formatted text and a new line to the standard error.
+|format!|format!(format, args...) -> String|The formatted text, as Rust's `format!`: `format!(\"{}-{:>4}\", a, b)`.
 |panic|fn panic(message: String) -> never|Stops the program with `message` and exit code 101.
 |assert|fn assert(condition: bool)|Panics with `assertion failed` if `condition` is false.
 |assert_eq|fn assert_eq(left: T, right: T)|Panics, showing both values, if `left != right`.
@@ -875,6 +877,49 @@ int|from_ne_bytes|fn from_ne_bytes(bytes: [u8; N]) -> T|The integer of the bytes
 int|from_str_radix|fn from_str_radix(text: String, radix: u32) -> Result<T, String>|The integer `text` writes in base `radix`.
 float|from|fn from(value: U) -> T|`value` as `T`, when it converts without loss.
 float|default|fn default() -> T|Zero.";
+
+/// The types the compiler gives `std::ffi` (docs/spec/10-ffi.md#stdffi), one per line:
+/// `name|alias|doc`, for completion after `ffi::` and hover.
+const C_TYPES: String = "c_char|i8|C `char`: `i8`, or `u8` where C's `char` is unsigned (Linux and Android on ARM).
+c_schar|i8|C `signed char`.
+c_uchar|u8|C `unsigned char`.
+c_short|i16|C `short`.
+c_ushort|u16|C `unsigned short`.
+c_int|i32|C `int`.
+c_uint|u32|C `unsigned int`.
+c_long|i64|C `long`: 32 bits on Windows and on 32-bit targets, 64 bits elsewhere.
+c_ulong|u64|C `unsigned long`: 32 bits on Windows and on 32-bit targets, 64 bits elsewhere.
+c_longlong|i64|C `long long`.
+c_ulonglong|u64|C `unsigned long long`.
+c_float|f32|C `float`.
+c_double|f64|C `double`.
+c_void|c_void|C's `void`, only behind a pointer: `*mut c_void`.
+CString|CString|A NUL-terminated copy of a string, for C: `CString::new(text)`, then `as_ptr()`.";
+
+/// The C types of `std::ffi` and `CString`, as members: `type c_int = i32`.
+pub fn c_types() -> List<Member> {
+  const found: List<Member> = new List();
+
+  for line in C_TYPES.lines() {
+    const parts = line.split("|");
+    const signature = if parts[0] == parts[1] { "type " + parts[0] } else { "type " + parts[0] + " = " + parts[1] };
+
+    found.push(Member { name: parts[0], signature: signature, doc: parts[2], is_field: true, function: None, params: new List(), general: false, ty: None });
+  }
+
+  found
+}
+
+/// The C type of `std::ffi` named `name`.
+pub fn c_type(name: String) -> Option<Member> {
+  for found in c_types() {
+    if found.name == name {
+      return Some(found);
+    }
+  }
+
+  None
+}
 
 /// The owner of `STATICS` a type or module name stands for.
 fn static_owner(name: String) -> String {
@@ -930,7 +975,8 @@ pub fn builtin(name: String) -> Option<Member> {
   const member_name = parts.last()?;
 
   for found in statics(owner) {
-    if found.name == member_name {
+    // The printing builtins are their macros (docs/adr/0116-printing-macros.md).
+    if found.name == member_name || found.name == member_name + "!" {
       return Some(found);
     }
   }

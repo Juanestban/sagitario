@@ -3,11 +3,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct sag_s123 sag_s123;
-typedef struct sag_s124 sag_s124;
-typedef struct sag_s130 sag_s130;
-typedef struct sag_s128 sag_s128;
-typedef struct sag_s129 sag_s129;
+typedef struct sag_s126 sag_s126;
+typedef struct sag_s127 sag_s127;
+typedef struct sag_s133 sag_s133;
+typedef struct sag_s131 sag_s131;
+typedef struct sag_s132 sag_s132;
 typedef void (*sag_p0)(void);
 typedef uint32_t (*sag_p1)(void*);
 struct FileTime;
@@ -42,7 +42,7 @@ int32_t sag_ffi_5(int64_t* a0) {
 }
 
 extern void GetSystemTimePreciseAsFileTime(struct FileTime* a0);
-void sag_ffi_6(sag_s123* a0) {
+void sag_ffi_6(sag_s126* a0) {
   GetSystemTimePreciseAsFileTime((struct FileTime*)a0);
 }
 
@@ -59,6 +59,11 @@ uint16_t const* sag_ffi_8(void) {
 extern uint32_t GetEnvironmentVariableW(uint16_t const* a0, uint16_t* a1, uint32_t a2);
 uint32_t sag_ffi_9(uint16_t const* a0, uint16_t* a1, uint32_t a2) {
   return GetEnvironmentVariableW((uint16_t const*)a0, (uint16_t*)a1, a2);
+}
+
+extern uint32_t GetModuleFileNameW(void* a0, uint16_t* a1, uint32_t a2);
+uint32_t sag_ffi_12(void* a0, uint16_t* a1, uint32_t a2) {
+  return GetModuleFileNameW((void*)a0, (uint16_t*)a1, a2);
 }
 
 extern void* __acrt_iob_func(uint32_t a0);
@@ -152,12 +157,12 @@ int32_t sag_ffi_33(uint16_t const* a0) {
 }
 
 extern void* FindFirstFileW(uint16_t const* a0, struct FindData* a1);
-void* sag_ffi_36(uint16_t const* a0, sag_s124* a1) {
+void* sag_ffi_36(uint16_t const* a0, sag_s127* a1) {
   return (void*)FindFirstFileW((uint16_t const*)a0, (struct FindData*)a1);
 }
 
 extern int FindNextFileW(void* a0, struct FindData* a1);
-int32_t sag_ffi_37(void* a0, sag_s124* a1) {
+int32_t sag_ffi_37(void* a0, sag_s127* a1) {
   return FindNextFileW((void*)a0, (struct FindData*)a1);
 }
 
@@ -182,7 +187,7 @@ void* sag_ffi_42(void* a0, int32_t a1, int32_t a2, uint16_t const* a3) {
 }
 
 extern int GetOverlappedResult(void* a0, struct Overlapped* a1, uint32_t* a2, int a3);
-int32_t sag_ffi_43(void* a0, sag_s130* a1, uint32_t* a2, int32_t a3) {
+int32_t sag_ffi_43(void* a0, sag_s133* a1, uint32_t* a2, int32_t a3) {
   return GetOverlappedResult((void*)a0, (struct Overlapped*)a1, (uint32_t*)a2, a3);
 }
 
@@ -207,7 +212,7 @@ int32_t sag_ffi_47(void* a0, uint32_t* a1) {
 }
 
 extern int CreateProcessW(uint16_t const* a0, uint16_t* a1, void* a2, void* a3, int a4, uint32_t a5, void* a6, uint16_t const* a7, struct StartupInfo* a8, struct ProcessInformation* a9);
-int32_t sag_ffi_48(uint16_t const* a0, uint16_t* a1, void* a2, void* a3, int32_t a4, uint32_t a5, void* a6, uint16_t const* a7, sag_s128* a8, sag_s129* a9) {
+int32_t sag_ffi_48(uint16_t const* a0, uint16_t* a1, void* a2, void* a3, int32_t a4, uint32_t a5, void* a6, uint16_t const* a7, sag_s131* a8, sag_s132* a9) {
   return CreateProcessW((uint16_t const*)a0, (uint16_t*)a1, (void*)a2, (void*)a3, a4, a5, (void*)a6, (uint16_t const*)a7, (struct StartupInfo*)a8, (struct ProcessInformation*)a9);
 }
 

@@ -391,18 +391,18 @@ fn pad(text: String, width: usize) -> String {
 fn execute(command: Command) -> i32 {
   match command {
     Command::Help => {
-      println(usage());
+      println!("{}", usage());
       0
     }
     Command::Version => {
-      println(`sag ${version::VERSION}`);
+      println!(`sag ${version::VERSION}`);
       0
     }
     Command::Targets => {
-      println("Targets for `--target`, besides this machine:");
+      println!("Targets for `--target`, besides this machine:");
 
       for target in targets::targets() {
-        println("  " + pad(target.name, 26) + target.description);
+        println!("{}", "  " + pad(target.name, 26) + target.description);
       }
 
       0
@@ -427,7 +427,7 @@ pub fn main() {
   const code = match parse_args(rest) {
     Ok(command) => execute(command),
     Err(message) => {
-      eprintln(`error: ${message}\n\n${usage()}`);
+      eprintln!(`error: ${message}\n\n${usage()}`);
       EXIT_USAGE
     }
   };

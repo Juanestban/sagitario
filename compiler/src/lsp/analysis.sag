@@ -254,15 +254,28 @@ pub fn find_entry(file: String) -> Entry {
         return Entry { path: build, library: false, std_module: None, package: Some(current), build_script: true };
       }
       const main = push_path(src, "main.sag");
+      const bin_dir = push_path(src, "bin");
+
+      // A program of `src/bin`: `src/bin/<name>.sag` or `src/bin/<name>/main.sag`
+      // (docs/adr/0115-libraries-and-binaries.md, Q817).
+      // shortcut: `[[bin]] path` elsewhere is not found here; read the manifest's bins when someone needs it.
+      if path_key(file).starts_with(path_key(bin_dir) + "/") {
+        const rest = path_key(file).substring(bin_dir.len() + 1, file.len());
+        const first = rest.split("/").first().unwrap_or("");
+        const root = if first.ends_with(".sag") { push_path(bin_dir, first) } else { push_path(push_path(bin_dir, first), "main.sag") };
+
+        if fs::is_file(root) {
+          return Entry { path: root, library: false, std_module: None, package: Some(current), build_script: false };
+        }
+      }
+
+      // The library first: `src/main.sag` is tried next when the library does not reach the file.
+      if let Some(lib) = package::lib_root(current) {
+        return Entry { path: lib, library: true, std_module: None, package: Some(current), build_script: false };
+      }
 
       if fs::is_file(main) {
         return Entry { path: main, library: false, std_module: None, package: Some(current), build_script: false };
-      }
-
-      const lib = push_path(src, "lib.sag");
-
-      if fs::is_file(lib) {
-        return Entry { path: lib, library: true, std_module: None, package: Some(current), build_script: false };
       }
 
       break;
@@ -311,19 +324,38 @@ pub fn find_entry(file: String) -> Entry {
   alone(file)
 }
 
+/// The program to try when the library of a package does not reach a file: its `src/main.sag`.
+pub fn program_after(entry: Entry) -> Option<Entry> {
+  if !entry.library {
+    return None;
+  }
+
+  const dir = entry.package?;
+  const main = push_path(push_path(dir, "src"), "main.sag");
+
+  if fs::is_file(main) && path_key(main) != path_key(entry.path) {
+    Some(Entry { path: main, library: false, std_module: None, package: Some(dir), build_script: false })
+  } else {
+    None
+  }
+}
+
 /// The hint on a file that the program of its directories does not reach: no `mod` declares it
-/// (docs/adr/0111-modules-as-rust.md, Q797).
-pub fn unlinked_hint(file: String, root: String) -> Json {
+/// (docs/adr/0111-modules-as-rust.md, Q797). It covers the whole text and is tagged unnecessary,
+/// so the editor fades it, as rust-analyzer's inactive code (docs/adr/0113-the-editor-catches-up.md, Q806).
+pub fn unlinked_hint(file: String, root: String, text: String) -> Json {
   const name = path::stem(file).unwrap_or("name");
   const module = if name == "mod" { path::file_name(path::parent(file).unwrap_or("")).unwrap_or("name") } else { name };
   const start = json::object(List::from([member("line", json::int(0)), member("character", json::int(0))]));
+  const end = position_json(new LineIndex(text).position(text.len() as u32));
   const message = "this file is not part of the program of `" + path::file_name(root).unwrap_or(root) + "`: no `mod` declaration reaches it\nhelp: declare it with `mod " + module + ";` in the file of its parent module";
 
   json::object(List::from([
-    member("range", json::object(List::from([member("start", start), member("end", start)]))),
+    member("range", json::object(List::from([member("start", start), member("end", end)]))),
     member("severity", json::int(4)),
     member("source", json::str("sagitario")),
     member("message", json::str(message)),
+    member("tags", Json::Array(List::from([json::int(1)]))),
   ]))
 }
 

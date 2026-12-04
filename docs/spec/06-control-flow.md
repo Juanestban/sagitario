@@ -33,9 +33,9 @@ Rationale: [ADR-0049](../adr/0049-self-hosting-plan-and-language-prerequisites.m
 
 ```sag
 if let Some(user) = find(id) {
-  println(user.name);
+  println!("{}", user.name);
 } else {
-  println("not found");
+  println!("not found");
 }
 
 while let Some(token) = tokens.pop() {

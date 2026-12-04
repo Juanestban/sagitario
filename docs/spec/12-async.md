@@ -16,8 +16,8 @@ async fn main() {
   const slow = later("slow", 20);
   const fast = later("fast", 10);
 
-  println(await fast);
-  println(await slow);
+  println!("{}", await fast);
+  println!("{}", await slow);
 }
 ```
 

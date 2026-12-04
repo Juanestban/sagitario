@@ -1,7 +1,7 @@
 //! What is under the cursor: the innermost expression, type or binding at an offset of a module,
 //! its type for hover, and where it is declared (docs/adr/0058-language-server.md).
 
-use pkg::ast::{Block, Expr, ExprKind, FnDecl, Ident, Item, Module, Package, Path, Pattern, PatternKind, Stmt, TypeExpr, TypeExprKind, UseTree, UseTreeKind};
+use pkg::ast::{AliasDecl, Block, Expr, ExprKind, FnDecl, Ident, Item, Module, Package, Path, Pattern, PatternKind, Stmt, TypeExpr, TypeExprKind, UseTree, UseTreeKind};
 use pkg::ast;
 use pkg::lsp::analysis::Analysis;
 use pkg::lsp::builtins;
@@ -199,6 +199,10 @@ class Finder {
     match item {
       Item::Fn(decl) => self.function(decl),
       Item::Static(decl) => self.function(decl.init),
+      Item::Alias(decl) => {
+        self.name(decl.name);
+        self.type_expr(decl.ty);
+      }
       Item::Struct(decl) => {
         self.name(decl.name);
 
@@ -520,7 +524,31 @@ pub fn find(analysis: Analysis, module: Module, offset: u32) -> Hit {
   const finder = new Finder(analysis, offset);
 
   finder.module(module);
-  finder.hit
+
+  const hit = finder.hit;
+
+  // What a macro exported from another file expands to has that file's offsets
+  // (docs/adr/0117-macro-rules.md).
+  if let Some(expr) = hit.expr {
+    if expr.span.file != module.file {
+      hit.expr = None;
+    }
+  }
+
+  if let Some(name) = hit.name {
+    if name.span.file != module.file {
+      hit.name = None;
+    }
+  }
+
+  if let Some(span) = hit.type_span {
+    if span.file != module.file {
+      hit.type_path = None;
+      hit.type_span = None;
+    }
+  }
+
+  hit
 }
 
 /// The function whose body holds `offset`, in a module. While the text being typed is newer than
@@ -721,8 +749,12 @@ pub fn hover(analysis: Analysis, module: Module, offset: u32) -> Option<HoverInf
     return match resolution.type_paths.get(path) {
       Some(TypeRes::Item(item)) => Some(info(type_item_text(analysis, item), docs::of_item(analysis, ItemRef::Type(item)))),
       Some(TypeRes::Builtin) => Some(info(hit_text(analysis, module, hit.type_span?), "")),
+      Some(TypeRes::Alias(id)) => Some(info(item_text(analysis, ItemRef::Alias(id))?, docs::of_item(analysis, ItemRef::Alias(id)))),
       Some(TypeRes::CString) => Some(info("CString", "A NUL-terminated copy of a string, for C: `CString::new(text)`, then `as_ptr()`.")),
-      Some(TypeRes::CType(name)) => Some(info("type " + name, "A C type of `std::ffi`, an alias of the Sagitario type of the target.")),
+      Some(TypeRes::CType(name)) => match builtins::c_type(name) {
+        Some(found) => Some(info(found.signature, found.doc)),
+        None => Some(info("type " + name, "A C type of `std::ffi`, an alias of the Sagitario type of the target.")),
+      },
       Some(TypeRes::Param { .. }) => Some(info("type parameter " + hit_text(analysis, module, hit.type_span?), "")),
       _ => None,
     };
@@ -796,6 +828,7 @@ fn declaration_info(analysis: Analysis, module: Module, ident: Ident) -> Option<
       Item::Interface(decl) => if decl.name.span.start == ident.span.start { Some(decl.span) } else { None },
       Item::Const(decl) => if decl.name.span.start == ident.span.start { Some(decl.span) } else { None },
       Item::Static(decl) => if decl.name.span.start == ident.span.start { Some(decl.span) } else { None },
+      Item::Alias(decl) => if decl.name.span.start == ident.span.start { Some(decl.span) } else { None },
       Item::Extern(_) | Item::Impl(_) => None,
     };
 
@@ -854,11 +887,30 @@ fn declaration_text(analysis: Analysis, module: Module, ident: Ident) -> Option<
           return Some(static_text(analysis, decl.name.name));
         }
       }
+      Item::Alias(decl) => {
+        if decl.name.span.start == at {
+          return alias_text(analysis, decl);
+        }
+      }
       Item::Extern(_) | Item::Impl(_) => {}
     }
   }
 
   None
+}
+
+/// `type Name<T> = Type`, as written (docs/adr/0114-type-aliases.md).
+fn alias_text(analysis: Analysis, decl: AliasDecl) -> Option<String> {
+  const source = analysis.sources.get(decl.ty.span.file)?;
+  const params: List<String> = new List();
+
+  for param in decl.generics {
+    params.push(param.name.name);
+  }
+
+  const generics = if params.is_empty() { "" } else { "<" + params.join(", ") + ">" };
+
+  Some("type " + decl.name.name + generics + " = " + source.slice(decl.ty.span))
 }
 
 /// `static NAME: Type`, `static var ...` or `@thread_local static var ...` for a static of this
@@ -1016,6 +1068,7 @@ pub fn item_span(analysis: Analysis, item: ItemRef) -> Option<Span> {
     ItemRef::Extern(id) => Some(resolution.extern_decl(package, id)?.name.span),
     ItemRef::Const(id) => Some(resolution.const_decl(package, id)?.name.span),
     ItemRef::Static(id) => Some(resolution.static_decl(package, id)?.name.span),
+    ItemRef::Alias(id) => Some(resolution.alias_decl(package, id)?.name.span),
     ItemRef::Type(found) => type_item_span(package, resolution, found),
     ItemRef::Std(_) => None,
   }
@@ -1029,6 +1082,7 @@ pub fn item_text(analysis: Analysis, item: ItemRef) -> Option<String> {
     ItemRef::Module(id) => Some("module " + resolution.modules.get(id as usize)?.display_path()),
     ItemRef::Fn(id) => signature(analysis, id),
     ItemRef::Type(found) => Some(type_item_text(analysis, found)),
+    ItemRef::Alias(id) => alias_text(analysis, resolution.alias_decl(analysis.package?, id)?),
     ItemRef::Const(id) => {
       const package = analysis.package?;
       const name = resolution.const_decl(package, id)?.name.name;
@@ -1145,6 +1199,7 @@ pub fn definition(analysis: Analysis, module: Module, offset: u32) -> Option<Spa
   if let Some(path) = hit.type_path {
     return match resolution.type_paths.get(path) {
       Some(TypeRes::Item(item)) => type_item_span(package, resolution, item),
+      Some(TypeRes::Alias(id)) => item_span(analysis, ItemRef::Alias(id)),
       _ => None,
     };
   }

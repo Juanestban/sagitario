@@ -189,6 +189,34 @@
           ]
         },
         {
+          "comment": "The format string of a formatting macro, println!(\"{} {name:?}\", value) (docs/adr/0116-printing-macros.md).",
+          "name": "string.quoted.double.sagitario",
+          "begin": "(?<=print!\\(|println!\\(|eprint!\\(|eprintln!\\(|format!\\()\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.sagitario"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.sagitario"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escapes"
+            },
+            {
+              "name": "constant.character.escape.sagitario",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "include": "#format-interpolation"
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.sagitario",
           "begin": "\"",
           "end": "\"",
@@ -454,6 +482,14 @@
           "match": "\\b(struct|enum|class|interface|const|var|static)\\b"
         },
         {
+          "comment": "A type alias: `type` is a keyword only before the name of one (docs/adr/0114-type-aliases.md).",
+          "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*[<=])",
+          "captures": {
+            "1": { "name": "storage.type.sagitario" },
+            "2": { "name": "entity.name.type.sagitario" }
+          }
+        },
+        {
           "comment": "Contextual keywords: `union` before the name of a union, `raw` and `mut` after `&`.",
           "match": "\\b(union)\\s+(?=[A-Za-z_])",
           "captures": { "1": { "name": "storage.type.sagitario" } }
@@ -530,12 +566,37 @@
     "calls": {
       "patterns": [
         {
+          "comment": "macro_rules! name, and the fragments $name:kind and $name of its rules (docs/adr/0117-macro-rules.md).",
+          "match": "\\b(macro_rules)(!)\\s*([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.other.macro-rules.sagitario" },
+            "2": { "name": "keyword.other.macro-rules.sagitario" },
+            "3": { "name": "entity.name.function.macro.sagitario" }
+          }
+        },
+        {
+          "match": "(\\$[A-Za-z_][A-Za-z0-9_]*)\\s*(:)\\s*(expr|ident|ty|literal|tt|block|pat|path)\\b",
+          "captures": {
+            "1": { "name": "variable.other.macro.sagitario" },
+            "2": { "name": "punctuation.separator.sagitario" },
+            "3": { "name": "storage.type.fragment.sagitario" }
+          }
+        },
+        {
+          "name": "variable.other.macro.sagitario",
+          "match": "\\$[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
           "name": "entity.name.function.macro.sagitario",
-          "match": "\\b(?:include|include_str|include_bytes|concat|env)!(?=\\s*\\()"
+          "match": "\\b(?:include|include_str|include_bytes|concat|env|print|println|eprint|eprintln|format)!(?=\\s*\\()"
         },
         {
           "name": "support.function.builtin.sagitario",
-          "match": "\\b(print|println|eprintln|panic|assert|assert_eq|assert_ne|unreachable|todo)\\b(?=\\s*\\()"
+          "match": "\\b(panic|assert|assert_eq|assert_ne|unreachable|todo)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.macro.sagitario",
+          "match": "\\b[a-z_][A-Za-z0-9_]*!(?=\\s*[\\(\\[\\{])"
         },
         {
           "name": "entity.name.function.call.sagitario",

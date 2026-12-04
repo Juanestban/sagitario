@@ -119,7 +119,8 @@ Every module implicitly sees these names, without `use`:
 | Kind | Names | Milestone |
 |---|---|---|
 | Types and variants | `Option`, `Some`, `None`, `Result`, `Ok`, `Err`, `String`, `StringBuilder` | F1 |
-| Functions | `print(s: String)`, `println(s: String)`, `eprintln(s: String)`, `panic(message: String)` | F1 |
+| Functions | `panic(message: String)` | F1 |
+| Macros | `print!`, `println!`, `eprint!`, `eprintln!`, `format!` ([formatting macros](#formatting-macros)) | S4 |
 | Types | `Error` (an interface) and `Error(message)` | F2 |
 | Types | `List`, `Map`, `Iter`, `Entry`, `Ordering`; the interfaces `Eq`, `Ord`, `Hash` | F2 |
 | Types | `HashSet` ([sets](02-types.md#sets-s2)) | S2 |
@@ -130,8 +131,8 @@ Every module implicitly sees these names, without `use`:
 | Types | The interfaces `From`, `Into`, `TryFrom`, `TryInto` ([conversions](05-interfaces-generics.md#conversions)) and `Default` ([defaults](05-interfaces-generics.md#defaults)) | S2 |
 | Types | `Task` ([`async` and `await`](12-async.md)) | F8 |
 
-- `print` and `println` write to stdout, `eprintln` to stderr (`println`/`eprintln` add a
-  newline). If writing fails they **panic**, like Rust's `println!`. Code that must handle
+- `print!` and `println!` write to stdout, `eprint!` and `eprintln!` to stderr (`println!` and
+  `eprintln!` add a newline). If writing fails they **panic**, like Rust's. Code that must handle
   I/O errors uses the `std::io` functions, which return `Result<(), io::Error>`.
 - The prelude cannot be extended by user code. A local declaration or an import with the same
   name shadows a prelude name.
@@ -142,7 +143,7 @@ Every module implicitly sees these names, without `use`:
 
 ```sag
 fn main() {
-  println("hello");
+  println!("hello");
 }
 ```
 
@@ -223,13 +224,13 @@ const SHADER: String = include_str!("shaders/sprite.glsl");
 const ICON: [u8; 1150] = include_bytes!("assets/icon.ico");
 
 fn main() {
-  println(concat!("built for ", env!("TARGET"), " with SDL ", 3));
+  println!("{}", concat!("built for ", env!("TARGET"), " with SDL ", 3));
 }
 ```
 
 Sagitario has Rust's built-in macros that read files and the environment when the program is
-compiled. Each one is called as `name!(...)`, and its name has no path. Programs cannot define
-macros, and any other `name!(...)` is an error (`E0346`).
+compiled, and those that format text ([below](#formatting-macros)). Each one is called as `name!(...)`, and its name has no path. Programs define their own with
+[`macro_rules!`](#macro_rules); a call of any other `name!(...)` is an error (`E0346`).
 
 - `include!(path);` is written where a module-level item may be, also after `@cfg`. It puts the
   items and imports of the file in the current module, as if written there; their errors are
@@ -248,3 +249,92 @@ macros, and any other `name!(...)` is an error (`E0346`).
   has none (`E0346`). A file that cannot be read is `E0335`, with the reason.
 - The macros are expanded while the file is parsed, before names are resolved: what they give
   is a literal, or the items of a file.
+
+
+### Formatting macros
+
+Rationale: [ADR-0116](../adr/0116-printing-macros.md).
+
+```sag
+const name = "Ada";
+
+println!("hello");
+println!("{} is {}", name, 36);
+println!("{name} has {count:>4} items, {:?}", Some(1), count = 3);
+println!("{1} {0} {{braces}} {x:.2}", "a", "b", x = 3.14159);
+eprintln!("warning: {}", name);
+const label = format!("{}-{:03}", name, 7);
+println!(f"{name.len()}");   // a format string of Sagitario, alone
+```
+
+`print!`, `println!`, `eprint!`, `eprintln!` and `format!` are Rust's. They are expressions;
+`format!` gives a `String`, the others `()`.
+
+- The first argument is a format string literal; the arguments follow, positional first, then
+  named (`name = expr`). `println!()` and `eprintln!()` write only a newline; the others need a
+  format string (`E0346`). Any other first argument is `E0346`, except that a format string
+  `f"..."` or a template string may be the only argument (`E0007` if more follow).
+- In the format string, `{}` is the next positional argument, `{0}` the argument at that
+  position, and `{name}` the named argument `name`, or else the binding `name` in scope, which it
+  captures. Each may have a specifier after `:`, the same as in format strings
+  ([format specifiers](02-types.md#string-f1)): `{:>8.2}`, `{x:?}`, `{:#x}`. `{{` and `}}` are
+  braces. Any other expression inside `{}` is `E0007`, with help to pass it as an argument.
+- A position beyond the arguments, and an argument that is never used, are `E0007`.
+- Each argument is evaluated once, in the order written, before anything is written, even when
+  the format string uses it out of order or more than once. The text is written in a single call.
+
+## `macro_rules!`
+
+Rationale: [ADR-0117](../adr/0117-macro-rules.md).
+
+```sag
+macro_rules! square {
+  ($x:expr) => { $x * $x };
+}
+
+macro_rules! list {
+  () => { new List<i32>() };
+  ($($x:expr),+ $(,)?) => { List::from([$($x),+]) };
+}
+
+@macro_export
+macro_rules! area {
+  ($side:expr) => { $crate::shapes::square($side) };
+}
+
+fn main() {
+  println!("{} {:?}", square!(1 + 2), list![1, 2, 3]);   // 9 [1, 2, 3]
+}
+```
+
+Programs define macros as Rust's declarative macros.
+
+- `macro_rules! name { rule; ... }` holds one or more rules `(pattern) => { expansion }`; the
+  braces of either may also be `()` or `[]`. It is written where an item or a statement may be,
+  takes `@cfg` and `@macro_export` and no visibility. A built-in macro's name cannot be defined
+  again. A macro without rules is `E0346`.
+- A pattern is tokens to match, groups in `()`, `[]` or `{}`, fragments `$name:kind` and
+  repetitions `$( ... ) sep op`, with `op` `*` (any number), `+` (at least one) or `?` (at most
+  one) and an optional separator token. The fragments are `expr`, `ident`, `ty`, `literal`
+  (also a negative number), `tt` (one token, or a group), `block`, `pat` and `path`. An unknown
+  fragment, or a name twice in one pattern, is `E0346`.
+- An expansion is tokens, in which `$name` writes what the fragment matched, `$( ... ) sep op`
+  writes its contents once for each time the fragments inside it matched, with the separator
+  between, and `$crate` is the package of the macro: `pkg` in its own package, its name in the
+  others. A name that is not a fragment of the pattern, a fragment written inside fewer
+  repetitions than in the pattern, and fragments of one repetition that matched a different
+  number of times are `E0346`. An `expr` fragment stays one expression wherever it is written,
+  as if in parentheses.
+- A call `name!(...)`, `name![...]` or `name!{...}` tries the rules in order and expands to the
+  first whose pattern matches all its arguments; none is `E0346`. Repetitions take as many
+  matches as they can. The expansion is parsed in place of the call: as items where an item may
+  be, as statements when the call is a whole statement (`name!(...);` or `name! { ... }`), and
+  as one expression elsewhere. Macros may call macros, also themselves; 64 calls written as
+  expressions inside one another, or 20000 expansions in a file, are `E0346`.
+- A macro is seen after its definition, to the end of the block or module it is in, and in the
+  modules declared with `mod` after it. Calling one it does not see is `E0346`.
+- `@macro_export` makes the macro an item of the root of its package as well: other packages
+  import it with `use geo::area;`, and its own modules with `use pkg::area;`, wherever it is
+  defined. `use` puts it in scope from there on; `use geo::*` imports every macro `geo` exports.
+- Macros are not hygienic: the names in an expansion mean what they mean where the macro is
+  called.

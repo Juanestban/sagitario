@@ -214,7 +214,7 @@ pub fn build(options: CompileOptions) -> i32 {
     return match build_library(options) {
       Ok(files) => {
         for file in files {
-          println(file);
+          println!("{}", file);
         }
 
         0
@@ -231,7 +231,7 @@ pub fn build(options: CompileOptions) -> i32 {
   match compile_to(options, executable) {
     Ok(compiler) => {
       if let Some(dir) = compiler.sanitizer_runtime_dir() {
-        eprintln(`note: the program needs the sanitizer runtime: add \`${dir}\` to PATH to run it`);
+        eprintln!(`note: the program needs the sanitizer runtime: add \`${dir}\` to PATH to run it`);
       }
 
       0
@@ -243,15 +243,15 @@ pub fn build(options: CompileOptions) -> i32 {
 /// `sag run`: builds into a temporary directory, runs the program and returns its exit code.
 pub fn run(options: CompileOptions) -> i32 {
   if let Some(target) = options.target {
-    eprintln(`error: a program built for \`${target}\` cannot run on this machine`);
-    eprintln("note: build it with `build`, then copy it to the device (for Android: `adb push` and `adb shell`)");
+    eprintln!(`error: a program built for \`${target}\` cannot run on this machine`);
+    eprintln!("note: build it with `build`, then copy it to the device (for Android: `adb push` and `adb shell`)");
     return EXIT_FAILURE;
   }
 
   const dir = match TempDir::create() {
     Ok(found) => found,
     Err(error) => {
-      eprintln(`error: cannot create a temporary directory: ${error.message()}`);
+      eprintln!(`error: cannot create a temporary directory: ${error.message()}`);
       return EXIT_FAILURE;
     }
   };
@@ -290,7 +290,7 @@ fn run_in(options: CompileOptions, dir: String) -> i32 {
       None => EXIT_FAILURE,
     },
     Err(error) => {
-      eprintln(`error: cannot run \`${executable}\`: ${error.message()}`);
+      eprintln!(`error: cannot run \`${executable}\`: ${error.message()}`);
       EXIT_FAILURE
     }
   }
@@ -303,7 +303,7 @@ fn dump_file(options: CompileOptions, kind: String) -> i32 {
   const text = match fs::read_to_string(input) {
     Ok(found) => found,
     Err(error) => {
-      eprintln(`error: cannot read \`${input}\`: ${error.message()}`);
+      eprintln!(`error: cannot read \`${input}\`: ${error.message()}`);
       return EXIT_FAILURE;
     }
   };
@@ -313,7 +313,7 @@ fn dump_file(options: CompileOptions, kind: String) -> i32 {
   const tokens = lexer::lex(file, text, diagnostics);
 
   if kind == "tokens" {
-    print(lexer::dump(tokens));
+    print!("{}", lexer::dump(tokens));
   } else if !diagnostics.has_errors() {
     const target = match options.target {
       Some(name) => match targets::find(name) {
@@ -323,7 +323,7 @@ fn dump_file(options: CompileOptions, kind: String) -> i32 {
       None => TargetInfo::host(),
     };
 
-    print(dump::dump(parser::parse_module(file, tokens, target, diagnostics)));
+    print!("{}", dump::dump(parser::parse_module(file, tokens, target, diagnostics)));
   }
 
   match report(diagnostics, sources, options) {
@@ -342,11 +342,11 @@ fn dump_program(options: CompileOptions, kind: String) -> i32 {
   const resolution = resolve::resolve(loaded.package, loaded.diagnostics);
 
   if kind == "resolve" {
-    print(resolve::dump::dump(resolution));
+    print!("{}", resolve::dump::dump(resolution));
   } else {
     const stage = if kind == "types" { Stage::Bodies } else { Stage::Declarations };
 
-    print(types::dump::dump(types::check_until(loaded.package, resolution, loaded.diagnostics, stage)));
+    print!("{}", types::dump::dump(types::check_until(loaded.package, resolution, loaded.diagnostics, stage)));
   }
 
   match report(loaded.diagnostics, loaded.sources, options) {
@@ -360,14 +360,14 @@ fn dump_c(options: CompileOptions) -> i32 {
   match front_end(options, true) {
     Ok(found) => {
       if let Some(generated) = found.c_source {
-        print(generated.program);
+        print!("{}", generated.program);
 
         if let Some(ffi) = generated.ffi {
-          print(C_DUMP_FFI_MARKER + ffi);
+          print!("{}", C_DUMP_FFI_MARKER + ffi);
         }
 
         if let Some(ffi) = generated.std_ffi {
-          print(C_DUMP_STD_FFI_MARKER + ffi);
+          print!("{}", C_DUMP_STD_FFI_MARKER + ffi);
         }
       }
 
@@ -409,7 +409,7 @@ fn front_end(options: CompileOptions, generate: bool) -> Result<FrontEnd, i32> {
   const program = match sir::lower(loaded.package, resolution, typed, loaded.sources, diagnostics) {
     Ok(found) => found,
     Err(message) => {
-      eprintln(`internal compiler error: ${message}`);
+      eprintln!(`internal compiler error: ${message}`);
       return Err(EXIT_ICE);
     }
   };
@@ -441,12 +441,12 @@ fn load_package(options: CompileOptions) -> Result<Loaded, i32> {
   };
 
   if !is_sag {
-    eprintln(`error: \`${input}\` is not a \`.sag\` file`);
+    eprintln!(`error: \`${input}\` is not a \`.sag\` file`);
     return Err(EXIT_FAILURE);
   }
 
   if !fs::is_file(input) {
-    eprintln(`error: cannot find \`${input}\``);
+    eprintln!(`error: cannot find \`${input}\``);
     return Err(EXIT_FAILURE);
   }
 
@@ -461,7 +461,7 @@ fn load_package(options: CompileOptions) -> Result<Loaded, i32> {
     target = match targets::seed_host(host) {
       Some(found) => found,
       None => {
-        eprintln(`error: no seed is made for the host \`${host}\`; the hosts are ` + targets::SEED_HOSTS.split(" ").join(", "));
+        eprintln!("{}", `error: no seed is made for the host \`${host}\`; the hosts are ` + targets::SEED_HOSTS.split(" ").join(", "));
         return Err(EXIT_FAILURE);
       }
     };
@@ -512,7 +512,7 @@ fn report(diagnostics: Diagnostics, sources: SourceMap, options: CompileOptions)
   const color = diagnostics::use_color(options.format);
 
   for diagnostic in diagnostics.take() {
-    eprintln(diagnostics::render(diagnostic, sources, options.format, color));
+    eprintln!("{}", diagnostics::render(diagnostic, sources, options.format, color));
   }
 
   if options.format == DiagnosticFormat::Human {
@@ -522,9 +522,9 @@ fn report(diagnostics: Diagnostics, sources: SourceMap, options: CompileOptions)
     if errors > 0 {
       const also = if warnings > 0 { `; ${warnings_text} emitted` } else { "" };
 
-      eprintln(`error: could not compile \`${input}\` due to ${errors} previous error${plural(errors)}${also}`);
+      eprintln!(`error: could not compile \`${input}\` due to ${errors} previous error${plural(errors)}${also}`);
     } else if warnings > 0 {
-      eprintln(`warning: \`${input}\` generated ${warnings_text}`);
+      eprintln!(`warning: \`${input}\` generated ${warnings_text}`);
     }
   }
 
@@ -770,7 +770,7 @@ fn write_generated(generated: GeneratedC, dir: String) -> Result<List<String>, i
   }
 
   if let Err(error) = written {
-    eprintln(`error: cannot write generated C to \`${dir}\`: ${error.message()}`);
+    eprintln!(`error: cannot write generated C to \`${dir}\`: ${error.message()}`);
     return Err(EXIT_FAILURE);
   }
 
@@ -814,7 +814,7 @@ fn emit_c(generated: GeneratedC, base: String) -> Result<(), i32> {
   }
 
   if let Err(error) = written {
-    eprintln(`error: cannot write the generated C next to \`${base}\`: ${error.message()}`);
+    eprintln!(`error: cannot write the generated C next to \`${base}\`: ${error.message()}`);
     return Err(EXIT_FAILURE);
   }
 
@@ -828,32 +828,32 @@ fn emit_c(generated: GeneratedC, base: String) -> Result<(), i32> {
 fn report_failure(failure: Failure, compiler: CCompiler, link: Link, own_ffi: bool) -> i32 {
   match failure {
     Failure::Generated(stderr) => {
-      eprintln(`internal compiler error: the generated C failed to compile with \`${compiler.command_name}\``);
-      eprintln(stderr);
+      eprintln!(`internal compiler error: the generated C failed to compile with \`${compiler.command_name}\``);
+      eprintln!("{}", stderr);
       EXIT_ICE
     }
     Failure::Source(file, stderr) => {
-      eprintln(`error: cannot compile the C source \`${file}\``);
-      eprintln(stderr);
+      eprintln!(`error: cannot compile the C source \`${file}\``);
+      eprintln!("{}", stderr);
       EXIT_FAILURE
     }
     Failure::Link(stderr) => {
       const package_error = !link.is_empty() || own_ffi;
 
       if !link.is_empty() {
-        eprintln("error: linking failed; check the C libraries and sources of `[link]`");
+        eprintln!("error: linking failed; check the C libraries and sources of `[link]`");
       } else if own_ffi {
-        eprintln("error: linking failed: a C function the program declares is not defined");
-        eprintln("help: link its library with `libraries` of `[link]` in `Nova.toml`, or `nova::link-lib=NAME` in a build script");
+        eprintln!("error: linking failed: a C function the program declares is not defined");
+        eprintln!("help: link its library with `libraries` of `[link]` in `Nova.toml`, or `nova::link-lib=NAME` in a build script");
       } else {
-        eprintln(`internal compiler error: the generated C failed to link with \`${compiler.command_name}\``);
+        eprintln!(`internal compiler error: the generated C failed to link with \`${compiler.command_name}\``);
       }
 
-      eprintln(stderr);
+      eprintln!("{}", stderr);
       if package_error { EXIT_FAILURE } else { EXIT_ICE }
     }
     Failure::Spawn(tool, message) => {
-      eprintln(`error: cannot run \`${tool}\`: ${message}`);
+      eprintln!(`error: cannot run \`${tool}\`: ${message}`);
       EXIT_FAILURE
     }
   }
@@ -866,7 +866,7 @@ fn require_dir(dir: String, flag: String) -> Result<(), i32> {
     return Ok(());
   }
 
-  eprintln(`error: the directory \`${dir}\` of \`${flag}\` does not exist`);
+  eprintln!(`error: the directory \`${dir}\` of \`${flag}\` does not exist`);
   Err(EXIT_FAILURE)
 }
 
@@ -876,7 +876,7 @@ const THREAD_SANITIZE_FLAGS: String = "-fsanitize=thread";
 /// Compiles the program into `executable` and returns the C compiler used.
 fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, i32> {
   if options.library {
-    eprintln(`error: \`${options.input}\` is the root of a library, which has no executable`);
+    eprintln!(`error: \`${options.input}\` is the root of a library, which has no executable`);
     return Err(EXIT_FAILURE);
   }
 
@@ -887,7 +887,7 @@ fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, 
   const generated = match front_end(options, true)?.c_source {
     Some(found) => found,
     None => {
-      eprintln("internal compiler error: no C was generated");
+      eprintln!("internal compiler error: no C was generated");
       return Err(EXIT_ICE);
     }
   };
@@ -899,7 +899,7 @@ fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, 
   const compiler = compiler_for(options)?;
 
   if options.target.is_some() && options.sanitize {
-    eprintln("error: `--sanitize` only works when compiling for this machine");
+    eprintln!("error: `--sanitize` only works when compiling for this machine");
     return Err(EXIT_FAILURE);
   }
 
@@ -907,7 +907,7 @@ fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, 
     const target = targets::find(name)?;
 
     if target.platform == Platform::Ios {
-      eprintln(`error: iOS runs no standalone programs; build a library for \`${target.name}\` with Nova and add it to an Xcode project`);
+      eprintln!(`error: iOS runs no standalone programs; build a library for \`${target.name}\` with Nova and add it to an Xcode project`);
       return Err(EXIT_FAILURE);
     }
   }
@@ -915,20 +915,20 @@ fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, 
   compiler.sanitized = options.sanitize && compiler.supports_sanitizers();
 
   if options.sanitize && compiler.cl {
-    eprintln("warning: `cl` builds without sanitizers: MSVC has no UndefinedBehaviorSanitizer (docs/adr/0044-c-toolchains.md)");
+    eprintln!("warning: `cl` builds without sanitizers: MSVC has no UndefinedBehaviorSanitizer (docs/adr/0044-c-toolchains.md)");
   }
 
   const thread_sanitizer = compiler.sanitized && options.thread_sanitizer && compiler.supports_thread_sanitizer();
 
   if compiler.sanitized && options.thread_sanitizer && !thread_sanitizer {
-    eprintln(`warning: \`${compiler.command_name}\` has no ThreadSanitizer for \`${compiler.target}\`; building with ASan and UBSan instead`);
+    eprintln!(`warning: \`${compiler.command_name}\` has no ThreadSanitizer for \`${compiler.target}\`; building with ASan and UBSan instead`);
   }
 
   const sanitize_flags = (if thread_sanitizer { THREAD_SANITIZE_FLAGS } else { SANITIZE_FLAGS }).split(" ");
   const dir = match TempDir::create() {
     Ok(found) => found,
     Err(error) => {
-      eprintln(`error: cannot create a temporary directory: ${error.message()}`);
+      eprintln!(`error: cannot create a temporary directory: ${error.message()}`);
       return Err(EXIT_FAILURE);
     }
   };
@@ -959,9 +959,9 @@ fn build_in(compiler: CCompiler, generated: GeneratedC, dir: String, options: Co
     if let Some(stderr) = output {
       // It builds without sanitizers: the toolchain lacks their libraries.
       if build_with(compiler, generated, dir, mode, new List(), files, options.link, executable).is_ok() {
-        eprintln(`error: the C compiler \`${compiler.command_name}\` cannot build with sanitizers (\`${sanitize_flags.join(" ")}\`)`);
-        eprintln(stderr);
-        eprintln("note: install its sanitizer libraries, or build without `--sanitize`");
+        eprintln!(`error: the C compiler \`${compiler.command_name}\` cannot build with sanitizers (\`${sanitize_flags.join(" ")}\`)`);
+        eprintln!("{}", stderr);
+        eprintln!("note: install its sanitizer libraries, or build without `--sanitize`");
         return Err(EXIT_FAILURE);
       }
     }
@@ -1049,8 +1049,8 @@ fn find_archiver(compiler: CCompiler) -> Result<String, i32> {
     }
   }
 
-  eprintln("error: no archiver found to build a static library; Sagitario needs `llvm-ar` or `ar`");
-  eprintln("note: install one next to the C compiler or on PATH, or set SAG_AR");
+  eprintln!("error: no archiver found to build a static library; Sagitario needs `llvm-ar` or `ar`");
+  eprintln!("note: install one next to the C compiler or on PATH, or set SAG_AR");
   Err(EXIT_FAILURE)
 }
 
@@ -1092,7 +1092,7 @@ fn export_list(command: Command, compiler: CCompiler, dir: String, library: Stri
   }
 
   if let Err(error) = fs::write(file, text.to_string()) {
-    eprintln(`error: cannot write \`${file}\`: ${error.message()}`);
+    eprintln!(`error: cannot write \`${file}\`: ${error.message()}`);
     return Err(EXIT_FAILURE);
   }
 
@@ -1135,7 +1135,7 @@ fn export_list(command: Command, compiler: CCompiler, dir: String, library: Stri
 /// written.
 pub fn build_library(options: CompileOptions) -> Result<List<String>, i32> {
   if options.sanitize {
-    eprintln("error: libraries cannot be built with `--sanitize`: the programs using them would need the sanitizer runtime");
+    eprintln!("error: libraries cannot be built with `--sanitize`: the programs using them would need the sanitizer runtime");
     return Err(EXIT_FAILURE);
   }
 
@@ -1147,21 +1147,21 @@ pub fn build_library(options: CompileOptions) -> Result<List<String>, i32> {
   const generated = match front.c_source {
     Some(found) => found,
     None => {
-      eprintln("internal compiler error: no C was generated for the library");
+      eprintln!("internal compiler error: no C was generated for the library");
       return Err(EXIT_ICE);
     }
   };
   const library_header = match front.header {
     Some(found) => found,
     None => {
-      eprintln("internal compiler error: no C was generated for the library");
+      eprintln!("internal compiler error: no C was generated for the library");
       return Err(EXIT_ICE);
     }
   };
   const name = options.name;
 
   if front.exports.is_empty() {
-    eprintln(`warning: the library \`${name}\` exports no functions; C can call only the functions declared \`extern "C" fn\``);
+    eprintln!(`warning: the library \`${name}\` exports no functions; C can call only the functions declared \`extern "C" fn\``);
   }
 
   const compiler = compiler_for(options)?;
@@ -1180,7 +1180,7 @@ pub fn build_library(options: CompileOptions) -> Result<List<String>, i32> {
   const dir = match TempDir::create() {
     Ok(found) => found,
     Err(error) => {
-      eprintln(`error: cannot create a temporary directory: ${error.message()}`);
+      eprintln!(`error: cannot create a temporary directory: ${error.message()}`);
       return Err(EXIT_FAILURE);
     }
   };
@@ -1190,7 +1190,7 @@ pub fn build_library(options: CompileOptions) -> Result<List<String>, i32> {
   result?;
 
   if let Err(error) = fs::write(header_path, library_header) {
-    eprintln(`error: cannot write \`${header_path}\`: ${error.message()}`);
+    eprintln!(`error: cannot write \`${header_path}\`: ${error.message()}`);
     return Err(EXIT_FAILURE);
   }
 
@@ -1389,17 +1389,15 @@ fn find_c_compiler(explicit: Option<String>) -> Result<CCompiler, i32> {
     const target = output.stdout.trim();
 
     if windows() && target.contains("windows-gnu") {
-      eprintln(
-        `warning: \`${command}\` targets \`${target}\` (MinGW), which is supported best-effort and without sanitizers; set SAG_CC to an LLVM clang targeting \`x86_64-pc-windows-msvc\` (docs/adr/0018-windows-c-toolchain.md)`,
-      );
+      eprintln!("{}", `warning: \`${command}\` targets \`${target}\` (MinGW), which is supported best-effort and without sanitizers; set SAG_CC to an LLVM clang targeting \`x86_64-pc-windows-msvc\` (docs/adr/0018-windows-c-toolchain.md)`,);
     }
 
     return Ok(new CCompiler(command, new List(), target, false));
   }
 
   match configured {
-    Some(command) => eprintln(`error: cannot run the C compiler \`${command}\` (from --cc or SAG_CC)`),
-    None => eprintln("error: no C compiler found; Sagitario needs `clang` (or `gcc`) on PATH\n" + install_hint()),
+    Some(command) => eprintln!(`error: cannot run the C compiler \`${command}\` (from --cc or SAG_CC)`),
+    None => eprintln!("{}", "error: no C compiler found; Sagitario needs `clang` (or `gcc`) on PATH\n" + install_hint()),
   }
 
   Err(EXIT_FAILURE)
@@ -1420,13 +1418,13 @@ fn msvc_compiler(command: String) -> Result<CCompiler, i32> {
   const include = env::variable("INCLUDE").unwrap_or("");
 
   if include.is_empty() {
-    eprintln(`error: \`${command}\` needs the environment of a Developer Command Prompt for Visual Studio (\`INCLUDE\` is not set)`);
-    eprintln("note: run `vcvars64.bat` from the Visual Studio installation first, or open a Developer Command Prompt");
+    eprintln!(`error: \`${command}\` needs the environment of a Developer Command Prompt for Visual Studio (\`INCLUDE\` is not set)`);
+    eprintln!("note: run `vcvars64.bat` from the Visual Studio installation first, or open a Developer Command Prompt");
     return Err(EXIT_FAILURE);
   }
 
   if new Command(command).input("").output().is_err() {
-    eprintln(`error: cannot run the C compiler \`${command}\` (from --cc or SAG_CC)`);
+    eprintln!(`error: cannot run the C compiler \`${command}\` (from --cc or SAG_CC)`);
     return Err(EXIT_FAILURE);
   }
 

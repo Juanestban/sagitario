@@ -8,7 +8,7 @@ pub mod dump;
 pub mod modules;
 
 use pkg::ast::{
-  Block, ClassDecl, ConstDecl, StaticDecl, EnumDecl, Expr, ExprKind, ExternFn, FnDecl, GenericParam, Ident, ImplBlock, InterfaceDecl, Item, LambdaParam, Module, Package,
+  AliasDecl, Block, ClassDecl, ConstDecl, StaticDecl, EnumDecl, Expr, ExprKind, ExternFn, FnDecl, GenericParam, Ident, ImplBlock, InterfaceDecl, Item, LambdaParam, Module, Package,
   Path, Pattern, PatternKind, Stmt, StructDecl, TypeExpr, TypeExprKind, VariantFields, Visibility,
 };
 use pkg::diagnostics;
@@ -19,12 +19,25 @@ use pkg::span::Span;
 /// The builtins a single name can refer to, besides `Error`, `List::from`, `CString::new`,
 /// `string_from_c`, `exit` and `char::from_u32`.
 fn builtin_from_name(name: String) -> Option<String> {
-  if BUILTIN_NAMES.split(" ").contains(name) { Some(name) } else { None }
+  if BUILTIN_NAMES.split(" ").contains(name) {
+    return Some(name);
+  }
+
+  // The printing builtins, named with their `!` by the macros that call them
+  // (docs/adr/0116-printing-macros.md), which no source can write.
+  if name.ends_with("!") && PRINTING.split(" ").contains(name.substring(0, name.len() - 1)) {
+    return Some(name.substring(0, name.len() - 1));
+  }
+
+  None
 }
 
 /// The assertions are builtins, so that they panic at the line of their call
 /// (docs/adr/0093-everyday-methods.md, Q618).
-const BUILTIN_NAMES: String = "print println eprintln panic assert assert_eq assert_ne unreachable todo";
+const BUILTIN_NAMES: String = "panic assert assert_eq assert_ne unreachable todo";
+
+/// The builtins of `print!`, `println!`, `eprint!` and `eprintln!`.
+const PRINTING: String = "print println eprint eprintln";
 
 /// The C types of `std::ffi`, by name.
 const C_TYPES: String = "c_char c_schar c_uchar c_short c_ushort c_int c_uint c_long c_ulong c_longlong c_ulonglong c_float c_double c_void";
@@ -182,6 +195,10 @@ pub enum ParamOwner {
 /// What a type path refers to.
 pub enum TypeRes {
   Item(TypeItem),
+  /// A type alias (docs/adr/0114-type-aliases.md), by its id.
+  Alias(u32),
+  /// A type parameter of the alias being declared, by its position.
+  AliasParam(u32),
   Param { owner: ParamOwner, index: u32 },
   Builtin,
   CType(String),
@@ -197,6 +214,8 @@ pub enum ItemRef {
   Const(u32),
   Static(u32),
   Type(TypeItem),
+  /// A type alias (docs/adr/0114-type-aliases.md).
+  Alias(u32),
   Module(u32),
   Std(StdItem),
 }
@@ -295,6 +314,12 @@ pub struct ConstInfo {
 }
 
 /// A `static` and the function computing its value.
+/// A type alias: the item `item` of the file `module`.
+pub struct AliasInfo {
+  pub module: usize;
+  pub item: usize;
+}
+
 pub struct StaticInfo {
   pub module: usize;
   pub item: usize;
@@ -332,6 +357,7 @@ pub class Resolution {
   pub const blocks: List<BlockInfo>;
   pub const consts: List<ConstInfo>;
   pub const statics: List<StaticInfo>;
+  pub const aliases: List<AliasInfo>;
   pub var prelude: Option<u32>;
   pub var std_root: Option<u32>;
   pub const package_roots: List<u32>;
@@ -355,6 +381,7 @@ pub class Resolution {
     self.blocks = new List();
     self.consts = new List();
     self.statics = new List();
+    self.aliases = new List();
     self.prelude = None;
     self.std_root = None;
     self.package_roots = new List();
@@ -465,6 +492,15 @@ pub class Resolution {
     }
 
     None
+  }
+
+  pub fn alias_decl(self, package: Package, id: u32) -> Option<AliasDecl> {
+    const info = self.aliases.get(id as usize)?;
+
+    match item_at(package, info.module, info.item)? {
+      Item::Alias(decl) => Some(decl),
+      _ => None,
+    }
   }
 
   pub fn static_decl(self, package: Package, id: u32) -> Option<StaticDecl> {
@@ -1072,6 +1108,23 @@ pub fn resolve(package: Package, diagnostics: Diagnostics) -> Resolution {
     merge_type_paths(resolution, resolver);
   }
 
+  // The type each alias names, where its type parameters are its own (docs/adr/0114-type-aliases.md).
+  for index in 0..resolution.aliases.len() {
+    const decl = match resolution.alias_decl(package, index as u32) {
+      Some(decl) => decl,
+      None => continue,
+    };
+    const resolver = new Resolver(package, resolution, module_of(module_ids, resolution.aliases[index].module), None, diagnostics);
+
+    for param in decl.generics {
+      resolver.alias_params.push(param.name.name);
+    }
+
+    resolver.type_expr(decl.ty);
+    merge_used(used, resolver.used);
+    merge_type_paths(resolution, resolver);
+  }
+
   for index in 0..resolution.externs.len() {
     const id = index as u32;
     const decl = match resolution.extern_decl(package, id) {
@@ -1397,6 +1450,12 @@ fn declare_items(resolution: Resolution, source: usize, node: u32, module: Modul
         resolution.statics.push(StaticInfo { module: source, item: index, init: init });
         names.push(Named { name: decl.name, item: ItemRef::Static(id), visibility: decl.visibility });
       }
+      Item::Alias(decl) => {
+        const id = resolution.aliases.len() as u32;
+
+        resolution.aliases.push(AliasInfo { module: source, item: index });
+        names.push(Named { name: decl.name, item: ItemRef::Alias(id), visibility: decl.visibility });
+      }
       // Declared below, once the module's types are.
       Item::Impl(_) => {}
     }
@@ -1625,6 +1684,8 @@ pub class Resolver {
   pub const used: Map<String, bool>;
   /// The type parameters in scope: the owner type's, then the function's.
   prv const generics: List<GenericEntry>;
+  /// The type parameters of the alias whose type is being resolved.
+  pub const alias_params: List<String>;
   /// The lambdas being resolved, innermost last.
   prv const lambda_stack: List<u32>;
   pub const lambdas: Map<u32, LambdaInfo>;
@@ -1642,6 +1703,7 @@ pub class Resolver {
     self.type_paths = new Map<u32, TypeRes>();
     self.used = new Map<String, bool>();
     self.generics = new List();
+    self.alias_params = new List();
     self.lambda_stack = new List();
     self.lambdas = new Map<u32, LambdaInfo>();
     self.diagnostics = diagnostics;
@@ -2312,6 +2374,11 @@ pub class Resolver {
 
             return None;
           }
+          ItemRef::Alias(_) => {
+            self.alias_not_a_value(last.name, last.span);
+
+            return None;
+          }
           ItemRef::Module(_) | ItemRef::Std(StdItem::Root) | ItemRef::Std(StdItem::Ffi) => {
             self.error(last.span, "`" + last.name + "` is a module, not a value");
 
@@ -2467,6 +2534,11 @@ pub class Resolver {
 
           return self.type_function(item, member.name, member.span);
         }
+        Start::Item(ItemRef::Alias(_)) => {
+          self.alias_not_a_value(last.name, last.span);
+
+          return None;
+        }
         Start::Prelude(kind) => {
           return match self.prelude_variant_of(kind, member.name, member.span) {
             Some(variant) => Some(Res::Variant(variant)),
@@ -2486,6 +2558,14 @@ pub class Resolver {
     self.error(member.span, "cannot find `" + member.name + "` in `" + last.name + "`");
 
     None
+  }
+
+  /// An alias names a type only where a type is written (docs/adr/0114-type-aliases.md, Q810).
+  prv fn alias_not_a_value(self, name: String, span: Span) {
+    self.diagnostics.push(
+      Diagnostic::error(codes::UNRESOLVED_NAME, span, "`" + name + "` is a type alias, which only names a type where a type is written")
+        .with_help("write the type it stands for to call its functions or build its values"),
+    );
   }
 
   prv fn not_a_value(self, name: String, span: Span, item: TypeItem) {
@@ -2552,6 +2632,11 @@ pub class Resolver {
 
           return None;
         }
+        ItemRef::Alias(_) => {
+          self.alias_not_a_value(name, span);
+
+          return None;
+        }
         ItemRef::Type(type_item) => {
           // `Error(message)` builds the prelude's basic error.
           if let TypeItem::Interface(id) = type_item {
@@ -2586,6 +2671,13 @@ pub class Resolver {
 
     var diagnostic = Diagnostic::error(codes::UNRESOLVED_NAME, span, "cannot find `" + name + "` in this scope");
     const candidates: List<String> = new List();
+
+    // Printing is done by macros, as in Rust.
+    if PRINTING.split(" ").contains(name) || name == "format" {
+      self.diagnostics.push(diagnostic.with_help("`" + name + "` is a macro: write `" + name + "!(\"{}\", value)`"));
+
+      return None;
+    }
 
     for scope in self.scopes {
       for entry in scope {
@@ -3048,6 +3140,11 @@ pub class Resolver {
 
           return None;
         }
+        Start::Item(ItemRef::Alias(_)) => {
+          self.alias_not_a_value(last.name, last.span);
+
+          return None;
+        }
         _ => {}
       }
     } else if rest.len() == 1 {
@@ -3350,7 +3447,9 @@ pub class Resolver {
       const segment = path.segments[0];
       const name = segment.name;
 
-      if let Some(generic) = self.lookup_generic(name) {
+      if let Some(position) = self.alias_params.position((param) => param == name) {
+        res = TypeRes::AliasParam(position as u32);
+      } else if let Some(generic) = self.lookup_generic(name) {
         res = TypeRes::Param { owner: generic.owner, index: generic.index };
       } else if is_numeric_type(name) || name == "Self" {
         res = TypeRes::Builtin;
@@ -3358,6 +3457,9 @@ pub class Resolver {
         match self.lookup_item_at(name, Some(segment.span)) {
           Some(ItemRef::Type(item)) => {
             res = TypeRes::Item(item);
+          }
+          Some(ItemRef::Alias(id)) => {
+            res = TypeRes::Alias(id);
           }
           Some(ItemRef::Std(StdItem::CType(ty))) => {
             res = TypeRes::CType(ty);
@@ -3405,6 +3507,9 @@ pub class Resolver {
               Start::Item(ItemRef::Type(item)) => {
                 res = TypeRes::Item(item);
               }
+              Start::Item(ItemRef::Alias(id)) => {
+                res = TypeRes::Alias(id);
+              }
               Start::Item(ItemRef::Std(StdItem::CType(ty))) => {
                 res = TypeRes::CType(ty);
               }
@@ -3432,7 +3537,7 @@ pub class Resolver {
     const what = match item {
       ItemRef::Fn(_) | ItemRef::Extern(_) | ItemRef::Std(StdItem::StringFromC) | ItemRef::Std(StdItem::Exit) | ItemRef::Std(StdItem::Abort) | ItemRef::Std(StdItem::Mem(_)) | ItemRef::Std(StdItem::BlackBox) => "a function",
       ItemRef::Module(_) | ItemRef::Std(StdItem::Root) | ItemRef::Std(StdItem::Ffi) => "a module",
-      ItemRef::Type(_) | ItemRef::Std(_) => "a type",
+      ItemRef::Type(_) | ItemRef::Alias(_) | ItemRef::Std(_) => "a type",
       ItemRef::Const(_) => "a constant",
       ItemRef::Static(_) => "a static",
     };

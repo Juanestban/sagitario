@@ -82,11 +82,11 @@ pub fn find(name: String) -> Result<Target, i32> {
     names.push(candidate.name);
   }
 
-  eprintln(`error: unknown target \`${name}\``);
+  eprintln!(`error: unknown target \`${name}\``);
 
   match diagnostics::closest_match(name, names) {
-    Some(similar) => eprintln(`help: a target with a similar name exists: \`${similar}\``),
-    None => eprintln(`note: the supported targets are ${names.join(", ")}; \`sag targets\` describes them`),
+    Some(similar) => eprintln!(`help: a target with a similar name exists: \`${similar}\``),
+    None => eprintln!(`note: the supported targets are ${names.join(", ")}; \`sag targets\` describes them`),
   }
 
   Err(EXIT_FAILURE)
@@ -128,7 +128,7 @@ pub fn compiler(target: Target) -> Result<CCompiler, i32> {
     }
   }
 
-  eprintln(`error: cannot run the C compiler \`${command}\` for the target \`${target.name}\``);
+  eprintln!(`error: cannot run the C compiler \`${command}\` for the target \`${target.name}\``);
   Err(EXIT_FAILURE)
 }
 
@@ -223,8 +223,8 @@ fn android_clang() -> Result<String, i32> {
   const ndk = match find_ndk() {
     Some(found) => found,
     None => {
-      eprintln("error: cannot find the Android NDK");
-      eprintln("help: install it with Android Studio's SDK Manager, then set ANDROID_NDK_HOME to its directory (such as `.../Android/Sdk/ndk/26.1.10909125`)");
+      eprintln!("error: cannot find the Android NDK");
+      eprintln!("help: install it with Android Studio's SDK Manager, then set ANDROID_NDK_HOME to its directory (such as `.../Android/Sdk/ndk/26.1.10909125`)");
       return Err(EXIT_FAILURE);
     }
   };
@@ -250,7 +250,7 @@ fn android_clang() -> Result<String, i32> {
     }
   }
 
-  eprintln(`error: the Android NDK at \`${ndk}\` has no clang in \`toolchains/llvm/prebuilt/*/bin\``);
+  eprintln!(`error: the Android NDK at \`${ndk}\` has no clang in \`toolchains/llvm/prebuilt/*/bin\``);
   Err(EXIT_FAILURE)
 }
 
@@ -274,7 +274,7 @@ fn xcrun(sdk: String, query: List<String>) -> Option<String> {
 /// Xcode's clang and the iOS SDK, through `xcrun`.
 fn ios_sysroot(simulator: bool) -> Result<Sysroot, i32> {
   if !macos() {
-    eprintln("error: code for iOS can only be built on macOS, with Xcode");
+    eprintln!("error: code for iOS can only be built on macOS, with Xcode");
     return Err(EXIT_FAILURE);
   }
 
@@ -288,7 +288,7 @@ fn ios_sysroot(simulator: bool) -> Result<Sysroot, i32> {
     }
   }
 
-  eprintln(`error: cannot find the iOS SDK (\`${sdk}\`) with \`xcrun\``);
-  eprintln("help: install Xcode, then run `xcode-select --install` and open Xcode once");
+  eprintln!(`error: cannot find the iOS SDK (\`${sdk}\`) with \`xcrun\``);
+  eprintln!("help: install Xcode, then run `xcode-select --install` and open Xcode once");
   Err(EXIT_FAILURE)
 }

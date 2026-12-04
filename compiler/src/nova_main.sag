@@ -74,6 +74,7 @@ fn usage() -> String {
     "                              it; elsewhere, ASan and UBSan (build, run)",
     "  --emit-c                    Also write the generated C next to the executable (build, run)",
     "  --cc <compiler>             C compiler to use; overrides SAG_CC (build, run)",
+    "  --bin <name>                Only the program `name` of the package (build, run, check)",
     "  --target <target>           Compile for another machine, such as `aarch64-linux-android`",
     "                              (build, check), or read a header for (bindgen); `sag targets`",
     "                              lists them",
@@ -110,6 +111,8 @@ class Options {
   pub var program_args: List<String>;
   /// The target to compile for (docs/nova.md#targets).
   pub var target: Option<String>;
+  /// `--bin <name>`: one program of the package (docs/adr/0115-libraries-and-binaries.md).
+  pub var bin: Option<String>;
 
   pub fn new(self) {
     self.release = false;
@@ -120,6 +123,7 @@ class Options {
     self.format = DiagnosticFormat::Human;
     self.program_args = new List();
     self.target = None;
+    self.bin = None;
   }
 }
 
@@ -334,13 +338,13 @@ fn generate_bindings(options: BindgenOptions) -> i32 {
   match options.output {
     Some(file) => match bindings.write_to_file(file) {
       Ok(_) => {
-        eprintln(`Wrote the bindings of ${header} to ${file}`);
+        eprintln!(`Wrote the bindings of ${header} to ${file}`);
         0
       }
       Err(problem) => fail(problem.message()),
     },
     None => {
-      print(bindings.to_string());
+      print!("{}", bindings.to_string());
       0
     }
   }
@@ -438,12 +442,16 @@ fn parse_options(args: List<String>, command: String) -> Result<Options, String>
         Some(value) if value == "thread" => true,
         Some(other) => return Err(`unknown sanitizer \`${other}\`; \`--sanitize=thread\` is the only one to choose`),
       };
+    } else if flag == "--bin" {
+      options.bin = Some(flag_value(flag, inline, args, index)?);
     } else if flag == "--emit-c" {
       options.emit_c = true;
     } else if flag == "--cc" {
       options.cc = Some(flag_value(flag, inline, args, index)?);
     } else if flag == "--target" {
       options.target = Some(flag_value(flag, inline, args, index)?);
+    } else if flag == "--bin" {
+      options.bin = Some(flag_value(flag, inline, args, index)?);
     } else if flag == "--diagnostic-format" {
       const value = flag_value(flag, inline, args, index)?;
 
@@ -477,11 +485,11 @@ fn parse_options(args: List<String>, command: String) -> Result<Options, String>
 }
 
 fn fail(message: String) -> i32 {
-  eprintln(`error: ${message}`);
+  eprintln!(`error: ${message}`);
   EXIT_FAILURE
 }
 
-const MAIN_SOURCE: String = "fn main() {\n  println(\"Hello, world!\");\n}\n";
+const MAIN_SOURCE: String = "fn main() {\n  println!(\"Hello, world!\");\n}\n";
 
 const LIB_SOURCE: String = "/// Adds two numbers.\npub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n";
 
@@ -541,7 +549,7 @@ fn new_package(name: String, lib: bool) -> i32 {
     return fail(`cannot create the package \`${name}\`: ${error}`);
   }
 
-  eprintln(`Created the ${kind_name(lib)} package \`${name}\``);
+  eprintln!(`Created the ${kind_name(lib)} package \`${name}\``);
   0
 }
 
@@ -570,7 +578,7 @@ fn init_package(name: Option<String>, lib: bool) -> i32 {
     return fail(`cannot create the package: ${error}`);
   }
 
-  eprintln(`Created the ${kind_name(is_lib)} package \`${chosen}\``);
+  eprintln!(`Created the ${kind_name(is_lib)} package \`${chosen}\``);
   0
 }
 
@@ -637,6 +645,12 @@ fn identity(dir: String) -> String {
   path_key(tidy(absolute))
 }
 
+/// A program of a package: its name, which its executable has, and its root file.
+struct Bin {
+  pub name: String;
+  pub root: String;
+}
+
 /// A package of the graph being built: the one of the current directory, or a dependency.
 class Package {
   /// The directory of `Nova.toml`, as written in messages: empty when it is the current one.
@@ -644,20 +658,49 @@ class Package {
   /// The same directory, to recognize a package reached by several paths.
   pub const identity: String;
   pub const manifest: Manifest;
-  /// `src/main.sag` or `src/lib.sag`.
-  pub const root: String;
-  pub const lib: bool;
+  /// The root of its library, `src/lib.sag` or `[lib] path`, if it has one.
+  pub const lib_root: Option<String>;
+  /// Its programs (docs/adr/0115-libraries-and-binaries.md).
+  pub const bins: List<Bin>;
   /// Indices in the graph of its dependencies.
   pub const dependencies: List<usize>;
 
-  pub fn new(self, dir: String, manifest: Manifest, root: String, lib: bool) {
+  pub fn new(self, dir: String, manifest: Manifest, lib_root: Option<String>, bins: List<Bin>) {
     self.dir = dir;
     self.identity = identity(if dir.is_empty() { "." } else { dir });
     self.manifest = manifest;
-    self.root = root;
-    self.lib = lib;
+    self.lib_root = lib_root;
+    self.bins = bins;
     self.dependencies = new List();
   }
+
+  /// The root of its library, which dependents compile.
+  pub fn root(self) -> String {
+    self.lib_root.unwrap_or("")
+  }
+}
+
+/// The programs `src/bin` holds: `src/bin/<name>.sag` and `src/bin/<name>/main.sag`, by name.
+fn discovered_bins(src: String) -> List<Bin> {
+  const found: List<Bin> = new List();
+  const dir = push_path(src, "bin");
+  const entries = match fs::read_dir(dir) {
+    Ok(names) => names,
+    Err(_) => return found,
+  };
+
+  for name in entries {
+    const file = push_path(dir, name);
+
+    if name.ends_with(".sag") && fs::is_file(file) {
+      found.push(Bin { name: name.substring(0, name.len() - 4), root: file });
+    } else if fs::is_file(push_path(file, "main.sag")) {
+      found.push(Bin { name: name, root: push_path(file, "main.sag") });
+    }
+  }
+
+  found.sort_by((a, b) => a.name.compare(b.name));
+  found
 }
 
 /// The directory holding `Nova.toml`: the current one or the nearest above it.
@@ -699,7 +742,7 @@ class PackageLoader {
   }
 
   prv fn report(self, diagnostic: Diagnostic) -> i32 {
-    eprintln(diagnostics::render(diagnostic, self.sources, self.format, diagnostics::use_color(self.format)));
+    eprintln!("{}", diagnostics::render(diagnostic, self.sources, self.format, diagnostics::use_color(self.format)));
     EXIT_FAILURE
   }
 
@@ -721,21 +764,81 @@ class PackageLoader {
     };
     const src = push_path(dir, "src");
     const main = push_path(src, "main.sag");
-    const lib = push_path(src, "lib.sag");
-    const has_main = fs::is_file(main);
-    const has_lib = fs::is_file(lib);
+    var lib_root: Option<String> = if fs::is_file(push_path(src, "lib.sag")) { Some(push_path(src, "lib.sag")) } else { None };
 
-    if has_main == has_lib {
-      const message = if has_main { `the package \`${found.name}\` has both \`src/main.sag\` and \`src/lib.sag\`` } else { `the package \`${found.name}\` has neither \`src/main.sag\` nor \`src/lib.sag\`` };
-      const help = if has_main { "a package is a program or a library for now: remove one of them" } else { "create `src/main.sag` for a program, or `src/lib.sag` for a library" };
+    // `[lib] path` moves the library's root (docs/adr/0115-libraries-and-binaries.md, Q813).
+    if let Some(library) = found.library {
+      match library.path {
+        Some(written) => {
+          const file = push_path(dir, written.text);
 
-      return Err(self.report(Diagnostic::error(codes::INVALID_LAYOUT, found.span, message).with_help(help)));
+          if !fs::is_file(file) {
+            return Err(self.report(Diagnostic::error(codes::FILE_NOT_FOUND, written.span, `\`${tidy(file)}\` does not exist`).with_note("paths in `Nova.toml` are relative to its directory")));
+          }
+
+          lib_root = Some(file);
+        }
+        None => {
+          if lib_root.is_none() {
+            return Err(self.report(Diagnostic::error(codes::NOT_APPLICABLE, library.span, `\`${found.name}\` has no library: \`src/lib.sag\` does not exist`).with_help("create `src/lib.sag`, or write its root with `path = \"...\"`")));
+          }
+        }
+      }
     }
 
-    if let Some(library) = found.library {
-      if !has_lib {
-        return Err(self.report(Diagnostic::error(codes::NOT_APPLICABLE, library.span, `\`${found.name}\` is a program, which has no \`[library]\``).with_note("`[library]` chooses the files a library builds")));
+    // The programs: `src/main.sag`, named as the package, those of `src/bin`, then `[[bin]]`,
+    // which may move one of them or add another (Q814).
+    const bins: List<Bin> = new List();
+
+    if fs::is_file(main) {
+      bins.push(Bin { name: found.name, root: main });
+    }
+
+    for discovered in discovered_bins(src) {
+      if discovered.name != found.name {
+        bins.push(discovered);
       }
+    }
+
+    for spec in found.bins {
+      var root = push_path(src, "bin/" + spec.name.text + ".sag");
+
+      if let Some(written) = spec.path {
+        root = push_path(dir, written.text);
+      } else if spec.name.text == found.name && fs::is_file(main) {
+        root = main;
+      } else if !fs::is_file(root) && fs::is_file(push_path(src, "bin/" + spec.name.text + "/main.sag")) {
+        root = push_path(src, "bin/" + spec.name.text + "/main.sag");
+      }
+
+      if !fs::is_file(root) {
+        const span = match spec.path {
+          Some(written) => written.span,
+          None => spec.name.span,
+        };
+
+        return Err(self.report(Diagnostic::error(codes::FILE_NOT_FOUND, span, `the program \`${spec.name.text}\` has no root: \`${tidy(root)}\` does not exist`).with_help("create it, or write its root with `path = \"...\"`")));
+      }
+
+      var replaced = false;
+
+      for position in 0..bins.len() {
+        if bins[position].name == spec.name.text {
+          bins[position] = Bin { name: spec.name.text, root: root };
+          replaced = true;
+        }
+      }
+
+      if !replaced {
+        bins.push(Bin { name: spec.name.text, root: root });
+      }
+    }
+
+    if lib_root.is_none() && bins.is_empty() {
+      return Err(self.report(
+        Diagnostic::error(codes::INVALID_LAYOUT, found.span, `the package \`${found.name}\` has neither a library nor a program`)
+          .with_help("create `src/main.sag` for a program, or `src/lib.sag` for a library"),
+      ));
     }
 
     const named: List<manifest::Spanned> = new List();
@@ -756,7 +859,7 @@ class PackageLoader {
       }
     }
 
-    Ok(new Package(dir, found, if has_main { main } else { lib }, has_lib))
+    Ok(new Package(dir, found, lib_root, bins))
   }
 
   /// Loads the dependencies of the package at `index`, then theirs. `chain` holds the packages
@@ -819,8 +922,8 @@ class PackageLoader {
         return Err(self.report(Diagnostic::error(codes::DEPENDENCY_NAME, spec.span, `the package at \`${dir}\` is called \`${found.manifest.name}\`, not \`${spec.name}\``).with_help(`write \`${found.manifest.name} = { path = "${spec.path}" }\``)));
       }
 
-      if !found.lib {
-        return Err(self.report(Diagnostic::error(codes::NOT_A_LIBRARY, spec.span, `\`${spec.name}\` is a program, not a library`).with_note("only libraries (with `src/lib.sag`) can be dependencies")));
+      if found.lib_root.is_none() {
+        return Err(self.report(Diagnostic::error(codes::NOT_A_LIBRARY, spec.span, `\`${spec.name}\` is a program, not a library`).with_note("only packages with a library (`src/lib.sag`) can be dependencies")));
       }
 
       package.dependencies.push(dependency);
@@ -894,7 +997,8 @@ fn code_of(code: Option<i32>) -> i32 {
   }
 }
 
-/// `nova build`, `nova run` and `nova check`.
+/// `nova build`, `nova run` and `nova check`: the library of the package, then each of its
+/// programs, which see the library under the package's name (docs/adr/0115-libraries-and-binaries.md).
 fn compile(options: Options, mode: Mode) -> i32 {
   const packages = match load_packages(options.format) {
     Ok(found) => found,
@@ -921,32 +1025,63 @@ fn compile(options: Options, mode: Mode) -> i32 {
     ios = name.contains("-apple-ios");
   }
 
-  if ios && !package.lib {
-    return fail(`iOS runs no standalone programs: make \`${package.manifest.name}\` a library, with \`src/lib.sag\`, and add it to an Xcode project`);
+  const name = package.manifest.name;
+  const version = package.manifest.version;
+  const all_names: List<String> = new List();
+
+  for bin in package.bins {
+    all_names.push("`" + bin.name + "`");
   }
 
-  const extension = if options.target.is_some() || !windows() { "" } else { ".exe" };
-  const executable = push_path(target_dir, package.manifest.name + extension);
-  const args: List<String> = new List();
+  // The programs to compile: the one of `--bin`, the only one `nova run` can run, or all of them.
+  const bins: List<Bin> = new List();
 
-  args.push(match mode {
-    Mode::Check => "check",
-    Mode::Run => "run",
-    Mode::Build => "build",
-  });
-  args.push(package.root);
-  args.push("--diagnostic-format");
-  args.push(if options.format == DiagnosticFormat::Short { "short" } else { "human" });
-  args.push("--name");
-  args.push(package.manifest.name);
+  if let Some(wanted) = options.bin {
+    for bin in package.bins {
+      if bin.name == wanted {
+        bins.push(bin);
+      }
+    }
 
-  if package.lib {
-    args.push("--library");
+    if bins.is_empty() {
+      const known = if all_names.is_empty() { "it has none" } else { "its programs are " + all_names.join(", ") };
+
+      return fail(`\`${name}\` has no program \`${wanted}\`\nnote: ${known}`);
+    }
+  } else if mode == Mode::Run {
+    if package.bins.is_empty() {
+      return fail(`\`${name}\` is a library, which cannot run; \`nova run\` runs packages with \`src/main.sag\``);
+    }
+
+    if package.bins.len() > 1 {
+      return fail(`\`${name}\` has several programs: choose one with \`--bin <name>\`\nnote: its programs are ${all_names.join(", ")}`);
+    }
+
+    bins.push(package.bins[0]);
+  } else {
+    for bin in package.bins {
+      bins.push(bin);
+    }
   }
 
-  if let Some(name) = options.target {
-    args.push("--target");
-    args.push(name);
+  if ios {
+    if package.lib_root.is_none() {
+      return fail(`iOS runs no standalone programs: make \`${name}\` a library, with \`src/lib.sag\`, and add it to an Xcode project`);
+    }
+
+    // Only the library builds for iOS.
+    bins.clear();
+  }
+
+  // What every compilation of the package shares: the dependencies, the build scripts and `[link]`.
+  const common: List<String> = new List();
+
+  common.push("--diagnostic-format");
+  common.push(if options.format == DiagnosticFormat::Short { "short" } else { "human" });
+
+  if let Some(target) = options.target {
+    common.push("--target");
+    common.push(target);
   }
 
   // The compiler numbers dependencies from 0: package `i` of the graph is dependency `i - 1`.
@@ -954,16 +1089,16 @@ fn compile(options: Options, mode: Mode) -> i32 {
     const dependency = packages[index];
     const uses: List<String> = new List();
 
-    args.push("--dependency");
-    args.push(dependency.manifest.name + "=" + dependency.root);
+    common.push("--dependency");
+    common.push(dependency.manifest.name + "=" + dependency.root());
 
     for used in dependency.dependencies {
       uses.push(`${used - 1}`);
     }
 
     if !uses.is_empty() {
-      args.push("--dependency-uses");
-      args.push(`${index - 1}=` + uses.join(","));
+      common.push("--dependency-uses");
+      common.push(`${index - 1}=` + uses.join(","));
     }
   }
 
@@ -973,14 +1108,10 @@ fn compile(options: Options, mode: Mode) -> i32 {
     direct.push(`${used - 1}`);
   }
 
-  if !direct.is_empty() {
-    args.push("--uses");
-    args.push(direct.join(","));
-  }
-
   // The build scripts, those of the dependencies first; each package's `env!("OUT_DIR")` is the
   // directory of its own (docs/adr/0103-build-scripts-and-binding-generation.md, Q727-Q730).
   const scripts: List<build::Directives> = new List();
+  var own_out_dir: Option<String> = None;
   var position = packages.len();
 
   while position > 0 {
@@ -1010,11 +1141,12 @@ fn compile(options: Options, mode: Mode) -> i32 {
     };
 
     if position == 0 {
-      args.push("--env");
-      args.push("OUT_DIR=" + outcome.out_dir);
+      common.push("--env");
+      common.push("OUT_DIR=" + outcome.out_dir);
+      own_out_dir = Some(outcome.out_dir);
     } else {
-      args.push("--dependency-env");
-      args.push(`${position - 1}=OUT_DIR=` + outcome.out_dir);
+      common.push("--dependency-env");
+      common.push(`${position - 1}=OUT_DIR=` + outcome.out_dir);
     }
 
     scripts.push(outcome.directives);
@@ -1027,21 +1159,21 @@ fn compile(options: Options, mode: Mode) -> i32 {
     for library in member.manifest.link.libraries {
       if !libraries.contains(library) {
         libraries.push(library);
-        args.push("--link-lib");
-        args.push(library);
+        common.push("--link-lib");
+        common.push(library);
       }
     }
   }
 
   for member in packages {
     for item in member.manifest.link.search_paths {
-      args.push("--link-search");
-      args.push(tidy(push_path(member.dir, item.text)));
+      common.push("--link-search");
+      common.push(tidy(push_path(member.dir, item.text)));
     }
 
     for item in member.manifest.link.sources {
-      args.push("--link-source");
-      args.push(tidy(push_path(member.dir, item.text)));
+      common.push("--link-source");
+      common.push(tidy(push_path(member.dir, item.text)));
     }
   }
 
@@ -1050,111 +1182,201 @@ fn compile(options: Options, mode: Mode) -> i32 {
     for library in directives.libraries {
       if !libraries.contains(library) {
         libraries.push(library);
-        args.push("--link-lib");
-        args.push(library);
+        common.push("--link-lib");
+        common.push(library);
       }
     }
 
     for item in directives.search_paths {
-      args.push("--link-search");
-      args.push(tidy(item));
+      common.push("--link-search");
+      common.push(tidy(item));
     }
 
     for item in directives.sources {
-      args.push("--link-source");
-      args.push(tidy(item));
+      common.push("--link-source");
+      common.push(tidy(item));
     }
+  }
+
+  // The programs see the package's library as one more dependency, named as the package (Q815).
+  const program_args: List<String> = new List();
+  const program_uses: List<String> = new List();
+
+  for used in direct {
+    program_uses.push(used);
+  }
+
+  if let Some(lib_root) = package.lib_root {
+    const index = packages.len() - 1;
+
+    program_args.push("--dependency");
+    program_args.push(name + "=" + lib_root);
+
+    if !direct.is_empty() {
+      program_args.push("--dependency-uses");
+      program_args.push(`${index}=` + direct.join(","));
+    }
+
+    if let Some(out_dir) = own_out_dir {
+      program_args.push("--dependency-env");
+      program_args.push(`${index}=OUT_DIR=` + out_dir);
+    }
+
+    program_uses.push(`${index}`);
+  }
+
+  if !program_uses.is_empty() {
+    program_args.push("--uses");
+    program_args.push(program_uses.join(","));
   }
 
   for index in 1..packages.len() {
     const dependency = packages[index];
 
-    eprintln(`Using ${dependency.manifest.name} v${dependency.manifest.version} (${dependency.dir})`);
+    eprintln!(`Using ${dependency.manifest.name} v${dependency.manifest.version} (${dependency.dir})`);
   }
 
-  const name = package.manifest.name;
-  const version = package.manifest.version;
-
-  if package.lib && mode == Mode::Run {
-    return fail(`\`${name}\` is a library, which cannot run; \`nova run\` runs packages with \`src/main.sag\``);
-  }
-
-  if mode == Mode::Check {
-    eprintln(`Checking ${name} v${version}`);
-
-    return run_compiler(sag, args);
-  }
+  const codegen: List<String> = new List();
 
   if options.release {
-    args.push("--release");
+    codegen.push("--release");
   }
 
   if options.sanitize {
-    args.push(if options.thread_sanitizer { "--sanitize=thread" } else { "--sanitize" });
+    codegen.push(if options.thread_sanitizer { "--sanitize=thread" } else { "--sanitize" });
   }
 
   if options.emit_c {
-    args.push("--emit-c");
+    codegen.push("--emit-c");
   }
 
   if let Some(cc) = options.cc {
-    args.push("--cc");
-    args.push(cc);
+    codegen.push("--cc");
+    codegen.push(cc);
   }
 
-  if let Err(error) = fs::create_dir_all(target_dir) {
-    return fail(`cannot create \`${target_dir}\`: ${error.message()}`);
-  }
+  const command = match mode {
+    Mode::Check => "check",
+    Mode::Run => "run",
+    Mode::Build => "build",
+  };
 
-  eprintln(`Compiling ${name} v${version}`);
+  // The library is checked first, so its errors are not reported again through each program. It
+  // builds its C outputs when the package has no programs, or when `[lib] outputs` asks (Q816).
+  const lib_outputs = match package.manifest.library {
+    Some(spec) => spec.outputs,
+    None => false,
+  };
+  const build_lib = mode == Mode::Build && options.bin.is_none() && (package.bins.is_empty() || lib_outputs || ios);
+  const check_lib = mode == Mode::Check && options.bin.is_none();
 
-  if package.lib {
-    args.push("--out-dir");
-    args.push(target_dir);
-
-    // Xcode links static libraries; dynamic ones for iOS must be asked for.
-    const static_lib = match package.manifest.library {
-      Some(spec) => spec.static_lib,
-      None => true,
-    };
-    const dynamic_lib = match package.manifest.library {
-      Some(spec) => spec.dynamic_lib,
-      None => !ios,
-    };
-
-    if static_lib {
-      args.push("--static");
+  if mode != Mode::Check {
+    if let Err(error) = fs::create_dir_all(target_dir) {
+      return fail(`cannot create \`${target_dir}\`: ${error.message()}`);
     }
-
-    if dynamic_lib {
-      args.push("--dynamic");
-    }
-
-    return build_library(sag, args, options.format, profile);
   }
 
-  args.push("--output");
-  args.push(executable);
+  eprintln!("{}", if mode == Mode::Check { `Checking ${name} v${version}` } else { `Compiling ${name} v${version}` });
 
-  if mode == Mode::Run {
-    if !options.program_args.is_empty() {
-      args.push("--");
+  if let Some(lib_root) = package.lib_root {
+    if check_lib || (mode == Mode::Check && bins.is_empty()) {
+      const args = List::from([command, lib_root, "--name", name, "--library"]);
 
-      for arg in options.program_args {
-        args.push(arg);
+      args.extend(common.iter());
+
+      if !direct.is_empty() {
+        args.push("--uses");
+        args.push(direct.join(","));
+      }
+
+      const code = run_compiler(sag, args);
+
+      if code != 0 {
+        return code;
+      }
+    } else if build_lib {
+      const args = List::from([command, lib_root, "--name", name, "--library"]);
+
+      args.extend(common.iter());
+
+      if !direct.is_empty() {
+        args.push("--uses");
+        args.push(direct.join(","));
+      }
+
+      args.extend(codegen.iter());
+      args.push("--out-dir");
+      args.push(target_dir);
+
+      // Xcode links static libraries; dynamic ones for iOS must be asked for.
+      const static_lib = match package.manifest.library {
+        Some(spec) => spec.static_lib,
+        None => true,
+      };
+      const dynamic_lib = match package.manifest.library {
+        Some(spec) => if spec.outputs { spec.dynamic_lib } else { !ios },
+        None => !ios,
+      };
+
+      if static_lib {
+        args.push("--static");
+      }
+
+      if dynamic_lib {
+        args.push("--dynamic");
+      }
+
+      const code = build_library(sag, args, options.format, profile);
+
+      if code != 0 {
+        return code;
       }
     }
-
-    return run_compiler(sag, args);
   }
 
-  const code = run_compiler(sag, args);
+  const extension = if options.target.is_some() || !windows() { "" } else { ".exe" };
 
-  if code == 0 {
-    eprintln(`Finished ${profile} build: ${executable}`);
+  for bin in bins {
+    const args = List::from([command, bin.root, "--name", bin.name]);
+
+    args.extend(common.iter());
+    args.extend(program_args.iter());
+
+    if mode == Mode::Check {
+      const code = run_compiler(sag, args);
+
+      if code != 0 {
+        return code;
+      }
+
+      continue;
+    }
+
+    const executable = push_path(target_dir, bin.name + extension);
+
+    args.extend(codegen.iter());
+    args.push("--output");
+    args.push(executable);
+
+    if mode == Mode::Run {
+      if !options.program_args.is_empty() {
+        args.push("--");
+        args.extend(options.program_args.iter());
+      }
+
+      return run_compiler(sag, args);
+    }
+
+    const code = run_compiler(sag, args);
+
+    if code != 0 {
+      return code;
+    }
+
+    eprintln!(`Finished ${profile} build: ${executable}`);
   }
 
-  code
+  0
 }
 
 /// Runs `sag` with Nova's streams and returns its exit code.
@@ -1196,7 +1418,7 @@ fn build_library(sag: String, args: List<String>, format: DiagnosticFormat, prof
     }
   }
 
-  eprintln(`Finished ${profile} library: ${files.join(", ")}`);
+  eprintln!(`Finished ${profile} library: ${files.join(", ")}`);
   0
 }
 
@@ -1214,7 +1436,7 @@ fn clean() -> i32 {
 
   match remove_tree(target) {
     Ok(_) => {
-      eprintln(`Removed ${target}`);
+      eprintln!(`Removed ${target}`);
       0
     }
     Err(error) => fail(`cannot remove \`${target}\`: ${error}`),
@@ -1225,11 +1447,11 @@ fn clean() -> i32 {
 fn execute(command: Request) -> i32 {
   match command {
     Request::Help => {
-      println(usage());
+      println!("{}", usage());
       0
     }
     Request::Version => {
-      println(`nova ${version::VERSION}`);
+      println!(`nova ${version::VERSION}`);
       0
     }
     Request::New { name, lib } => new_package(name, lib),
@@ -1252,7 +1474,7 @@ pub fn main() {
   const code = match parse_args(rest) {
     Ok(command) => execute(command),
     Err(message) => {
-      eprintln(`error: ${message}\n\n${usage()}`);
+      eprintln!(`error: ${message}\n\n${usage()}`);
       EXIT_USAGE
     }
   };

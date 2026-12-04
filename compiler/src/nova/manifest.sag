@@ -19,8 +19,10 @@ pub class Manifest {
   pub var authors: List<String>;
   pub var license: Option<String>;
   pub var dependencies: List<DependencySpec>;
-  /// `[library]`, which only libraries may have.
+  /// `[lib]`, which only packages with a library may have (docs/adr/0115-libraries-and-binaries.md).
   pub var library: Option<LibrarySpec>;
+  /// `[[bin]]`, in order.
+  pub var bins: List<BinSpec>;
   pub var link: LinkSpec;
   /// The `[package]` header, which errors about the package as a whole point to.
   pub var span: Span;
@@ -33,16 +35,30 @@ pub class Manifest {
     self.license = None;
     self.dependencies = new List();
     self.library = None;
+    self.bins = new List();
     self.link = new LinkSpec();
     self.span = span;
   }
 }
 
-/// `[library] outputs = ["static", "dynamic"]`: the files a library builds.
+/// `[lib]`: where the library's root is, and the files it builds.
 pub struct LibrarySpec {
+  /// `path`, relative to the directory of the manifest; `src/lib.sag` when absent.
+  pub path: Option<Spanned>;
+  /// `outputs = ["static", "dynamic"]`, when written.
+  pub outputs: bool;
   pub static_lib: bool;
   pub dynamic_lib: bool;
-  /// The `[library]` header.
+  /// The `[lib]` header.
+  pub span: Span;
+}
+
+/// `[[bin]]`: a program of the package.
+pub struct BinSpec {
+  pub name: Spanned;
+  /// Relative to the directory of the manifest; found from the name when absent.
+  pub path: Option<Spanned>;
+  /// The `[[bin]]` header.
   pub span: Span;
 }
 
@@ -82,7 +98,7 @@ const FUTURE_DEPENDENCY_KEYS: String = "version git branch tag rev";
 const PACKAGE_KEYS: String = "name version description authors license";
 
 /// The tables of `Nova.toml`.
-const TABLES: String = "package dependencies library link";
+const TABLES: String = "package dependencies lib bin link";
 
 /// Path roots that cannot name a package, since packages become path roots too.
 const RESERVED_NAMES: String = "pkg self super std prelude";
@@ -103,6 +119,7 @@ pub fn read(document: Document) -> Result<Manifest, Diagnostic> {
   var package: Option<Table> = None;
   const dependencies: List<DependencySpec> = new List();
   var library: Option<LibrarySpec> = None;
+  const bins: List<BinSpec> = new List();
   var link = new LinkSpec();
 
   for table in document.tables {
@@ -118,8 +135,25 @@ pub fn read(document: Document) -> Result<Manifest, Diagnostic> {
       for entry in table.entries {
         dependencies.push(dependency(entry)?);
       }
-    } else if name == "library" {
+    } else if name == "lib" && !table.array {
       library = Some(library_spec(table)?);
+    } else if name == "bin" && table.array {
+      const spec = bin_spec(table)?;
+
+      for previous in bins {
+        if previous.name.text == spec.name.text {
+          return Err(Diagnostic::error(codes::DUPLICATE, spec.name.span, `the program \`${spec.name.text}\` is declared twice`).with_label(previous.name.span, "first declared here"));
+        }
+      }
+
+      bins.push(spec);
+    } else if name == "library" {
+      return Err(Diagnostic::error(codes::UNKNOWN_KEY, table.span, "`[library]` is now `[lib]`").with_help("rename the table `[lib]`, as Cargo's"));
+    } else if (name == "lib" || name == "bin") && table.array != (name == "bin") {
+      const written = if table.array { `[[${name}]]` } else { `[${name}]` };
+      const right = if name == "bin" { "[[bin]]" } else { "[lib]" };
+
+      return Err(Diagnostic::error(codes::WRONG_TYPE, table.span, `\`${written}\` must be written \`${right}\``).with_note("a package has one library, `[lib]`, and any number of programs, each a `[[bin]]`"));
     } else if name == "link" {
       link = link_spec(table)?;
     } else {
@@ -184,6 +218,7 @@ pub fn read(document: Document) -> Result<Manifest, Diagnostic> {
   manifest.license = optional_string(found, "license")?;
   manifest.dependencies = dependencies;
   manifest.library = library;
+  manifest.bins = bins;
   manifest.link = link;
 
   Ok(manifest)
@@ -256,15 +291,59 @@ fn unknown_key(table: String, entry: Entry, keys: String) -> Diagnostic {
   }
 }
 
-/// `[library]`
+/// A string value, with its span.
+fn string_value(entry: Entry) -> Result<Spanned, Diagnostic> {
+  match entry.value.kind {
+    ValueKind::Str(text) => Ok(Spanned { text: text, span: entry.value.span }),
+    _ => Err(wrong_type(entry.value.span, `\`${entry.key}\``, "a string", entry.value.kind)),
+  }
+}
+
+/// `[[bin]]`: `name` and `path`.
+fn bin_spec(table: Table) -> Result<BinSpec, Diagnostic> {
+  var name: Option<Spanned> = None;
+  var path: Option<Spanned> = None;
+
+  for entry in table.entries {
+    if entry.key == "name" {
+      const found = string_value(entry)?;
+
+      if !is_program_name(found.text) {
+        return Err(Diagnostic::error(codes::INVALID_NAME, found.span, `\`${found.text}\` is not a valid program name`).with_note("the name of a program is the name of its executable: ASCII letters, digits, `_` and `-`"));
+      }
+
+      name = Some(found);
+    } else if entry.key == "path" {
+      path = Some(string_value(entry)?);
+    } else {
+      return Err(unknown_key("[bin]", entry, "name path"));
+    }
+  }
+
+  match name {
+    Some(found) => Ok(BinSpec { name: found, path: path, span: table.span }),
+    None => Err(Diagnostic::error(codes::MISSING_KEY, table.span, "a `[[bin]]` has no `name`").with_help("write `name = \"...\"`, the name of the program")),
+  }
+}
+
+/// `[lib]`: `path` and `outputs`.
 fn library_spec(table: Table) -> Result<LibrarySpec, Diagnostic> {
   var static_lib = true;
   var dynamic_lib = true;
+  var path: Option<Spanned> = None;
+  var written = false;
 
   for entry in table.entries {
-    if entry.key != "outputs" {
-      return Err(unknown_key("library", entry, "outputs"));
+    if entry.key == "path" {
+      path = Some(string_value(entry)?);
+      continue;
     }
+
+    if entry.key != "outputs" {
+      return Err(unknown_key("lib", entry, "path outputs"));
+    }
+
+    written = true;
 
     const outputs = strings(entry, "each output")?;
 
@@ -294,7 +373,7 @@ fn library_spec(table: Table) -> Result<LibrarySpec, Diagnostic> {
     }
   }
 
-  Ok(LibrarySpec { static_lib: static_lib, dynamic_lib: dynamic_lib, span: table.span })
+  Ok(LibrarySpec { path: path, outputs: written, static_lib: static_lib, dynamic_lib: dynamic_lib, span: table.span })
 }
 
 /// Whether `text` is a library name the linker's `-l` takes.
@@ -382,6 +461,11 @@ fn optional_string(table: Table, key: String) -> Result<Option<String>, Diagnost
 
 /// Why `name` cannot name a package, or `None` if it can: it must be a lowercase identifier in
 /// snake_case that is neither a keyword nor a reserved path root.
+/// Whether `name` can name an executable: ASCII letters, digits, `_` and `-`, not starting with `-`.
+pub fn is_program_name(name: String) -> bool {
+  !name.is_empty() && !name.starts_with("-") && name.chars().all((c) => c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 pub fn name_problem(name: String) -> Option<String> {
   const chars: List<char> = name.chars().collect();
   var valid = match chars.first() {

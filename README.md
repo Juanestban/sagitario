@@ -40,7 +40,7 @@ class Dog extends Animal {
 
 fn main() {
   const dog = new Dog("Rex");
-  println(dog.speak());   // Rex says woof
+  println!("{}", dog.speak());   // Rex says woof
 }
 ```
 
@@ -121,7 +121,7 @@ Save this as `hello.sag`:
 
 ```sag
 fn main() {
-  println("Hello, Sagitario!");
+  println!("Hello, Sagitario!");
 }
 ```
 
@@ -147,7 +147,7 @@ hello/
 ├── Nova.toml        # name, version and dependencies
 ├── .gitignore
 └── src/
-    └── main.sag     # fn main() { println("Hello, world!"); }
+    └── main.sag     # fn main() { println!("Hello, world!"); }
 ```
 
 | Command                     | What it does                                              |
@@ -224,14 +224,14 @@ fn parse_age(text: String) -> Result<i32, String> {
 
 fn main() -> Result<(), String> {
   const position = Vec2 { x: 1.0, y: 2.0 } + Vec2 { x: 0.5, y: 0.5 };
-  println(f"position ({position.x}, {position.y})");           // position (1.5, 2.5)
+  println!(f"position ({position.x}, {position.y})");           // position (1.5, 2.5)
 
   const shapes = List::from([Shape::Circle(1.0), Shape::Rect(2.0, 3.0)]);
   const big = shapes.iter().map((s) => area(s)).filter((a) => a > 4.0).collect();
-  println(f"{big.len()} big shape(s)");                        // 1 big shape(s)
+  println!(f"{big.len()} big shape(s)");                        // 1 big shape(s)
 
   const age = parse_age("42")?;                                // `?` passes the error up
-  println(f"next year: {age + 1}");                            // next year: 43
+  println!(f"next year: {age + 1}");                            // next year: 43
 
   Ok(())
 }

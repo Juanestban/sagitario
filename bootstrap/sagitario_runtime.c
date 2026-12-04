@@ -546,6 +546,10 @@ void sag_eprintln(sag_string s) {
   sag_write_or_panic(stderr, (const uint8_t *)"\n", 1);
 }
 
+void sag_eprint(sag_string s) {
+  sag_write_or_panic(stderr, s.ptr, s.len);
+}
+
 void sag_report_main_error(sag_string message) {
   fflush(stdout);
   fputs("error: ", stderr);
