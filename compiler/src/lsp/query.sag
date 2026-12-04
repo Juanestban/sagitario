@@ -284,7 +284,8 @@ class Finder {
   }
 
   prv fn function(self, decl: FnDecl) {
-    if !contains(decl.span, self.offset) {
+    // A function a macro writes spans the macro's body, and its name may be in the call.
+    if !contains(decl.span, self.offset) && !contains(decl.name.span, self.offset) {
       return;
     }
 
@@ -380,6 +381,16 @@ class Finder {
 
   prv fn expr(self, expr: Expr) {
     if !contains(expr.span, self.offset) {
+      // The format string of `println!` spans the string alone; the arguments it holds are
+      // after it (docs/adr/0116-printing-macros.md).
+      if let ExprKind::Template(parts) = expr.kind {
+        for part in parts {
+          for inner in part.exprs() {
+            self.expr(inner);
+          }
+        }
+      }
+
       return;
     }
 

@@ -642,12 +642,25 @@ fn initialize_result() -> Json {
 }
 
 fn symbol(analysis: Analysis, name: String, kind: i64, span: Span, name_span: Span, children: List<Json>) -> Json {
+  var full = span;
+  var inside = children;
+
+  // An item a macro writes spans the macro's body, and its name may be in the call: the range
+  // holds both, as LSP needs the name inside it. A body in another file, of a macro another
+  // module exports, is left out with what it holds.
+  if name_span.file != span.file {
+    full = name_span;
+    inside = new List();
+  } else if name_span.start < span.start || name_span.end > span.end {
+    full = Span::new(span.file, if name_span.start < span.start { name_span.start } else { span.start }, if name_span.end > span.end { name_span.end } else { span.end });
+  }
+
   json::object(List::from([
     member("name", json::str(name)),
     member("kind", json::int(kind)),
-    member("range", analysis.range(span)),
+    member("range", analysis.range(full)),
     member("selectionRange", analysis.range(name_span)),
-    member("children", Json::Array(children)),
+    member("children", Json::Array(inside)),
   ]))
 }
 

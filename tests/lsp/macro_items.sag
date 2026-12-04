@@ -1,0 +1,19 @@
+// A function a macro writes, and the arguments of `println!`: hover, definition and outline.
+macro_rules! getter {
+  ($field:ident: $ty:ty) => {
+    fn $field() -> $ty {
+      0 as $ty
+    }
+  };
+}
+
+getter!(zero: i64);
+
+/// Adds one.
+fn plain(x: i64) -> i64 { x + 1 }
+
+fn main() {
+  const a = zero();
+  println!("{}", zero());
+  println!("{}", plain(a));
+}
