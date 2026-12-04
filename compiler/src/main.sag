@@ -6,6 +6,7 @@ pub mod cfg;
 pub mod codegen_c;
 pub mod diagnostics;
 pub mod driver;
+pub mod fmt;
 pub mod lexer;
 pub mod loader;
 pub mod nova {
@@ -37,6 +38,9 @@ fn usage() -> String {
     "  build    Compile a program to an executable",
     "  run      Compile and run a program (arguments after `--` go to the program)",
     "  check    Check a program without generating code",
+    "  fmt      Format files, or the `.sag` files of directories (default: `.`), as rustfmt;",
+    "           `--check` reports instead, `--stdout` prints, `--config-path <file>` chooses",
+    "           the `sagitariofmt.toml`",
     "  targets  List the targets `--target` accepts",
     "  lsp      Serve the language server protocol on stdin and stdout",
     "  help     Show this message",
@@ -67,6 +71,7 @@ enum Mode {
 
 enum Command {
   Compile(Mode, CompileOptions),
+  Fmt(fmt::Request),
   Targets,
   Lsp,
   Help,
@@ -95,6 +100,8 @@ fn parse_args(args: List<String>) -> Result<Command, String> {
     Ok(Command::Compile(Mode::Run, parse_compile_options(args, Mode::Run)?))
   } else if command == "check" {
     Ok(Command::Compile(Mode::Check, parse_compile_options(args, Mode::Check)?))
+  } else if command == "fmt" {
+    Ok(Command::Fmt(fmt::parse_request(args, 1, List::from(["."]))?))
   } else if command == "targets" {
     Ok(Command::Targets)
   } else if command == "lsp" {
@@ -407,6 +414,7 @@ fn execute(command: Command) -> i32 {
 
       0
     }
+    Command::Fmt(request) => fmt::run(request),
     Command::Lsp => lsp::run(),
     Command::Compile(mode, options) => match mode {
       Mode::Build => driver::build(options),

@@ -23,6 +23,9 @@ Support for the [Sagitario](https://github.com/Juanestban/sagitario) programming
   (module-level constants and statics with their types, the builtins, `assert` and `assert_eq` among them, and the built-in macros `include!`, `include_str!`, `include_bytes!`, `concat!`, `env!`, `print!`, `println!`, `eprint!`, `eprintln!`, `format!` and `macro_rules!`) and of types, the outline of a document (`Ctrl+Shift+O`), the constants of types included, and the colors of modules, functions,
   types and constants in paths, and of the macros with their `!`, built in or defined with `macro_rules!`, as rust-analyzer's `macro` tokens (semantic tokens). Inside the braces of format strings, as rust-analyzer does
   in Rust's, it also colors the variables, parameters, fields, methods and functions.
+- Formatting as `sag fmt`, the formatter of Sagitario, does it, with the nearest
+  `sagitariofmt.toml` (Format Document, `Shift+Alt+F`; set `"editor.formatOnSave": true` to
+  format on save), as rust-analyzer formats with rustfmt.
 - Syntax highlighting of `.sag` files: keywords, types, operators (the bitwise ones and shifts
   too, and the `...` of variadic C functions), the macros (`include_str!`, `println!`... and those of `macro_rules!`, whose `$name:kind` fragments are highlighted too) with the `{}` of the format strings of `println!`, `format!` and the others, numbers with their suffixes, the indices of tuples' elements (`pair.0`) and the names a tuple pattern declares
   (`const (q, r) = ...`), characters,

@@ -1,0 +1,19 @@
+exit: 0
+--- stdout
+// Consecutive `use` and `mod` declarations are sorted, and the names in braces.
+mod alpha;
+pub mod middle;
+mod zeta;
+
+use pkg::alpha::thing;
+use pkg::alpha::*;
+use pkg::middle::{self, Alpha, zeta};
+use std::fs;
+use std::path;
+
+// A blank line or a comment starts another group.
+use pkg::zeta::z;
+use std::env;
+
+fn main() {}
+--- stderr

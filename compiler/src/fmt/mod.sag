@@ -1,0 +1,1810 @@
+//! `sag fmt` and `nova fmt`: the formatter of Sagitario, as rustfmt, configured by
+//! `sagitariofmt.toml` (docs/adr/0118-the-formatter.md, docs/fmt.md).
+//!
+//! It works on the tokens and on what lies between them, which is whitespace and comments. It
+//! keeps the lines of the file and the comments, and rewrites the rest: the indentation, from
+//! the brackets that are open; the spaces between the tokens of a line; the blank lines and the
+//! line endings. A few edits keep the meaning: consecutive `use` and `mod` declarations are
+//! sorted, a list written one element per line ends with a comma, and `((x))` becomes `(x)`.
+//! Lines longer than `max_width` are broken at their operators, chains and brackets, and the
+//! file is written again until they fit or cannot be broken. Every result is checked: its tokens must be those intended, and the parser must not find more
+//! errors in it than in the file. Otherwise the file is left as it is.
+
+pub mod config;
+
+use pkg::ast::{MacroRules, TargetInfo};
+use pkg::diagnostics;
+use pkg::diagnostics::{Diagnostic, DiagnosticFormat, Diagnostics};
+use pkg::fmt::config::Config;
+use pkg::lexer;
+use pkg::lexer::{Token, TokenKind};
+use pkg::loader;
+use pkg::parser;
+use pkg::parser::Ids;
+use pkg::span::SourceMap;
+use std::fs;
+use std::path;
+
+/// Why a file was not formatted.
+pub enum FormatError {
+  /// The errors of the lexer: a file that does not lex is left as it is.
+  Invalid(List<Diagnostic>),
+  /// The result would not have meant what the file means: a bug of the formatter.
+  Internal(String),
+}
+
+/// What lies before a token: spaces, line endings and comments.
+enum Gap {
+  /// Spaces or tabs, as many as written.
+  Space(usize),
+  Newlines(usize),
+  /// `// ...` (without its line ending) or `/* ... */`.
+  Comment { text: String, line: bool },
+}
+
+/// A token, with its text and what lies before it.
+class Piece {
+  pub const kind: TokenKind;
+  pub const text: String;
+  pub var gap: List<Gap>;
+  /// Inside the rules of `macro_rules!`, whose spaces are kept as written.
+  pub var verbatim: bool;
+  /// A brace of a group of `use`, written without spaces inside: `use a::{b, c};`.
+  pub var tight: bool;
+  /// The first token of a line too long that has nowhere to break.
+  pub var unbreakable: bool;
+
+  pub fn new(self, kind: TokenKind, text: String, gap: List<Gap>) {
+    self.kind = kind;
+    self.text = text;
+    self.gap = gap;
+    self.verbatim = false;
+    self.tight = false;
+    self.unbreakable = false;
+  }
+}
+
+/// Formats `text`, the file `file` of a `SourceMap` (for the lexer's errors), found at `location`
+/// on disk if any.
+pub fn format(file: u32, location: Option<String>, text: String, config: Config) -> Result<String, FormatError> {
+  if config.disable_all_formatting {
+    return Ok(text);
+  }
+
+  // Breaking lines only adds line endings and commas; if the parser disagrees with the result
+  // anyway, the file is formatted with its lines as written.
+  match format_pass(file, location, text, config, true) {
+    Err(FormatError::Internal(_)) => format_pass(file, location, text, config, false),
+    other => other,
+  }
+}
+
+/// `format`, breaking the lines longer than `max_width` if `wrap`.
+fn format_pass(file: u32, location: Option<String>, text: String, config: Config, wrap: bool) -> Result<String, FormatError> {
+  const diagnostics = new Diagnostics();
+  const tokens = lexer::lex(file, text, diagnostics);
+
+  if diagnostics.has_errors() {
+    return Err(FormatError::Invalid(diagnostics.take()));
+  }
+
+  const errors = parse_errors(file, tokens, location);
+  const pieces: List<Piece> = new List();
+  var previous_end = 0usize;
+
+  for token in tokens {
+    if let TokenKind::Eof = token.kind {
+      break;
+    }
+
+    const start = token.span.start as usize;
+    const end = token.span.end as usize;
+
+    pieces.push(new Piece(token.kind, text.substring(start, end), gaps(text.substring(previous_end, start))));
+    previous_end = end;
+  }
+
+  const trailing = gaps(text.substring(previous_end, text.len()));
+
+  mark_verbatim(pieces);
+  mark_tight(pieces);
+
+  if config.reorder_imports {
+    reorder(pieces, "use");
+    sort_use_groups(pieces);
+  }
+
+  if config.reorder_modules {
+    reorder(pieces, "mod");
+  }
+
+  if config.remove_nested_parens {
+    remove_nested_parens(pieces);
+  }
+
+  trailing_commas(pieces, config.trailing_comma);
+
+  const newline = newline_of(config, text);
+  var renderer = new Renderer(config, newline);
+
+  renderer.render(pieces, trailing);
+
+  if wrap {
+    var rounds = 0usize;
+
+    while rounds < MAX_ROUNDS && break_long_lines(pieces, renderer, config) {
+      renderer = new Renderer(config, newline);
+      renderer.render(pieces, trailing);
+      rounds += 1;
+    }
+  }
+
+  var formatted = renderer.out.to_string();
+
+  if !config.insert_final_newline && !text.ends_with("\n") && formatted.ends_with(newline) {
+    formatted = formatted.substring(0, formatted.len() - newline.len());
+  }
+
+  verify(file, formatted, pieces, location, errors)?;
+
+  Ok(formatted)
+}
+
+/// The errors the parser finds in `tokens`.
+fn parse_errors(file: u32, tokens: List<Token>, location: Option<String>) -> usize {
+  const diagnostics = new Diagnostics();
+
+  parser::parse_module_from(file, tokens, new Ids(0), TargetInfo::host(), diagnostics, location, new Map<String, String>(), new List(), new Map<String, List<MacroRules>>());
+  diagnostics.error_count()
+}
+
+/// Checks that `formatted` has the tokens of `pieces`, and no more errors of the parser than
+/// the file had.
+fn verify(file: u32, formatted: String, pieces: List<Piece>, location: Option<String>, errors: usize) -> Result<(), FormatError> {
+  const diagnostics = new Diagnostics();
+  const tokens = lexer::lex(file, formatted, diagnostics);
+  var index = 0usize;
+
+  for token in tokens {
+    if let TokenKind::Eof = token.kind {
+      break;
+    }
+
+    const text = formatted.substring(token.span.start as usize, token.span.end as usize);
+
+    if index >= pieces.len() || pieces[index].text != text {
+      return Err(FormatError::Internal(`the formatted file has \`${text}\` where it should have \`${if index < pieces.len() { pieces[index].text } else { "nothing" }}\``));
+    }
+
+    index += 1;
+  }
+
+  if diagnostics.has_errors() || index != pieces.len() {
+    return Err(FormatError::Internal("the formatted file does not have the tokens of the file"));
+  }
+
+  if parse_errors(file, tokens, location) > errors {
+    return Err(FormatError::Internal("the formatted file does not parse as the file does"));
+  }
+
+  Ok(())
+}
+
+/// The pieces of the text between two tokens.
+fn gaps(text: String) -> List<Gap> {
+  const result: List<Gap> = new List();
+  const chars: List<char> = text.chars().collect();
+  var index = 0usize;
+
+  while index < chars.len() {
+    const c = chars[index];
+
+    if c == '\n' {
+      var count = 0usize;
+
+      while index < chars.len() && (chars[index] == '\n' || chars[index] == ' ' || chars[index] == '\t' || chars[index] == '\r') {
+        if chars[index] == '\n' {
+          count += 1;
+        }
+
+        index += 1;
+      }
+
+      result.push(Gap::Newlines(count));
+    } else if c == ' ' || c == '\t' || c == '\r' {
+      var width = 0usize;
+
+      while index < chars.len() && (chars[index] == ' ' || chars[index] == '\t' || chars[index] == '\r') {
+        width += 1;
+        index += 1;
+      }
+
+      result.push(Gap::Space(width));
+    } else if c == '/' && index + 1 < chars.len() && chars[index + 1] == '/' {
+      const comment = new StringBuilder();
+
+      while index < chars.len() && chars[index] != '\n' {
+        comment.append_char(chars[index]);
+        index += 1;
+      }
+
+      result.push(Gap::Comment { text: comment.to_string().trim_end(), line: true });
+    } else if c == '/' && index + 1 < chars.len() && chars[index + 1] == '*' {
+      const comment = new StringBuilder();
+      var depth = 0usize;
+
+      while index < chars.len() {
+        if chars[index] == '/' && index + 1 < chars.len() && chars[index + 1] == '*' {
+          depth += 1;
+          comment.append("/*");
+          index += 2;
+        } else if chars[index] == '*' && index + 1 < chars.len() && chars[index + 1] == '/' {
+          comment.append("*/");
+          index += 2;
+          depth -= 1;
+
+          if depth == 0 {
+            break;
+          }
+        } else {
+          comment.append_char(chars[index]);
+          index += 1;
+        }
+      }
+
+      result.push(Gap::Comment { text: comment.to_string(), line: false });
+    } else {
+      // Nothing else lies between tokens; whatever it is, it is kept.
+      result.push(Gap::Comment { text: `${c}`, line: false });
+      index += 1;
+    }
+  }
+
+  result
+}
+
+// ---- The kinds of tokens ----
+
+fn punct(piece: Piece) -> String {
+  match piece.kind {
+    TokenKind::Punct(text) => text,
+    _ => "",
+  }
+}
+
+fn keyword(piece: Piece) -> String {
+  match piece.kind {
+    TokenKind::Keyword(text) => text,
+    _ => "",
+  }
+}
+
+fn is_ident(piece: Piece) -> bool {
+  match piece.kind {
+    TokenKind::Ident(_) => true,
+    _ => false,
+  }
+}
+
+fn is_literal(piece: Piece) -> bool {
+  match piece.kind {
+    TokenKind::Int { .. } | TokenKind::Float { .. } | TokenKind::Str(_) | TokenKind::Char(_) | TokenKind::Template(_) | TokenKind::FormatArgs(_) => true,
+    _ => false,
+  }
+}
+
+fn is_opener(piece: Piece) -> bool {
+  const text = punct(piece);
+
+  text == "(" || text == "[" || text == "{"
+}
+
+fn is_closer(piece: Piece) -> bool {
+  const text = punct(piece);
+
+  text == ")" || text == "]" || text == "}"
+}
+
+/// The value a range may start or end with.
+fn is_operand(piece: Piece) -> bool {
+  (is_ident(piece) && piece.text != "mut") || is_literal(piece) || punct(piece) == ")" || punct(piece) == "]" || keyword(piece) == "self"
+}
+
+/// Operators always written with a space on each side.
+const SPACED: String = "= == != <= >= += -= *= /= %= &= |= ^= <<= >>= || => -> + / % ^ | <<";
+
+/// The statements whose block follows a condition.
+const CONTROL: String = "if while for match";
+
+/// Operators that are also prefixes: `-a`, `*p`, `&x`, `&&x`.
+const UNARY: String = "- * & &&";
+
+/// Operators whose spaces depend on what they are, `a < b` or `List<T>`: kept as written.
+const AMBIGUOUS: String = "< >";
+
+/// Tokens that end a line whose statement continues on the next one.
+const CONTINUES: String = "= += -= *= /= %= &= |= ^= <<= >>= == != <= >= && || => -> + - * / % | & ^ <<";
+
+/// Tokens that start a line continuing the statement of the one before.
+const CONTINUING: String = ". && || + | -> => ;";
+
+/// The index of the token that closes the bracket at `open`.
+fn closing(pieces: List<Piece>, open: usize) -> Option<usize> {
+  var depth = 0usize;
+  var index = open;
+
+  while index < pieces.len() {
+    if is_opener(pieces[index]) {
+      depth += 1;
+    } else if is_closer(pieces[index]) {
+      if depth == 0 {
+        return None;
+      }
+
+      depth -= 1;
+
+      if depth == 0 {
+        return Some(index);
+      }
+    }
+
+    index += 1;
+  }
+
+  None
+}
+
+/// Whether there is a line ending before `piece`.
+fn starts_line(piece: Piece) -> bool {
+  for gap in piece.gap {
+    if let Gap::Newlines(_) = gap {
+      return true;
+    }
+  }
+
+  false
+}
+
+/// Whether there is only one line ending before `piece`, and no comment.
+fn single_newline(piece: Piece) -> bool {
+  piece.gap.len() == 1 && match piece.gap[0] {
+    Gap::Newlines(count) => count == 1,
+    _ => false,
+  }
+}
+
+/// Whether there is a comment before `piece`.
+fn has_comment(piece: Piece) -> bool {
+  for gap in piece.gap {
+    if let Gap::Comment { .. } = gap {
+      return true;
+    }
+  }
+
+  false
+}
+
+/// Puts `replacement` in place of `pieces[from..to]`.
+fn splice(pieces: List<Piece>, from: usize, to: usize, replacement: List<Piece>) {
+  const rest = pieces.split_off(to);
+
+  pieces.truncate(from);
+  pieces.extend(replacement.iter());
+  pieces.extend(rest.iter());
+}
+
+// ---- Edits ----
+
+/// Marks the rules of every `macro_rules!`, whose tokens are not expressions.
+fn mark_verbatim(pieces: List<Piece>) {
+  var index = 0usize;
+
+  while index + 3 < pieces.len() {
+    const at = pieces[index];
+
+    if is_ident(at) && at.text == "macro_rules" && punct(pieces[index + 1]) == "!" && is_ident(pieces[index + 2]) && is_opener(pieces[index + 3]) {
+      if let Some(close) = closing(pieces, index + 3) {
+        for inner in (index + 4)..close {
+          pieces[inner].verbatim = true;
+        }
+
+        index = close;
+      }
+    }
+
+    index += 1;
+  }
+}
+
+/// Marks the braces of the groups of `use`, those after `::`.
+fn mark_tight(pieces: List<Piece>) {
+  for index in 1..pieces.len() {
+    if punct(pieces[index]) == "{" && punct(pieces[index - 1]) == "::" {
+      if let Some(close) = closing(pieces, index) {
+        pieces[index].tight = true;
+        pieces[close].tight = true;
+      }
+    }
+  }
+}
+
+/// The index of the `;` that ends the declaration `keyword` (`use` or `mod name`) starting at
+/// `at`, with its visibility, if one starts there at the start of a line.
+fn declaration_end(pieces: List<Piece>, at: usize, keyword_text: String) -> Option<usize> {
+  if at > 0 {
+    const before = punct(pieces[at - 1]);
+
+    if before != ";" && before != "{" && before != "}" {
+      return None;
+    }
+  }
+
+  var index = at;
+
+  if keyword(pieces[index]) == "pub" {
+    index += 1;
+
+    // `pub(pkg)`
+    if index < pieces.len() && punct(pieces[index]) == "(" {
+      index = closing(pieces, index)? + 1;
+    }
+  }
+
+  if index >= pieces.len() || keyword(pieces[index]) != keyword_text || pieces[index].verbatim {
+    return None;
+  }
+
+  if keyword_text == "mod" {
+    if index + 2 < pieces.len() && is_ident(pieces[index + 1]) && punct(pieces[index + 2]) == ";" {
+      return Some(index + 2);
+    }
+
+    return None;
+  }
+
+  var depth = 0usize;
+
+  while index < pieces.len() {
+    if is_opener(pieces[index]) {
+      depth += 1;
+    } else if is_closer(pieces[index]) {
+      if depth == 0 {
+        return None;
+      }
+
+      depth -= 1;
+    } else if depth == 0 && punct(pieces[index]) == ";" {
+      return Some(index);
+    }
+
+    index += 1;
+  }
+
+  None
+}
+
+/// What declarations are sorted by: their tokens after the keyword.
+fn sort_key(pieces: List<Piece>, from: usize, to: usize) -> String {
+  const key = new StringBuilder();
+  var started = false;
+
+  for index in from..to {
+    if started {
+      // As rustfmt: `use a::b;` before `use a::*;` before `use a::{b, c};`.
+      const text = pieces[index].text;
+
+      key.append(if text == "{" { "~~" } else if text == "*" { "~" } else { text });
+      key.append(" ");
+    } else if keyword(pieces[index]) == "use" || keyword(pieces[index]) == "mod" {
+      started = true;
+    }
+  }
+
+  key.to_string()
+}
+
+/// Sorts each run of `use` (or `mod name;`) declarations written on consecutive lines, as
+/// rustfmt's `reorder_imports` and `reorder_modules`. A blank line or a comment ends a run.
+fn reorder(pieces: List<Piece>, keyword_text: String) {
+  var index = 0usize;
+
+  while index < pieces.len() {
+    const end = match declaration_end(pieces, index, keyword_text) {
+      Some(found) => found,
+      None => {
+        index += 1;
+        continue;
+      }
+    };
+    const starts = List::from([index]);
+    const ends = List::from([end]);
+    var next = end + 1;
+
+    while next < pieces.len() && single_newline(pieces[next]) {
+      match declaration_end(pieces, next, keyword_text) {
+        Some(found) => {
+          starts.push(next);
+          ends.push(found);
+          next = found + 1;
+        }
+        None => break,
+      }
+    }
+
+    if starts.len() > 1 {
+      const keys: List<String> = new List();
+      const order: List<usize> = new List();
+
+      for run in 0..starts.len() {
+        keys.push(sort_key(pieces, starts[run], ends[run]));
+        order.push(run);
+      }
+
+      order.sort_by((a, b) => keys[a].compare(keys[b]));
+
+      // Each place keeps what was before it, such as the comments that start the file.
+      const gaps_by_slot: List<List<Gap>> = new List();
+
+      for slot in 0..starts.len() {
+        gaps_by_slot.push(pieces[starts[slot]].gap);
+      }
+
+      const replacement: List<Piece> = new List();
+
+      for slot in 0..order.len() {
+        const run = order[slot];
+
+        pieces[starts[run]].gap = gaps_by_slot[slot];
+
+        for at in starts[run]..(ends[run] + 1) {
+          replacement.push(pieces[at]);
+        }
+      }
+
+      splice(pieces, starts[0], ends[ends.len() - 1] + 1, replacement);
+    }
+
+    index = next;
+  }
+}
+
+/// Sorts the names in the braces of each `use` written on one line, `self` first, as rustfmt.
+fn sort_use_groups(pieces: List<Piece>) {
+  var index = 0usize;
+
+  while index < pieces.len() {
+    if let Some(end) = declaration_end(pieces, index, "use") {
+      var at = index;
+
+      while at < end {
+        if punct(pieces[at]) == "{" {
+          if let Some(close) = closing(pieces, at) {
+            sort_group(pieces, at, close);
+          }
+        }
+
+        at += 1;
+      }
+
+      index = end + 1;
+    } else {
+      index += 1;
+    }
+  }
+}
+
+/// Sorts the names of the `{ ... }` of a `use` between `open` and `close`, when it is on one line.
+fn sort_group(pieces: List<Piece>, open: usize, close: usize) {
+  for at in (open + 1)..(close + 1) {
+    if starts_line(pieces[at]) || has_comment(pieces[at]) {
+      return;
+    }
+  }
+
+  // The names, split at the commas outside nested braces.
+  const items: List<List<Piece>> = new List();
+  var current: List<Piece> = new List();
+  var depth = 0usize;
+
+  for at in (open + 1)..close {
+    const piece = pieces[at];
+
+    if is_opener(piece) {
+      depth += 1;
+    } else if is_closer(piece) {
+      depth -= 1;
+    }
+
+    if depth == 0 && punct(piece) == "," {
+      items.push(current);
+      current = new List();
+    } else {
+      current.push(piece);
+    }
+  }
+
+  if !current.is_empty() {
+    items.push(current);
+  }
+
+  if items.len() < 2 {
+    return;
+  }
+
+  const keys: List<String> = new List();
+  const order: List<usize> = new List();
+
+  for item in 0..items.len() {
+    const key = new StringBuilder();
+
+    for piece in items[item] {
+      key.append(piece.text);
+    }
+
+    // `self` sorts first.
+    keys.push(if key.to_string() == "self" { "" } else { key.to_string() });
+    order.push(item);
+  }
+
+  order.sort_by((a, b) => keys[a].compare(keys[b]));
+
+  const replacement: List<Piece> = new List();
+
+  for slot in 0..order.len() {
+    const item = items[order[slot]];
+
+    if slot > 0 {
+      replacement.push(new Piece(TokenKind::Punct(","), ",", new List()));
+    }
+
+    for position in 0..item.len() {
+      if position == 0 {
+        item[position].gap = if slot == 0 { new List() } else { List::from([Gap::Space(1)]) };
+      }
+
+      replacement.push(item[position]);
+    }
+  }
+
+  // A trailing comma on one line goes.
+  splice(pieces, open + 1, close, replacement);
+}
+
+/// `((x))` becomes `(x)` where the outer parentheses only group: not a call, a pattern or a
+/// macro's arguments.
+fn remove_nested_parens(pieces: List<Piece>) {
+  var index = 0usize;
+
+  while index + 1 < pieces.len() {
+    const removable = punct(pieces[index]) == "(" && punct(pieces[index + 1]) == "(" && !pieces[index].verbatim && !has_comment(pieces[index + 1]);
+
+    if removable {
+      const grouping = if index == 0 {
+        true
+      } else {
+        const before = pieces[index - 1];
+        const text = punct(before);
+
+        !(is_ident(before) || is_literal(before) || text == ")" || text == "]" || text == ">" || text == "!" || text == "?" || keyword(before) == "fn")
+      };
+      const inner = closing(pieces, index + 1);
+      const outer = closing(pieces, index);
+
+      if grouping {
+        if let Some(inner_close) = inner {
+          if let Some(outer_close) = outer {
+            if outer_close == inner_close + 1 && !has_comment(pieces[outer_close]) {
+              pieces[index + 1].gap = pieces[index].gap;
+              pieces.remove(outer_close);
+              pieces.remove(index);
+              continue;
+            }
+          }
+        }
+      }
+    }
+
+    index += 1;
+  }
+}
+
+/// The commas of the lists written one element per line: added before the closing bracket
+/// (`Vertical`) or taken away (`Never`); a list on one line ends without one. Braces, which are
+/// also blocks, and macros' arguments, whose rules decide, are left as written.
+fn trailing_commas(pieces: List<Piece>, mode: String) {
+  var index = 0usize;
+
+  while index < pieces.len() {
+    const piece = pieces[index];
+    const text = punct(piece);
+
+    if (text == "(" || text == "[") && !piece.verbatim && !(index > 0 && punct(pieces[index - 1]) == "!") {
+      if let Some(close) = closing(pieces, index) {
+        if close > index + 1 {
+          var commas = 0usize;
+          var depth = 0usize;
+
+          for at in (index + 1)..close {
+            if is_opener(pieces[at]) {
+              depth += 1;
+            } else if is_closer(pieces[at]) {
+              depth -= 1;
+            } else if depth == 0 && punct(pieces[at]) == "," {
+              commas += 1;
+            }
+          }
+
+          const last = close - 1;
+          const ends_with_comma = punct(pieces[last]) == ",";
+
+          if !starts_line(pieces[close]) {
+            // `[1, 2,]` on one line loses its comma; `(x,)` is an error, reported as written.
+            if ends_with_comma && (text == "[" || commas > 1) && !has_comment(pieces[close]) {
+              pieces.remove(last);
+            }
+          } else if mode == "Vertical" && commas > 0 && !ends_with_comma && last != index {
+            pieces.insert(close, new Piece(TokenKind::Punct(","), ",", new List()));
+          } else if mode == "Never" && ends_with_comma && commas > 1 && !has_comment(pieces[last]) {
+            pieces.remove(last);
+          }
+        }
+      }
+    }
+
+    index += 1;
+  }
+}
+
+// ---- Breaking long lines ----
+
+/// The renderings a file is written again at most, after breaking its long lines each time.
+const MAX_ROUNDS: usize = 64;
+
+/// Breaks the lines longer than `max_width` that can be broken, as rustfmt: before the `&&`
+/// and `||` of their expression, else before each call of a chain of calls, else the outermost
+/// lists and blocks that open and close on them, one element per line. Whether a line was
+/// broken: the new lines may need breaking again.
+fn break_long_lines(pieces: List<Piece>, renderer: Renderer, config: Config) -> bool {
+  // The lines are those of the rendering; they are broken from the last, so that the commas
+  // added move only the pieces of lines already broken.
+  const lines = renderer.lines;
+  const columns = renderer.columns;
+  const starts: List<usize> = new List();
+  const ends: List<usize> = new List();
+  var start = 0usize;
+
+  while start < pieces.len() {
+    var end = start + 1;
+
+    while end < pieces.len() && lines[end] == lines[start] {
+      end += 1;
+    }
+
+    var width = 0usize;
+
+    for index in start..end {
+      const right = columns[index] + pieces[index].text.chars().count();
+
+      if right > width {
+        width = right;
+      }
+    }
+
+    if width > config.max_width && !pieces[start].unbreakable {
+      starts.push(start);
+      ends.push(end);
+    }
+
+    start = end;
+  }
+
+  var broke = false;
+  var at = starts.len();
+
+  while at > 0 {
+    at -= 1;
+
+    if break_line(pieces, starts[at], ends[at], columns, config) {
+      broke = true;
+    } else {
+      pieces[starts[at]].unbreakable = true;
+    }
+  }
+
+  broke
+}
+
+/// The depth of each piece of `pieces[start..end]` in the brackets opened on the line.
+fn depths(pieces: List<Piece>, start: usize, end: usize) -> List<usize> {
+  const result: List<usize> = new List();
+  var depth = 0usize;
+
+  for index in start..end {
+    if is_closer(pieces[index]) && depth > 0 {
+      depth -= 1;
+    }
+
+    result.push(depth);
+
+    if is_opener(pieces[index]) {
+      depth += 1;
+    }
+  }
+
+  result
+}
+
+/// Puts `pieces[index]` at the start of a line, unless a comment is before it.
+fn line_before(pieces: List<Piece>, index: usize) -> bool {
+  if has_comment(pieces[index]) {
+    return false;
+  }
+
+  pieces[index].gap = List::from([Gap::Newlines(1)]);
+  true
+}
+
+/// Breaks the line `pieces[start..end]`, whose pieces start at `columns`; whether it could.
+fn break_line(pieces: List<Piece>, start: usize, end: usize, columns: List<usize>, config: Config) -> bool {
+  // Attributes are written on one line.
+  if punct(pieces[start]) == "@" {
+    return false;
+  }
+
+  const depth = depths(pieces, start, end);
+  var broke = false;
+
+  // `a && b || c`: before each operator at the top of the line.
+  for index in (start + 1)..end {
+    const text = punct(pieces[index]);
+
+    if depth[index - start] == 0 && (text == "&&" || text == "||") && is_binary(pieces, index) && !pieces[index].verbatim {
+      broke = line_before(pieces, index) || broke;
+    }
+  }
+
+  if broke {
+    // The block of an `if` whose condition was broken: `if a && b { c }`. From the last, as a
+    // comma added moves what follows.
+    var index = end;
+
+    while index > start {
+      index -= 1;
+
+      if depth[index - start] == 0 && punct(pieces[index]) == "{" && !pieces[index].tight && !pieces[index].verbatim {
+        if let Some(close) = closing(pieces, index) {
+          if close < end && close > index + 1 {
+            break_list(pieces, index, close, config);
+          }
+        }
+      }
+    }
+
+    return true;
+  }
+
+  // `a.b().c()`: before each call of the chain at the top of the line.
+  const calls: List<usize> = new List();
+
+  for index in (start + 1)..end {
+    if depth[index - start] == 0 && punct(pieces[index]) == "." && index + 2 < end && is_ident(pieces[index + 1]) && punct(pieces[index + 2]) == "(" && !pieces[index].verbatim {
+      calls.push(index);
+    }
+  }
+
+  if calls.len() >= 2 {
+    for index in calls {
+      broke = line_before(pieces, index) || broke;
+    }
+
+    if broke {
+      return true;
+    }
+  }
+
+  // The lists and blocks that open and close on the line, the outermost first.
+  const opens: List<usize> = new List();
+  const closes: List<usize> = new List();
+  var lowest = usize::MAX;
+
+  for index in start..end {
+    const piece = pieces[index];
+
+    if !is_opener(piece) || piece.verbatim {
+      continue;
+    }
+
+    const close = match closing(pieces, index) {
+      Some(found) => found,
+      None => continue,
+    };
+
+    if close >= end || close == index + 1 {
+      continue;
+    }
+
+    // `a[i]` is no list.
+    if punct(piece) == "[" && separators(pieces, index, close, ",").is_empty() {
+      continue;
+    }
+
+    opens.push(index);
+    closes.push(close);
+
+    if depth[index - start] < lowest {
+      lowest = depth[index - start];
+    }
+  }
+
+  if opens.is_empty() {
+    return false;
+  }
+
+  // `f(g([a, b]))` breaks the innermost list, `f(g([` staying together, as rustfmt: a list of
+  // one element that ends with a bracket is left to the list inside it, if one can break.
+  const outer: List<usize> = new List();
+  const inner: List<usize> = new List();
+
+  for slot in 0..opens.len() {
+    const open = opens[slot];
+    const close = closes[slot];
+    const wraps = punct(pieces[open]) != "{" && separators(pieces, open, close, ",").is_empty() && is_closer(pieces[close - 1]);
+
+    if wraps {
+      outer.push(slot);
+    } else {
+      inner.push(slot);
+    }
+  }
+
+  if !outer.is_empty() && !inner.is_empty() {
+    const kept_opens: List<usize> = new List();
+    const kept_closes: List<usize> = new List();
+
+    lowest = usize::MAX;
+
+    for slot in inner {
+      kept_opens.push(opens[slot]);
+      kept_closes.push(closes[slot]);
+
+      if depth[opens[slot] - start] < lowest {
+        lowest = depth[opens[slot] - start];
+      }
+    }
+
+    opens.clear();
+    closes.clear();
+    opens.extend(kept_opens.iter());
+    closes.extend(kept_closes.iter());
+  }
+
+  // Every block at that depth, as `if a { b } else { c }`; else the list that crosses the width,
+  // or the last one.
+  const chosen: List<usize> = new List();
+
+  for slot in 0..opens.len() {
+    if depth[opens[slot] - start] == lowest && punct(pieces[opens[slot]]) == "{" && !pieces[opens[slot]].tight {
+      chosen.push(slot);
+    }
+  }
+
+  if chosen.is_empty() {
+    var pick: Option<usize> = None;
+
+    for slot in 0..opens.len() {
+      if depth[opens[slot] - start] == lowest {
+        if pick.is_none() || columns[opens[slot]] <= config.max_width {
+          pick = Some(slot);
+        }
+      }
+    }
+
+    if let Some(slot) = pick {
+      chosen.push(slot);
+    }
+  }
+
+  // From the last, as a comma added moves what follows.
+  var at = chosen.len();
+
+  while at > 0 {
+    at -= 1;
+    broke = break_list(pieces, opens[chosen[at]], closes[chosen[at]], config) || broke;
+  }
+
+  broke
+}
+
+/// The indices of the `separator`s of the list between `open` and `close`, outside nested
+/// brackets.
+fn separators(pieces: List<Piece>, open: usize, close: usize, separator: String) -> List<usize> {
+  const found: List<usize> = new List();
+  var depth = 0usize;
+  // The `<...>` of generics, `Map<K, V>`: a `<` written right after a name.
+  var angles = 0usize;
+
+  for index in (open + 1)..close {
+    const text = punct(pieces[index]);
+
+    if is_opener(pieces[index]) {
+      depth += 1;
+    } else if is_closer(pieces[index]) {
+      depth -= 1;
+    } else if text == "<" && pieces[index].gap.is_empty() && (is_ident(pieces[index - 1]) || punct(pieces[index - 1]) == "::") {
+      angles += 1;
+    } else if text == ">" && angles > 0 {
+      angles -= 1;
+    } else if depth == 0 && angles == 0 && text == separator {
+      found.push(index);
+    }
+  }
+
+  found
+}
+
+/// Writes the list or block between `open` and `close` one element, or statement, per line.
+fn break_list(pieces: List<Piece>, open: usize, close: usize, config: Config) -> bool {
+  const commas = separators(pieces, open, close, ",");
+  const semicolons = separators(pieces, open, close, ";");
+  const points = List::from([open + 1]);
+
+  for comma in commas {
+    points.push(comma + 1);
+  }
+
+  for semicolon in semicolons {
+    points.push(semicolon + 1);
+  }
+
+  points.push(close);
+
+  for point in points {
+    if point <= close && has_comment(pieces[point]) {
+      return false;
+    }
+  }
+
+  for point in points {
+    if point <= close {
+      pieces[point].gap = List::from([Gap::Newlines(1)]);
+    }
+  }
+
+  // The last element of a call, an array, a struct, a `match` or a group of `use` ends with a
+  // comma, as the others; but not in the arguments of a macro, whose rules decide, nor in `(a)`,
+  // which would become a tuple.
+  const text = punct(pieces[open]);
+  const before = if open > 0 { Some(pieces[open - 1]) } else { None };
+  const macro_call = match before {
+    Some(found) => punct(found) == "!",
+    None => false,
+  };
+  const call = match before {
+    Some(found) => is_ident(found) || punct(found) == ">" || punct(found) == ")" || punct(found) == "]" || keyword(found) == "Self",
+    None => false,
+  };
+  const list = text == "[" || (text == "(" && (call || !commas.is_empty())) || (text == "{" && !commas.is_empty() && semicolons.is_empty());
+
+  // `Name { a, .. }`: nothing follows the rest of a pattern.
+  if config.trailing_comma == "Vertical" && list && !macro_call && punct(pieces[close - 1]) != "," && punct(pieces[close - 1]) != ".." {
+    pieces.insert(close, new Piece(TokenKind::Punct(","), ",", List::from([])));
+    pieces[close + 1].gap = List::from([Gap::Newlines(1)]);
+  }
+
+  true
+}
+
+// ---- Writing ----
+
+/// A bracket that is open where the formatter writes.
+struct Open {
+  pub close: String;
+  /// The indentation of the line it is on.
+  pub base: usize;
+  /// The indentation of the lines inside it.
+  pub content: usize;
+  /// The line it is on.
+  pub line: usize;
+}
+
+/// The line ending of the result.
+fn newline_of(config: Config, text: String) -> String {
+  const style = config.newline_style;
+
+  if style == "Windows" || (style == "Native" && loader::windows()) {
+    return "\r\n";
+  }
+
+  if style == "Auto" {
+    if let Some(at) = text.find("\n") {
+      if at > 0 && text.substring(at - 1, at) == "\r" {
+        return "\r\n";
+      }
+    }
+  }
+
+  "\n"
+}
+
+/// Writes the pieces as text.
+class Renderer {
+  pub const out: StringBuilder;
+  prv const config: Config;
+  prv const newline: String;
+  prv const open: List<Open>;
+  /// The line being written, and its indentation.
+  prv var line: usize;
+  prv var level: usize;
+  /// Whether nothing has been written yet.
+  prv var empty: bool;
+  /// Whether the predicates of a `where` are being written.
+  prv var in_where: bool;
+  /// Whether the line being written continues the statement of the one before.
+  prv var continued: bool;
+  /// The keyword that starts the statement being written, as `if`, and the brackets open there.
+  prv var statement: String;
+  prv var statement_depth: usize;
+  /// Whether the last thing written is a bracket that opens.
+  prv var after_opener: bool;
+  /// The last token written.
+  prv var last: Option<Piece>;
+  /// The line and the column, in characters, where each piece starts.
+  pub const lines: List<usize>;
+  pub const columns: List<usize>;
+  prv var column: usize;
+
+  pub fn new(self, config: Config, newline: String) {
+    self.out = new StringBuilder();
+    self.config = config;
+    self.newline = newline;
+    self.open = new List();
+    self.line = 0;
+    self.level = 0;
+    self.empty = true;
+    self.continued = false;
+    self.statement = "";
+    self.statement_depth = 0;
+    self.in_where = false;
+    self.after_opener = false;
+    self.last = None;
+    self.lines = new List();
+    self.columns = new List();
+    self.column = 0;
+  }
+
+  prv fn write(self, text: String) {
+    self.out.append(text);
+
+    match text.rfind("\n") {
+      Some(at) => {
+        self.column = text.substring(at + 1, text.len()).chars().count();
+      }
+      None => {
+        self.column += text.chars().count();
+      }
+    }
+  }
+
+  pub fn render(self, pieces: List<Piece>, trailing: List<Gap>) {
+    for index in 0..pieces.len() {
+      const piece = pieces[index];
+      var pending = self.gap(piece.gap, is_closer(piece));
+
+      // The `}` of a block written on several lines goes on a line of its own.
+      if punct(piece) == "}" && pending.newlines == 0 && !piece.verbatim && !piece.tight {
+        if let Some(top) = self.open.last() {
+          if top.close == "}" && top.line != self.line {
+            pending = Pending { newlines: 1, space: false, after_comment: false };
+          }
+        }
+      }
+
+      // The `{` of an `if`, `while`, `for` or `match` whose condition takes several lines goes
+      // on a line of its own, as rustfmt writes it.
+      if punct(piece) == "{" && pending.newlines == 0 && self.continued && self.open.len() == self.statement_depth && CONTROL.split(" ").contains(self.statement) && !piece.verbatim {
+        if index + 1 < pieces.len() && starts_line(pieces[index + 1]) {
+          pending = Pending { newlines: 1, space: false, after_comment: false };
+        }
+      }
+
+      if self.empty {
+        self.empty = false;
+      } else if pending.newlines > 0 {
+        self.breaks(pending.newlines, is_closer(piece));
+
+        const level = self.line_level(pieces, index);
+
+        self.continued = !is_closer(piece) && level > (match self.open.last() {
+          Some(top) => top.content,
+          None => 0,
+        });
+
+        if !self.continued {
+          self.statement = keyword(piece);
+          self.statement_depth = self.open.len();
+        }
+        self.indent(level);
+      } else if pending.after_comment || (index > 0 && space_between(pieces, index, pending.space, self.config)) {
+        self.write(" ");
+      }
+
+      self.lines.push(self.line);
+      self.columns.push(self.column);
+      self.write(piece.text);
+      self.line += piece.text.split("\n").len() - 1;
+      self.after_opener = is_opener(piece);
+
+      if keyword(piece) == "where" {
+        self.in_where = true;
+      } else if punct(piece) == "{" || punct(piece) == ";" {
+        self.in_where = false;
+      }
+
+      self.track(piece);
+      self.last = Some(piece);
+    }
+
+    const pending = self.gap(trailing, false);
+
+    // The file ends with one line ending.
+    if !self.empty || pending.newlines > 0 {
+      self.write(self.newline);
+    }
+  }
+
+  /// Writes the comments of a gap; what is left to write before the token that follows.
+  prv fn gap(self, gaps: List<Gap>, before_closer: bool) -> Pending {
+    var newlines = 0usize;
+    var space = false;
+    var spaces = 0usize;
+    var after_comment = false;
+    // A line comment was written last: its line ends before the next token.
+    var line_open = false;
+
+    for gap in gaps {
+      match gap {
+        Gap::Space(width) => {
+          space = true;
+          spaces = width;
+        }
+        Gap::Newlines(count) => {
+          newlines += count;
+        }
+        Gap::Comment { text, line } => {
+          if self.empty {
+            self.empty = false;
+          } else if newlines == 0 {
+            // At the end of the line of the token before, where it was.
+            self.write(" ".repeat(if spaces > 0 { spaces } else { 1 }));
+          } else {
+            self.breaks(newlines, false);
+
+            const inside = match self.open.last() {
+              Some(top) => top.content,
+              None => 0,
+            };
+
+            self.indent(inside);
+          }
+
+          self.write(text);
+          self.after_opener = false;
+          newlines = 0;
+          space = false;
+          spaces = 0;
+          after_comment = !line;
+          line_open = line;
+        }
+      }
+    }
+
+    if line_open && newlines == 0 {
+      newlines = 1;
+    }
+
+    // The blank lines kept before a closing bracket are none.
+    if before_closer && newlines > 1 {
+      newlines = 1;
+    }
+
+    Pending { newlines: newlines, space: space, after_comment: after_comment }
+  }
+
+  /// Ends the line, with the blank lines kept of `count` line endings.
+  prv fn breaks(self, count: usize, before_closer: bool) {
+    var blank = count - 1;
+
+    if blank > self.config.blank_lines_upper_bound {
+      blank = self.config.blank_lines_upper_bound;
+    }
+
+    // No blank line opens or closes a block.
+    if self.after_opener || before_closer {
+      blank = 0;
+    }
+
+    for _ in 0..(blank + 1) {
+      self.write(self.newline);
+    }
+
+    self.line += blank + 1;
+  }
+
+  prv fn indent(self, level: usize) {
+    self.level = level;
+
+    if self.config.hard_tabs {
+      self.write("\t".repeat(level));
+    } else {
+      self.write(" ".repeat(level * self.config.tab_spaces));
+    }
+  }
+
+  /// The indentation of the line `pieces[index]` starts: that of the line of the bracket it
+  /// closes, or one more than the bracket it is in, and one more again when it continues the
+  /// statement of the line before.
+  prv fn line_level(self, pieces: List<Piece>, index: usize) -> usize {
+    const piece = pieces[index];
+
+    if is_closer(piece) {
+      return match self.open.last() {
+        Some(top) => top.base,
+        None => 0,
+      };
+    }
+
+    var level = match self.open.last() {
+      Some(top) => top.content,
+      None => 0,
+    };
+
+    // The predicates of `where`, but the `{` that ends them.
+    if self.in_where && punct(piece) != "{" {
+      return level + 1;
+    }
+
+    const before = match self.last {
+      Some(found) => found,
+      None => return level,
+    };
+    const starts = punct(piece);
+    const ends = punct(before);
+    const continues = (!starts.is_empty() && CONTINUING.split(" ").contains(starts)) || (!ends.is_empty() && CONTINUES.split(" ").contains(ends)) || keyword(piece) == "as";
+
+    if continues && !is_opener(before) && ends != "," && ends != ";" {
+      level += 1;
+    }
+
+    level
+  }
+
+  /// Keeps the brackets open after `piece`.
+  prv fn track(self, piece: Piece) {
+    const text = punct(piece);
+
+    if is_opener(piece) {
+      const close = if text == "(" { ")" } else if text == "[" { "]" } else { "}" };
+      // Brackets opened on one line indent what follows once.
+      var base = self.level;
+      var content = match self.open.last() {
+        Some(top) => if top.line == self.line { top.content } else { self.level + 1 },
+        None => self.level + 1,
+      };
+
+      // The block of a condition that continues on another line is that of its statement.
+      if text == "{" && self.continued && self.level > 0 {
+        base = self.level - 1;
+        content = self.level;
+      }
+
+      self.open.push(Open { close: close, base: base, content: content, line: self.line });
+    } else if is_closer(piece) {
+      if let Some(top) = self.open.last() {
+        if top.close == text {
+          self.open.pop();
+        }
+      }
+    }
+  }
+}
+
+/// What a gap leaves to write before its token.
+struct Pending {
+  pub newlines: usize;
+  pub space: bool;
+  /// A block comment was written on the line.
+  pub after_comment: bool;
+}
+
+/// Whether the `-`, `*`, `&` or `&&` at `index` is a binary operator: it follows an operand.
+fn is_binary(pieces: List<Piece>, index: usize) -> bool {
+  index > 0 && (is_operand(pieces[index - 1]) || punct(pieces[index - 1]) == "?")
+}
+
+/// Whether the `>` at `index` starts a shift `a >> b`: another `>` follows it, and operands are
+/// on both sides.
+fn is_shift(pieces: List<Piece>, index: usize) -> bool {
+  index > 0 && index + 2 < pieces.len() && punct(pieces[index]) == ">" && punct(pieces[index + 1]) == ">" && pieces[index + 1].gap.is_empty()
+    && is_operand(pieces[index - 1]) && (is_number(pieces[index + 2]) || (!pieces[index].gap.is_empty() && (is_operand(pieces[index + 2]) || punct(pieces[index + 2]) == "(")))
+}
+
+fn is_number(piece: Piece) -> bool {
+  match piece.kind {
+    TokenKind::Int { .. } | TokenKind::Float { .. } => true,
+    _ => false,
+  }
+}
+
+/// Whether a space goes between `pieces[index - 1]` and `pieces[index]` on one line; `written`
+/// is whether the file has one.
+fn space_between(pieces: List<Piece>, index: usize, written: bool, config: Config) -> bool {
+  const a = pieces[index - 1];
+  const b = pieces[index];
+  const pa = punct(a);
+  const pb = punct(b);
+
+  if a.verbatim || b.verbatim {
+    return written;
+  }
+
+  // The lexer splits `>>` and `>>=` into `>` and the rest, as generics close with them.
+  if pa == ">" && !written && (pb == ">" || pb == ">=" || pb == "=") {
+    return false;
+  }
+
+  // `a >> b` and `a >>= b`.
+  if pb == ">" && (is_shift(pieces, index) || (is_operand(a) && index + 1 < pieces.len() && punct(pieces[index + 1]) == ">=" && pieces[index + 1].gap.is_empty())) {
+    return true;
+  }
+
+  if pa == ">" && index >= 2 && is_shift(pieces, index - 2) {
+    return true;
+  }
+
+  if pb == "," || pb == ";" {
+    return false;
+  }
+
+  if pa == "," || pa == ";" {
+    return pb != ")" && pb != "]";
+  }
+
+  if pa == "(" || pa == "[" || pb == ")" || pb == "]" {
+    return false;
+  }
+
+  if pa == "." || pa == "::" || pb == "." || pb == "::" || pa == "$" || pa == "@" || pb == "?" {
+    return false;
+  }
+
+  // `{ x }`, but `{}` and the groups of `use`: `use a::{b, c};`.
+  if pb == "}" {
+    return pa != "{" && !b.tight;
+  }
+
+  if pa == "{" {
+    return !a.tight;
+  }
+
+  const ranges = "..  ..= ...";
+
+  if (ranges.split(" ").contains(pb) && !pb.is_empty() && is_operand(a)) || (ranges.split(" ").contains(pa) && !pa.is_empty() && (is_operand(b) || pb == "(")) {
+    return config.spaces_around_ranges;
+  }
+
+  // `a - b` and `a && b`, but `-a`, `*p`, `&x` and `&&x`.
+  if UNARY.split(" ").contains(pb) && is_binary(pieces, index) {
+    return true;
+  }
+
+  if UNARY.split(" ").contains(pa) {
+    return is_binary(pieces, index - 1);
+  }
+
+  // `a < 2`, which is no generic.
+  const next_is_number = index + 1 < pieces.len() && is_number(pieces[index + 1]);
+
+  if ((pa == "<" || pa == ">") && is_number(b)) || ((pb == "<" || pb == ">") && (is_number(a) || next_is_number)) {
+    return true;
+  }
+
+  if pb == "(" {
+    if pa == ">" || pa == "<" {
+      return written;
+    }
+
+    if is_ident(a) || is_literal(a) || pa == ")" || pa == "]" || pa == "!" || pa == "?" {
+      return false;
+    }
+
+    const word = keyword(a);
+
+    if !word.is_empty() {
+      return !(word == "fn" || word == "new" || word == "pub" || word == "self" || word == "Self" || word == "super" || word == "pkg");
+    }
+
+    return true;
+  }
+
+  if pb == "[" {
+    if pa == "<" {
+      return written;
+    }
+
+    if is_ident(a) && a.text == "mut" {
+      return true;
+    }
+
+    if is_ident(a) || is_literal(a) || pa == ")" || pa == "]" || pa == "!" || pa == "?" {
+      return false;
+    }
+
+    const word = keyword(a);
+
+    return !(word == "self" || word == "Self");
+  }
+
+  if pb == "{" {
+    return true;
+  }
+
+  // `macro_rules! name`
+  if pa == "!" && is_ident(b) && written {
+    return true;
+  }
+
+  if pa == "!" || (pb == "!" && is_ident(a)) {
+    return false;
+  }
+
+  if pb == ":" {
+    return config.space_before_colon;
+  }
+
+  if pa == ":" {
+    return config.space_after_colon;
+  }
+
+  if (!pa.is_empty() && SPACED.split(" ").contains(pa)) || (!pb.is_empty() && SPACED.split(" ").contains(pb)) {
+    return true;
+  }
+
+  if (!pa.is_empty() && AMBIGUOUS.split(" ").contains(pa)) || (!pb.is_empty() && AMBIGUOUS.split(" ").contains(pb)) {
+    return written;
+  }
+
+  if pa.is_empty() || pb.is_empty() || pa == ")" || pa == "]" || pa == "}" || pa == "?" {
+    return true;
+  }
+
+  written
+}
+
+// ---- Commands ----
+
+/// What `sag fmt` and `nova fmt` were asked.
+pub struct Request {
+  /// Files, and directories whose `.sag` files are formatted.
+  pub paths: List<String>;
+  /// Report the files that are not formatted instead of formatting them.
+  pub check: bool;
+  /// Print the formatted files instead of writing them.
+  pub stdout: bool;
+  /// The configuration to use instead of the nearest `sagitariofmt.toml`.
+  pub config_path: Option<String>;
+}
+
+/// The options of `fmt` in `args[from..]`; without paths, `default_paths`.
+pub fn parse_request(args: List<String>, from: usize, default_paths: List<String>) -> Result<Request, String> {
+  const paths: List<String> = new List();
+  var check = false;
+  var stdout = false;
+  var config_path: Option<String> = None;
+  var index = from;
+
+  while index < args.len() {
+    const arg = args[index];
+
+    if arg == "--check" {
+      check = true;
+    } else if arg == "--stdout" {
+      stdout = true;
+    } else if arg == "--config-path" {
+      index += 1;
+
+      if index >= args.len() {
+        return Err("`--config-path` needs a file");
+      }
+
+      config_path = Some(args[index]);
+    } else if arg.starts_with("--config-path=") {
+      config_path = Some(arg.substring(14, arg.len()));
+    } else if arg.starts_with("-") {
+      return Err(`unknown option \`${arg}\` of \`fmt\``);
+    } else {
+      paths.push(arg);
+    }
+
+    index += 1;
+  }
+
+  if check && stdout {
+    return Err("`--check` and `--stdout` cannot be used together");
+  }
+
+  Ok(Request { paths: if paths.is_empty() { default_paths } else { paths }, check: check, stdout: stdout, config_path: config_path })
+}
+
+/// Formats the files of `request`, reporting on stdout and stderr; the exit code: 1 if a file
+/// could not be formatted, or with `--check` is not formatted.
+pub fn run(request: Request) -> i32 {
+  const sources = new SourceMap();
+  const files: List<String> = new List();
+  var failed = false;
+
+  for given in request.paths {
+    if fs::is_dir(given) {
+      collect(given, files);
+    } else if fs::is_file(given) {
+      files.push(given);
+    } else {
+      eprintln!("error: `{}` is not a file or a directory", given);
+      failed = true;
+    }
+  }
+
+  const color = diagnostics::use_color(DiagnosticFormat::Human);
+  var forced: Option<Config> = None;
+
+  if let Some(file) = request.config_path {
+    match config::load(file, sources) {
+      Ok(found) => {
+        forced = Some(found);
+      }
+      Err(diagnostic) => {
+        eprint!("{}", diagnostics::render(diagnostic, sources, DiagnosticFormat::Human, color));
+        return 1;
+      }
+    }
+  }
+
+  const loaded = new Map<String, Config>();
+
+  for file in files {
+    const settings = match forced {
+      Some(found) => found,
+      None => {
+        const dir = path::parent(file).unwrap_or(".");
+
+        match config::find(if dir.is_empty() { "." } else { dir }) {
+          Some(found) => match loaded.get(found) {
+            Some(known) => known,
+            None => match config::load(found, sources) {
+              Ok(read) => {
+                loaded.insert(found, read);
+                read
+              }
+              Err(diagnostic) => {
+                eprint!("{}", diagnostics::render(diagnostic, sources, DiagnosticFormat::Human, color));
+                return 1;
+              }
+            },
+          },
+          None => config::default_config(),
+        }
+      }
+    };
+
+    if config::ignores(settings, file) {
+      continue;
+    }
+
+    const text = match fs::read_to_string(file) {
+      Ok(found) => found,
+      Err(error) => {
+        eprintln!("error: cannot read `{}`: {}", file, error.message());
+        failed = true;
+        continue;
+      }
+    };
+    const id = sources.add(file, text);
+
+    match format(id, Some(file), text, settings) {
+      Ok(formatted) => {
+        if settings.error_on_line_overflow {
+          const lines = formatted.lines();
+
+          for number in 0..lines.len() {
+            const width = lines[number].chars().count();
+
+            if width > settings.max_width {
+              eprintln!("error: {}:{}: the line is {} characters long, more than `max_width` ({})", file, number + 1, width, settings.max_width);
+              failed = true;
+            }
+          }
+        }
+
+        if request.stdout {
+          print!("{}", formatted);
+        } else if formatted != text {
+          if request.check {
+            println!("{}", difference(file, text, formatted));
+            failed = true;
+          } else {
+            match fs::write(file, formatted) {
+              Ok(_) => {}
+              Err(error) => {
+                eprintln!("error: cannot write `{}`: {}", file, error.message());
+                failed = true;
+              }
+            }
+          }
+        }
+      }
+      Err(FormatError::Invalid(found)) => {
+        for diagnostic in found {
+          eprint!("{}", diagnostics::render(diagnostic, sources, DiagnosticFormat::Human, color));
+        }
+
+        eprintln!("error: `{}` was not formatted: it has errors", file);
+        failed = true;
+      }
+      Err(FormatError::Internal(reason)) => {
+        eprintln!("error: `{}` was not formatted: {}; this is a bug of the formatter", file, reason);
+        failed = true;
+      }
+    }
+  }
+
+  if failed { 1 } else { 0 }
+}
+
+/// The `.sag` files under `dir`, but those of hidden directories and of `target`, `build` and
+/// `node_modules`, which hold what tools write.
+pub fn collect(dir: String, files: List<String>) {
+  const names = match fs::read_dir(dir) {
+    Ok(found) => found,
+    Err(_) => return,
+  };
+
+  for name in names {
+    const full = path::join(dir, name);
+
+    if fs::is_dir(full) {
+      if !name.starts_with(".") && name != "target" && name != "build" && name != "node_modules" {
+        collect(full, files);
+      }
+    } else if name.ends_with(".sag") {
+      files.push(full);
+    }
+  }
+}
+
+/// The first lines that differ between `before` and `after`, as rustfmt's `--check` shows them.
+fn difference(file: String, before: String, after: String) -> String {
+  const old = before.lines();
+  const new_lines = after.lines();
+  var first = 0usize;
+
+  while first < old.len() && first < new_lines.len() && old[first] == new_lines[first] {
+    first += 1;
+  }
+
+  const out = new StringBuilder();
+
+  out.append(`Diff in ${file} at line ${first + 1}:`);
+
+  for index in first..(first + 3) {
+    if index < old.len() {
+      out.append("\n-" + old[index]);
+    }
+  }
+
+  for index in first..(first + 3) {
+    if index < new_lines.len() {
+      out.append("\n+" + new_lines[index]);
+    }
+  }
+
+  out.to_string()
+}

@@ -9,6 +9,7 @@ pub mod ast;
 pub mod bindgen;
 pub mod cfg;
 pub mod diagnostics;
+pub mod fmt;
 pub mod lexer;
 pub mod loader;
 pub mod nova {
@@ -59,6 +60,7 @@ fn usage() -> String {
     "  run          Compile and run the package (arguments after `--` go to the program)",
     "  check        Check the package without generating code",
     "  clean        Remove the `target` directory",
+    "  fmt          Format the package's `.sag` files as `sag fmt`; `--check` reports instead",
     "  update self  Update Sagitario (sag and nova) to the latest release",
     "  bindgen      Write the Sagitario declarations of a C header once: `nova bindgen lib.h`",
     "  help         Show this message",
@@ -132,6 +134,7 @@ enum Request {
   Init { name: Option<String>, lib: bool },
   Compile(Mode, Options),
   Clean,
+  Fmt(fmt::Request),
   UpdateSelf(update::Options),
   Bindgen(BindgenOptions),
   Help,
@@ -191,6 +194,8 @@ fn parse_args(args: List<String>) -> Result<Request, String> {
       None => Ok(Request::Clean),
       Some(arg) => Err(`unexpected argument \`${arg}\` for \`nova clean\``),
     }
+  } else if command == "fmt" {
+    Ok(Request::Fmt(fmt::parse_request(args, 1, new List())?))
   } else if command == "update" {
     parse_update(args)
   } else if command == "bindgen" {
@@ -701,6 +706,20 @@ fn discovered_bins(src: String) -> List<Bin> {
 
   found.sort_by((a, b) => a.name.compare(b.name));
   found
+}
+
+/// `nova fmt`: the `.sag` files of the package, or the paths given.
+fn format_package(request: fmt::Request) -> i32 {
+  if !request.paths.is_empty() {
+    return fmt::run(request);
+  }
+
+  const dir = match find_package_dir() {
+    Ok(found) => found,
+    Err(code) => return code,
+  };
+
+  fmt::run(fmt::Request { paths: List::from([if dir.is_empty() { "." } else { dir }]), check: request.check, stdout: request.stdout, config_path: request.config_path })
 }
 
 /// The directory holding `Nova.toml`: the current one or the nearest above it.
@@ -1458,6 +1477,7 @@ fn execute(command: Request) -> i32 {
     Request::Init { name, lib } => init_package(name, lib),
     Request::Compile(mode, options) => compile(options, mode),
     Request::Clean => clean(),
+    Request::Fmt(request) => format_package(request),
     Request::UpdateSelf(options) => update::run(options),
     Request::Bindgen(options) => generate_bindings(options),
   }

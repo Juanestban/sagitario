@@ -1078,6 +1078,9 @@ class Parser {
     self.macros.push(keyword.to(bang));
 
     const name = self.ident("the name of the macro")?;
+
+    // The name is colored as a macro too, as rust-analyzer does.
+    self.macros.push(name.span);
     var exported = false;
 
     for attribute in attributes {
@@ -1774,6 +1777,7 @@ class Parser {
     });
 
     self.unknown_macros = true;
+    self.macros.push(span);
     self.macro_error(
       span,
       "there is no macro `" + name + "!` in scope",

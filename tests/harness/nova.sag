@@ -20,6 +20,7 @@ pub fn tests() -> List<Test> {
     support::test("builds_but_does_not_run_a_library", builds_but_does_not_run_a_library),
     support::test("reports_errors_in_the_program", reports_errors_in_the_program),
     support::test("init_keeps_existing_files", init_keeps_existing_files),
+    support::test("formats_the_package", formats_the_package),
     support::test("new_rejects_invalid_names_and_existing_directories", new_rejects_invalid_names),
     support::test("reports_a_missing_manifest", reports_a_missing_manifest),
     support::test("reports_usage_errors", reports_usage_errors),
@@ -248,6 +249,27 @@ fn reports_errors_in_the_program(cx: Context) -> Result<(), String> {
   const check = nova_fails(cx, package, List::from(["check", "--diagnostic-format", "short"]), 1)?;
 
   expect_contains("nova check", check.stderr, "error[E0203]")
+}
+
+/// `nova fmt` formats the `.sag` files of the package from any of its directories, but those of
+/// `target` (docs/adr/0118-the-formatter.md).
+fn formats_the_package(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+  const main = path::join(temp, "src/main.sag");
+  const built = path::join(temp, "target/debug/generated.sag");
+
+  nova_ok(cx, temp, List::from(["init", "--name", "tidy"]))?;
+  support::write_file(main, "fn main(){\nprintln!(\"tidy\");}\n")?;
+  support::write_file(built, "fn  untouched(){}\n")?;
+
+  const check = nova_fails(cx, path::join(temp, "src"), List::from(["fmt", "--check"]), 1)?;
+
+  expect_contains("nova fmt --check", check.stdout, "main.sag")?;
+  nova_ok(cx, path::join(temp, "src"), List::from(["fmt"]))?;
+  support::expect_equal("src/main.sag", read(main)?, "fn main() {\n  println!(\"tidy\");\n}\n")?;
+  support::expect_equal("target", read(built)?, "fn  untouched(){}\n")?;
+  nova_ok(cx, temp, List::from(["fmt", "--check"]))?;
+  Ok(())
 }
 
 fn init_keeps_existing_files(cx: Context) -> Result<(), String> {

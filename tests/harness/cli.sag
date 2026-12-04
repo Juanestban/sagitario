@@ -26,6 +26,7 @@ pub fn tests() -> List<Test> {
     support::test("missing_output_directory_exits_with_1", missing_output_directory_exits_with_1),
     support::test("generic_code_cannot_hold_opaque_types", generic_code_cannot_hold_opaque_types),
     support::test("an_undefined_c_function_is_an_error_of_the_program", an_undefined_c_function_is_an_error_of_the_program),
+    support::test("fmt_writes_checks_and_finds_its_configuration", fmt_writes_checks_and_finds_its_configuration),
   ])
 }
 
@@ -399,4 +400,40 @@ fn missing_output_directory_exits_with_1(cx: Context) -> Result<(), String> {
 
   expect_exit("sag build --out-dir", built, 1)?;
   expect_contains("sag build --out-dir", built.stderr, "of `--out-dir` does not exist")
+}
+
+/// `sag fmt` on a directory: `--check` reports without writing, the nearest
+/// `.sagitariofmt.toml` applies with its `ignore`, and line endings are kept
+/// (docs/adr/0118-the-formatter.md).
+fn fmt_writes_checks_and_finds_its_configuration(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("fmt")?;
+  const file = path::join(temp, "src/deep/main.sag");
+  const crlf = path::join(temp, "crlf.sag");
+  const ignored = path::join(temp, "generated/table.sag");
+  const messy = "fn main(){\nprintln!(\"hi\");}";
+
+  support::write_file(file, messy)?;
+  support::write_file(crlf, "fn main(){\r\nconst x=1;\r\n}\r\n")?;
+  support::write_file(ignored, "fn  table(){}\n")?;
+  // Found from `src/deep`, two directories above.
+  support::write_file(path::join(temp, ".sagitariofmt.toml"), "tab_spaces = 4\nignore = [\"generated\"]\n")?;
+
+  const check = sag(cx, List::from(["fmt", "--check", temp]))?;
+
+  expect_exit("sag fmt --check", check, 1)?;
+  expect_contains("sag fmt --check", check.stdout, "Diff in")?;
+  expect(!check.stdout.contains("table.sag"), "`sag fmt --check` did not follow `ignore`")?;
+  support::expect_equal("main.sag after --check", support::read_file(file)?, messy)?;
+
+  expect_exit("sag fmt", sag(cx, List::from(["fmt", temp]))?, 0)?;
+  support::expect_equal("main.sag", support::read_file(file)?, "fn main() {\n    println!(\"hi\");\n}\n")?;
+  support::expect_equal("crlf.sag", support::read_file(crlf)?, "fn main() {\r\n    const x = 1;\r\n}\r\n")?;
+  support::expect_equal("table.sag", support::read_file(ignored)?, "fn  table(){}\n")?;
+  expect_exit("sag fmt --check after sag fmt", sag(cx, List::from(["fmt", "--check", temp]))?, 0)?;
+
+  for args in [List::from(["fmt", "--frobnicate"]), List::from(["fmt", "--check", "--stdout"]), List::from(["fmt", "--config-path"])] {
+    expect_exit(`sag ${args.join(" ")}`, sag(cx, args)?, 2)?;
+  }
+
+  expect_exit("sag fmt on a missing file", sag(cx, List::from(["fmt", path::join(temp, "missing.sag")]))?, 1)
 }

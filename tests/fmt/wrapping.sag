@@ -1,0 +1,12 @@
+// Lines longer than `max_width` are broken, as rustfmt breaks them.
+fn configure(name: String, width: usize, height: usize, title: Option<String>, visible: bool) -> Window {
+  const scaled = Window { name: name, width: width * 2, height: height * 2, title: title, visible: visible };
+  if scaled.width > 1000 && scaled.height > 1000 && scaled.visible && scaled.title.is_some() { println!("big"); }
+  const total = scaled.items().iter().filter((item) => item.visible).map((item) => item.width).sum();
+  report(Diagnostic::error(codes::TOO_BIG, scaled.span(), "the window is wider than the screen"));
+  const label = if total > 10 { "a label long enough to break" } else { "another label" };
+  match total { 0 => println!("none"), 1 => println!("one"), _ => println!("{} items in all", total) }
+  const pattern = match scaled { Window { width, height, .. } => width + height + total };
+  const map: Map<String, List<String>> = make_map(String::from("first"), String::from("second"));
+  "a string longer than the width is left as it is, as rustfmt leaves it, whatever it holds"
+}

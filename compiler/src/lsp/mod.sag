@@ -17,12 +17,14 @@ pub mod signatures;
 pub mod tokens;
 
 use pkg::ast::{ConstDecl, Item, Module};
+use pkg::fmt;
+use pkg::fmt::FormatError;
 use pkg::lsp::analysis::{Analysis, Document};
 use pkg::lsp::json::{Json, member};
 use pkg::lsp::positions::{LineIndex, Position};
 use pkg::lsp::signatures::Help;
 use pkg::loader::path_key;
-use pkg::span::Span;
+use pkg::span::{SourceMap, Span};
 use pkg::version;
 use std::path;
 
@@ -117,6 +119,11 @@ class Server {
       protocol::respond(id, self.signature_help(params));
     } else if method == "textDocument/documentSymbol" {
       protocol::respond(id, self.symbols(params));
+    } else if method == "textDocument/formatting" {
+      match self.formatting(params) {
+        Ok(found) => protocol::respond(id, found),
+        Err(message) => protocol::respond_error(id, protocol::REQUEST_FAILED, message),
+      }
     } else if method == "textDocument/inlayHint" {
       match self.inlay_hints(params) {
         Some(found) => protocol::respond(id, found),
@@ -329,6 +336,47 @@ class Server {
         json::object(List::from([member("contents", contents)]))
       }
       None => Json::Null,
+    }
+  }
+
+  /// The document formatted as `sag fmt` formats it, with its `sagitariofmt.toml`
+  /// (docs/adr/0118-the-formatter.md): one edit of the whole text, or none when it is formatted
+  /// or does not lex, as its diagnostics show.
+  prv fn formatting(self, params: Json) -> Result<Json, String> {
+    const document = match self.document(params) {
+      Some(found) => found,
+      None => return Ok(Json::Null),
+    };
+    const sources = new SourceMap();
+    const dir = path::parent(document.path).unwrap_or(".");
+    const settings = match fmt::config::find(if dir.is_empty() { "." } else { dir }) {
+      Some(file) => match fmt::config::load(file, sources) {
+        Ok(found) => found,
+        Err(diagnostic) => return Err(`${file}: ${diagnostic.message}`),
+      },
+      None => fmt::config::default_config(),
+    };
+    const none: List<Json> = new List();
+
+    if fmt::config::ignores(settings, document.path) {
+      return Ok(Json::Array(none));
+    }
+
+    const id = sources.add(document.path, document.text);
+
+    match fmt::format(id, Some(document.path), document.text, settings) {
+      Ok(formatted) => {
+        if formatted == document.text {
+          return Ok(Json::Array(none));
+        }
+
+        const end = new LineIndex(document.text).position(document.text.len() as u32);
+        const range = analysis::range_json(Position { line: 0, character: 0 }, end);
+
+        Ok(Json::Array(List::from([json::object(List::from([member("range", range), member("newText", json::str(formatted))]))])))
+      }
+      Err(FormatError::Invalid(_)) => Ok(Json::Array(none)),
+      Err(FormatError::Internal(reason)) => Err(`the file was not formatted: ${reason}; this is a bug of the formatter`),
     }
   }
 
@@ -584,6 +632,7 @@ fn initialize_result() -> Json {
     member("completionProvider", completion_options),
     member("signatureHelpProvider", json::object(List::from([member("triggerCharacters", Json::Array(List::from([json::str("("), json::str(",")])))]))),
     member("documentSymbolProvider", Json::Bool(true)),
+    member("documentFormattingProvider", Json::Bool(true)),
     member("inlayHintProvider", Json::Bool(true)),
     member("semanticTokensProvider", json::object(List::from([member("legend", tokens::legend()), member("full", Json::Bool(true))]))),
   ]));

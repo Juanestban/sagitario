@@ -1,0 +1,28 @@
+exit: 0
+--- stdout
+// Spaces between the tokens of a line, as rustfmt writes them.
+struct Point { pub x: i32; pub y: i32; }
+
+fn add(a: i32, b: i32) -> i32 { a + b }
+
+fn generic<T>(items: List<T>, count: usize) -> Option<T> { items.get(count) }
+
+fn main() {
+  const p = Point { x: 1, y: 2 };
+  var total = add(p.x, p.y) * 2 - 1;
+  total += -3;
+  total >>= 1;
+  const half = total >> 1;
+  const shifted = total << 2;
+  const negative = -total;
+  const r: &[i32] = &[1, 2, 3];
+  const first = *r.get(0).unwrap();
+  const both = total > 2 && !(shifted < 0) || first == 1;
+  const nested: List<List<i32>> = List::from([List::from([1])]);
+  for i in 0..3 { println!("{i}"); }
+  for j in 0..=2 { println!("{}", j); }
+  match total { -2 => println!("minus two"), _ => {} }
+  const sum = r.iter().map((n) => n * 2).sum();
+  println!("{} {} {} {} {}", negative, both, nested.len(), sum, first);
+}
+--- stderr

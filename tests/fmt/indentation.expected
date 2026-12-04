@@ -1,0 +1,35 @@
+exit: 0
+--- stdout
+// The indentation comes from the brackets, and continuation lines get one more level.
+fn biggest<T>(a: T, b: T) -> T
+where
+  T: Comparable,
+{
+  a.max(b)
+}
+
+fn main() {
+  const values = List::from([
+    3,
+    1,
+    2,
+  ]);
+  if values.len() > 2
+    && values[0] > 1
+  {
+    println!("long");
+  }
+  const total = values.iter()
+    .map((v) => v * 2)
+    .sum();
+  const label =
+    if total > 10 { "big" } else { "small" };
+  match label {
+    "big" => {
+      println!("big");
+    }
+    _ => println!("{}", label),
+  }
+  println!("{} {}", total, biggest(1, 2));
+}
+--- stderr

@@ -15,6 +15,15 @@ The sources say 1.1.0.
 
 ### Added
 
+- The formatter, as rustfmt: `sag fmt [paths]` with `--check`, `--stdout` and `--config-path`,
+  `nova fmt`, and formatting in the language server (`textDocument/formatting`, so VS Code
+  formats on save). It indents by brackets, spaces tokens, limits blank lines, ends files with
+  a line ending, sorts `use` and `mod` declarations, adds trailing commas to vertical lists and
+  removes nested parentheses, and breaks the lines longer than `max_width` as rustfmt (at `&&`
+  and `||`, chains of calls, then arguments, arrays, struct literals and blocks), keeping
+  comments. `sagitariofmt.toml` configures it with rustfmt's keys: `max_width`, `tab_spaces`,
+  `hard_tabs`, `newline_style`, `insert_final_newline`, `blank_lines_upper_bound`,
+  `reorder_imports`, `trailing_comma`, `ignore`... ([ADR-0118](docs/adr/0118-the-formatter.md), [docs/fmt.md](docs/fmt.md)).
 - Macros defined by programs, as Rust's `macro_rules!`: rules with the fragments `expr`, `ident`,
   `ty`, `literal`, `tt`, `block`, `pat` and `path`, repetitions `$(...),*`, `+` and `?`,
   recursion, calls with `()`, `[]` and `{}` as expressions, statements and items, textual scope

@@ -31,6 +31,8 @@ sag run --release main.sag      # optimized; integer overflow wraps
 sag run --sanitize main.sag     # with ASan and UBSan (the test harness always uses it)
 sag run --sanitize=thread main.sag   # with TSan instead, on Linux and macOS
 SAG_CC=gcc sag build main.sag   # choose the C compiler (or --cc)
+sag fmt                         # format the .sag files below `.`, as rustfmt (docs/fmt.md)
+sag fmt --check compiler        # report what is not formatted, without writing
 
 sag run tests/harness/main.sag -- --sag build/bin/sag --nova build/bin/nova   # every test (docs/testing.md)
 sag run tests/harness/main.sag -- --sag build/bin/sag suites lsp             # some groups
@@ -89,6 +91,7 @@ sh install/install.sh --from "file://$PWD/build/dist" --dir /tmp/sagitario --no-
 - Compiler structure: [`docs/architecture.md`](docs/architecture.md).
 - Test harness: [`docs/testing.md`](docs/testing.md).
 - Package manager: [`docs/nova.md`](docs/nova.md).
+- Formatter and `sagitariofmt.toml`: [`docs/fmt.md`](docs/fmt.md).
 - Benchmarks against other languages: [`benchmarks/`](benchmarks/README.md), with the results in
   [`docs/benchmarks.md`](docs/benchmarks.md).
 - Phases and acceptance criteria: [`docs/roadmap.md`](docs/roadmap.md).

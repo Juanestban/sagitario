@@ -1,6 +1,7 @@
 //! The corpus of each pass of the compiler (`tests/lexer`, `tests/parser`, `tests/resolve`,
 //! `tests/types` and `tests/codegen`): the dump of its pass for each case, with its exit code and
-//! diagnostics, compared with `<case>.expected` next to it. `SAG_BLESS=1` rewrites them.
+//! diagnostics, compared with `<case>.expected` next to it. `SAG_BLESS=1` rewrites them. The
+//! corpus of the formatter, `tests/fmt`, has the output of `sag fmt --stdout` instead.
 //!
 //! The dumps are made for `x86_64-linux-android`, whatever the host: the sizes of `usize` and of
 //! the C types, and the C generated, are then the same on every system.
@@ -8,6 +9,7 @@
 use pkg::support;
 use pkg::support::{Context, Test};
 use std::fs;
+use std::path;
 
 pub fn tests() -> List<Test> {
   List::from([
@@ -16,6 +18,7 @@ pub fn tests() -> List<Test> {
     support::test("resolve", resolve),
     support::test("types", types),
     support::test("codegen", codegen),
+    support::test("fmt", fmt),
   ])
 }
 
@@ -69,6 +72,58 @@ fn corpus(cx: Context, name: String, dump: String) -> Result<(), String> {
 
     if let Err(error) = support::check_expected(cx, `${dir}/${stem}.expected`, actual) {
       failures.push(error);
+    }
+  }
+
+  support::expect(count > 0, `no cases in \`${dir}\``)?;
+  support::expect(failures.is_empty(), failures.join("\n\n"))
+}
+
+/// Formats every case of `tests/fmt` with `sag fmt --stdout`, with `<case>.toml` as its
+/// `sagitariofmt.toml` if there is one, and checks that formatting the result changes nothing.
+fn fmt(cx: Context) -> Result<(), String> {
+  const dir = "tests/fmt";
+  const failures: List<String> = new List();
+  const temp = cx.temp_dir("fmt")?;
+  var count: usize = 0;
+
+  for entry in support::entries(cx.file(dir))? {
+    if !entry.ends_with(".sag") {
+      continue;
+    }
+
+    const stem = entry.substring(0, entry.len() - 4);
+    const config = `${dir}/${stem}.toml`;
+    const args = List::from(["fmt", "--stdout"]);
+
+    if fs::is_file(cx.file(config)) {
+      args.push("--config-path");
+      args.push(config);
+    }
+
+    args.push(`${dir}/${entry}`);
+
+    const ran = support::run(cx.sag_command(args).env("NO_COLOR", "1").current_dir(cx.root))?;
+    const actual = `exit: ${ran.code_text()}\n--- stdout\n${ran.stdout}--- stderr\n${support::slashes(ran.stderr)}`;
+
+    count += 1;
+
+    if let Err(error) = support::check_expected(cx, `${dir}/${stem}.expected`, actual) {
+      failures.push(error);
+      continue;
+    }
+
+    if ran.success() {
+      const again = path::join(temp, entry);
+
+      support::write_file(again, ran.stdout)?;
+      args[args.len() - 1] = again;
+
+      const second = support::run(cx.sag_command(args).env("NO_COLOR", "1").current_dir(cx.root))?;
+
+      if second.stdout != ran.stdout {
+        failures.push(`${dir}/${entry}: formatting the result changes it again\n${support::first_difference(ran.stdout, second.stdout)}`);
+      }
     }
   }
 

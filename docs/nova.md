@@ -58,11 +58,12 @@ Programs use libraries through [dependencies](#dependencies), and C uses them th
 | `nova run [-- args]` | Compiles and runs the program with `args`; Nova exits with the program's exit code. A package with several programs needs `--bin <name>` |
 | `nova check` | Checks the library, then each program, without generating code |
 | `nova clean` | Removes `target/`, the outputs of [build scripts](#build-scripts) with it |
+| `nova fmt` | Formats the `.sag` files of the package as `sag fmt`, with its `sagitariofmt.toml` ([the formatter](fmt.md)); `--check` reports instead of writing |
 | `nova update self` | Updates Sagitario (`sag` and `nova`) to the latest release ([updating](#updating)) |
 | `nova bindgen <header>` | Writes the Sagitario declarations of a C header once, to standard output or `--output <file>` ([bindings](#bindings-from-c-headers)); it needs no package |
 | `nova help`, `nova version` | Usage and version |
 
-`build`, `run`, `check` and `clean` work in the package's directory or any directory below it:
+`build`, `run`, `check`, `clean` and `fmt` work in the package's directory or any directory below it:
 Nova uses the nearest `Nova.toml` above.
 
 | Option | Commands | Effect |

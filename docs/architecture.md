@@ -47,6 +47,9 @@ compiler/           the compiler and Nova, written in Sagitario (compiler/Nova.t
   src/codegen_c.sag       SIR → C11 text
   src/driver/             orchestrates the pipeline, embeds the runtime, invokes the C compiler;
                           library headers (header.sag) and targets (targets.sag)
+  src/fmt/                `sag fmt`, `nova fmt` and LSP formatting: the formatter, on tokens and
+                          the whitespace and comments between them, and `sagitariofmt.toml`
+                          (docs/fmt.md)
   src/lsp/                `sag lsp`, the language server
   src/nova_main.sag       `nova`: the package manager (docs/nova.md), with src/nova/
   std/                    the prelude and the standard library written in Sagitario; unicode.sag
@@ -418,7 +421,8 @@ it (`editors/vscode/extension.js`).
 
 ## CLI
 
-`sag build`, `sag run`, `sag check` (front end only, no C compilation), with `--emit-c` and
+`sag fmt` formats files ([fmt.md](fmt.md)): it only lexes them, and parses before and after to
+check the result. `sag build`, `sag run`, `sag check` (front end only, no C compilation), with `--emit-c` and
 `--cc` (build and run only), `--diagnostic-format human|short`, and `sag run file.sag -- args`
 to forward arguments to the program.
 

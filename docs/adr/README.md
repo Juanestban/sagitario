@@ -125,6 +125,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0115](0115-libraries-and-binaries.md) | A library and programs in one package | Accepted |
 | [0116](0116-printing-macros.md) | Printing and formatting are macros, as Rust's | Accepted |
 | [0117](0117-macro-rules.md) | `macro_rules!`, as Rust's | Accepted |
+| [0118](0118-the-formatter.md) | The formatter, `sag fmt`, as rustfmt | Accepted |
 
 ## Template
 

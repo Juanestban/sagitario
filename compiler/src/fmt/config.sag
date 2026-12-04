@@ -1,0 +1,271 @@
+//! `sagitariofmt.toml`, the configuration of the formatter, as rustfmt's `rustfmt.toml`
+//! (docs/adr/0118-the-formatter.md): keys with rustfmt's names, read from the nearest
+//! `sagitariofmt.toml` or `.sagitariofmt.toml` in the directory of a file or its parents. Its
+//! errors use the codes of `Nova.toml`, the other TOML file of Sagitario.
+
+use pkg::diagnostics::Diagnostic;
+use pkg::nova::codes;
+use pkg::nova::toml;
+use pkg::nova::toml::{Entry, ValueKind};
+use pkg::span::SourceMap;
+use std::fs;
+use std::path;
+
+/// What the formatter does, with rustfmt's defaults unless noted.
+pub struct Config {
+  /// The width of lines: longer ones are broken, and reported with `error_on_line_overflow` if
+  /// they cannot be.
+  pub max_width: usize;
+  /// Indent with tabs instead of spaces.
+  pub hard_tabs: bool;
+  /// The spaces of one level of indentation: 2, the style of Sagitario (rustfmt's is 4).
+  pub tab_spaces: usize;
+  /// `Auto` (those the file uses), `Native`, `Unix` or `Windows`.
+  pub newline_style: String;
+  /// End the file with a line ending.
+  pub insert_final_newline: bool;
+  /// The blank lines kept in a row.
+  pub blank_lines_upper_bound: usize;
+  /// Sort consecutive `use` declarations, and the names in their braces.
+  pub reorder_imports: bool;
+  /// Sort consecutive `mod name;` declarations.
+  pub reorder_modules: bool;
+  /// `((a))` becomes `(a)`.
+  pub remove_nested_parens: bool;
+  /// `Vertical`: a list written one element per line ends with a comma; `Never`: it does not.
+  pub trailing_comma: String;
+  pub space_before_colon: bool;
+  pub space_after_colon: bool;
+  /// `0 .. 10` instead of `0..10`.
+  pub spaces_around_ranges: bool;
+  /// Report the lines longer than `max_width`.
+  pub error_on_line_overflow: bool;
+  /// Leave the files as they are.
+  pub disable_all_formatting: bool;
+  /// Files and directories not to format, relative to the directory of the configuration.
+  pub ignore: List<String>;
+}
+
+/// The names the configuration file may have, in the order they are looked for.
+pub const FILE_NAMES: String = "sagitariofmt.toml .sagitariofmt.toml";
+
+/// Options of rustfmt that `sagitariofmt.toml` does not have yet: they tune how lines are
+/// broken, which `max_width` alone decides (docs/adr/0118-the-formatter.md).
+const LATER: String = "use_small_heuristics fn_call_width attr_fn_like_width struct_lit_width struct_variant_width array_width chain_width single_line_if_else_max_width single_line_let_else_max_width fn_params_layout short_array_element_width_threshold indent_style imports_granularity group_imports imports_layout match_arm_leading_pipes match_block_trailing_comma use_field_init_shorthand use_try_shorthand normalize_comments wrap_comments comment_width format_strings format_macro_matchers format_macro_bodies brace_style control_brace_style fn_single_line where_single_line empty_item_single_line struct_lit_single_line overflow_delimited_expr combine_control_expr edition style_edition version merge_derives force_explicit_abi condense_wildcard_suffixes format_code_in_doc_comments hex_literal_case float_literal_trailing_zero";
+
+pub fn default_config() -> Config {
+  Config {
+    max_width: 100,
+    hard_tabs: false,
+    tab_spaces: 2,
+    newline_style: "Auto",
+    insert_final_newline: true,
+    blank_lines_upper_bound: 1,
+    reorder_imports: true,
+    reorder_modules: true,
+    remove_nested_parens: true,
+    trailing_comma: "Vertical",
+    space_before_colon: false,
+    space_after_colon: true,
+    spaces_around_ranges: false,
+    error_on_line_overflow: false,
+    disable_all_formatting: false,
+    ignore: new List(),
+  }
+}
+
+/// The configuration file nearest to the directory `dir`: in it, or in one of its parents.
+pub fn find(dir: String) -> Option<String> {
+  var current = match fs::canonicalize(dir) {
+    Ok(found) => found,
+    Err(_) => dir,
+  };
+
+  loop {
+    for name in FILE_NAMES.split(" ") {
+      const candidate = path::join(current, name);
+
+      if fs::is_file(candidate) {
+        return Some(candidate);
+      }
+    }
+
+    match path::parent(current) {
+      Some(parent) => {
+        if parent == current || parent.is_empty() {
+          return None;
+        }
+
+        current = parent;
+      }
+      None => return None,
+    }
+  }
+}
+
+/// Reads the configuration file `file`, added to `sources` for its errors.
+pub fn load(file: String, sources: SourceMap) -> Result<Config, Diagnostic> {
+  const text = match fs::read_to_string(file) {
+    Ok(found) => found,
+    Err(error) => {
+      const id = sources.add(file, "");
+
+      return Err(Diagnostic::error(codes::FILE_NOT_FOUND, pkg::span::Span::new(id, 0, 0), `cannot read \`${file}\`: ${error.message()}`));
+    }
+  };
+  const id = sources.add(file, text);
+  const dir = match path::parent(file) {
+    Some(found) => found,
+    None => ".",
+  };
+
+  parse(id, text, dir)
+}
+
+/// The configuration in `text`, whose `ignore` paths are relative to `dir`.
+pub fn parse(file: u32, text: String, dir: String) -> Result<Config, Diagnostic> {
+  const document = toml::parse(file, text)?;
+  var config = default_config();
+
+  for table in document.tables {
+    if !table.name.is_empty() {
+      return Err(
+        Diagnostic::error(codes::UNKNOWN_KEY, table.span, `\`sagitariofmt.toml\` has no table \`[${table.name}]\``)
+          .with_help("write its keys at the top of the file, as in `rustfmt.toml`"),
+      );
+    }
+
+    for entry in table.entries {
+      config = apply(config, entry, dir)?;
+    }
+  }
+
+  Ok(config)
+}
+
+/// `config` with the key of `entry`.
+fn apply(config: Config, entry: Entry, dir: String) -> Result<Config, Diagnostic> {
+  var result = config;
+  const key = entry.key;
+
+  if key == "max_width" {
+    result.max_width = integer(entry, 1, 1000)?;
+  } else if key == "tab_spaces" {
+    result.tab_spaces = integer(entry, 1, 16)?;
+  } else if key == "blank_lines_upper_bound" {
+    result.blank_lines_upper_bound = integer(entry, 0, 100)?;
+  } else if key == "hard_tabs" {
+    result.hard_tabs = boolean(entry)?;
+  } else if key == "insert_final_newline" {
+    result.insert_final_newline = boolean(entry)?;
+  } else if key == "reorder_imports" {
+    result.reorder_imports = boolean(entry)?;
+  } else if key == "reorder_modules" {
+    result.reorder_modules = boolean(entry)?;
+  } else if key == "remove_nested_parens" {
+    result.remove_nested_parens = boolean(entry)?;
+  } else if key == "space_before_colon" {
+    result.space_before_colon = boolean(entry)?;
+  } else if key == "space_after_colon" {
+    result.space_after_colon = boolean(entry)?;
+  } else if key == "spaces_around_ranges" {
+    result.spaces_around_ranges = boolean(entry)?;
+  } else if key == "error_on_line_overflow" {
+    result.error_on_line_overflow = boolean(entry)?;
+  } else if key == "disable_all_formatting" {
+    result.disable_all_formatting = boolean(entry)?;
+  } else if key == "newline_style" {
+    result.newline_style = choice(entry, "Auto Native Unix Windows")?;
+  } else if key == "trailing_comma" {
+    result.trailing_comma = choice(entry, "Vertical Never")?;
+  } else if key == "ignore" {
+    const paths: List<String> = new List();
+
+    match entry.value.kind {
+      ValueKind::Array(values) => {
+        for value in values {
+          match value.kind {
+            ValueKind::Str(text) => paths.push(path::join(dir, text)),
+            other => return Err(wrong_type(value.span, "ignore", "an array of strings", other)),
+          }
+        }
+      }
+      other => return Err(wrong_type(entry.value.span, key, "an array of strings", other)),
+    }
+
+    result.ignore = paths;
+  } else if LATER.split(" ").contains(key) {
+    return Err(
+      Diagnostic::error(codes::NOT_AVAILABLE, entry.span, `\`${key}\` is an option of rustfmt that sagitariofmt does not have yet`)
+        .with_help("sagitariofmt breaks lines by `max_width` alone; remove the key"),
+    );
+  } else {
+    return Err(
+      Diagnostic::error(codes::UNKNOWN_KEY, entry.span, `\`sagitariofmt.toml\` has no key \`${key}\``)
+        .with_help("the keys are those of rustfmt: `tab_spaces`, `hard_tabs`, `newline_style`, `max_width`, `reorder_imports`, `trailing_comma`... (docs/fmt.md)"),
+    );
+  }
+
+  Ok(result)
+}
+
+fn integer(entry: Entry, min: i64, max: i64) -> Result<usize, Diagnostic> {
+  match entry.value.kind {
+    ValueKind::Integer(value) => {
+      if value < min || value > max {
+        return Err(Diagnostic::error(codes::INVALID_VALUE, entry.value.span, `\`${entry.key}\` is between ${min} and ${max}`));
+      }
+
+      Ok(value as usize)
+    }
+    other => Err(wrong_type(entry.value.span, entry.key, "an integer", other)),
+  }
+}
+
+fn boolean(entry: Entry) -> Result<bool, Diagnostic> {
+  match entry.value.kind {
+    ValueKind::Boolean(value) => Ok(value),
+    other => Err(wrong_type(entry.value.span, entry.key, "a boolean", other)),
+  }
+}
+
+/// A string among `choices`.
+fn choice(entry: Entry, choices: String) -> Result<String, Diagnostic> {
+  match entry.value.kind {
+    ValueKind::Str(value) => {
+      if !choices.split(" ").contains(value) {
+        const listed = choices.split(" ").iter().map((choice) => "`\"" + choice + "\"`").collect().join(", ");
+
+        return Err(Diagnostic::error(codes::INVALID_VALUE, entry.value.span, `\`${entry.key}\` is one of ${listed}`));
+      }
+
+      Ok(value)
+    }
+    other => Err(wrong_type(entry.value.span, entry.key, "a string", other)),
+  }
+}
+
+fn wrong_type(span: pkg::span::Span, key: String, expected: String, found: ValueKind) -> Diagnostic {
+  Diagnostic::error(codes::WRONG_TYPE, span, `\`${key}\` is ${expected}, not ${toml::describe(found)}`)
+}
+
+/// Whether `file` is under one of the paths `config` ignores.
+pub fn ignores(config: Config, file: String) -> bool {
+  const full = match fs::canonicalize(file) {
+    Ok(found) => found,
+    Err(_) => file,
+  };
+
+  for ignored in config.ignore {
+    const base = match fs::canonicalize(ignored) {
+      Ok(found) => found,
+      Err(_) => ignored,
+    };
+
+    if path::starts_with(full, base) {
+      return true;
+    }
+  }
+
+  false
+}
