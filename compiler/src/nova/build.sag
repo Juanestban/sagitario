@@ -4,6 +4,7 @@
 //! it must run again.
 
 use pkg::loader::{push_path, windows};
+use pkg::nova::manifest;
 use std::env;
 use std::fs;
 use std::hash::DefaultHasher;
@@ -22,6 +23,8 @@ pub class Directives {
   pub const libraries: List<String>;
   pub const search_paths: List<String>;
   pub const sources: List<String>;
+  pub const frameworks: List<String>;
+  pub const args: List<String>;
   pub const rerun_paths: List<String>;
   pub const rerun_env: List<String>;
   pub const warnings: List<String>;
@@ -30,6 +33,8 @@ pub class Directives {
     self.libraries = new List();
     self.search_paths = new List();
     self.sources = new List();
+    self.frameworks = new List();
+    self.args = new List();
     self.rerun_paths = new List();
     self.rerun_env = new List();
     self.warnings = new List();
@@ -255,6 +260,18 @@ pub fn parse(output: String, dir: String) -> Result<Directives, String> {
       directives.search_paths.push(at_package);
     } else if name == "link-source" {
       directives.sources.push(at_package);
+    } else if name == "link-framework" {
+      if !manifest::is_library_name(value) {
+        return Err(`\`${line}\`: \`${value}\` is not the name of a framework, such as \`Cocoa\``);
+      }
+
+      directives.frameworks.push(value);
+    } else if name == "link-arg" {
+      if value.is_empty() {
+        return Err(`\`${line}\` gives the linker no argument`);
+      }
+
+      directives.args.push(value);
     } else if name == "rerun-if-changed" {
       directives.rerun_paths.push(at_package);
     } else if name == "rerun-if-env-changed" {
@@ -262,7 +279,7 @@ pub fn parse(output: String, dir: String) -> Result<Directives, String> {
     } else if name == "warning" {
       directives.warnings.push(value);
     } else {
-      return Err(`the unknown directive \`nova::${name}\`; the directives are \`link-lib\`, \`link-search\`, \`link-source\`, \`rerun-if-changed\`, \`rerun-if-env-changed\` and \`warning\``);
+      return Err(`the unknown directive \`nova::${name}\`; the directives are \`link-lib\`, \`link-search\`, \`link-source\`, \`link-framework\`, \`link-arg\`, \`rerun-if-changed\`, \`rerun-if-env-changed\` and \`warning\``);
     }
   }
 

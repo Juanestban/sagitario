@@ -1,0 +1,52 @@
+// Arrays of arrays in `@repr(C)` structs (docs/adr/0119-linking-for-apple-and-raw-arguments.md),
+// laid out as C's `T name[A][B]`: row by row, with no padding between rows. C's `memcpy` writes
+// and reads them.
+// expect-stdout: 64 24 88 4
+// expect-stdout: 0 1 4 15
+// expect-stdout: 6 0 9
+// expect-stdout: 15
+use std::ffi::{c_int, c_void};
+use std::mem;
+
+extern "C" {
+  fn memcpy(to: *mut c_void, from: *const c_void, size: usize) -> *mut c_void;
+}
+
+@repr(C)
+struct Uniforms {
+  pub mvp: [[f32; 4]; 4];
+  pub ids: [[c_int; 3]; 2];
+}
+
+fn main() {
+  println!(`${mem::size_of<[[f32; 4]; 4]>()} ${mem::size_of<[[c_int; 3]; 2]>()} ${mem::size_of<Uniforms>()} ${mem::align_of<Uniforms>()}`);
+
+  var flat: [f32; 16] = [0.0; 16];
+
+  for i in 0usize..16 {
+    flat[i] = i as f32;
+  }
+
+  var uniforms: Uniforms = unsafe { mem::zeroed() };
+
+  unsafe {
+    memcpy(&raw mut uniforms.mvp as *mut c_void, flat.as_ptr() as *const c_void, mem::size_of<[[f32; 4]; 4]>());
+  }
+
+  println!(`${uniforms.mvp[0][0]} ${uniforms.mvp[0][1]} ${uniforms.mvp[1][0]} ${uniforms.mvp[3][3]}`);
+
+  uniforms.ids[1][0] = 6;
+  uniforms.ids[1][2] = 9;
+
+  var row: [c_int; 3] = [0; 3];
+
+  unsafe {
+    memcpy(row.as_mut_ptr() as *mut c_void, &raw const uniforms.ids[1] as *const c_void, mem::size_of<[c_int; 3]>());
+  }
+
+  println!(`${row[0]} ${row[1]} ${row[2]}`);
+
+  const copy = uniforms;
+
+  println!(`${copy.mvp[3][3]}`);
+}

@@ -218,7 +218,7 @@ fn ffi_safe_in(cx: Checker, ty: Type, in_field: bool) -> bool {
     TypeKind::Ref { pointee, .. } => !in_field && !is_managed(cx, pointee, new List()) && ffi_safe_in(cx, pointee, true),
     // Laid out as C's `T name[N]` (docs/adr/0078-ffi-without-c-shims.md, Q477); only fields
     // hold arrays, since C passes a pointer for an array parameter.
-    TypeKind::Array { elem, .. } => in_field && ffi_safe_in(cx, elem, false),
+    TypeKind::Array { elem, .. } => in_field && ffi_safe_in(cx, elem, true),
     // Laid out as its integer (Q479).
     TypeKind::Enum(named) => has_repr(cx, named.id),
     TypeKind::Struct(named) => match cx.resolution.struct_decl(cx.package, named.id) {

@@ -245,11 +245,17 @@ double d = geo_distance2(a, b);   /* cc main.c libgeo.a -lm */
 libraries = ["sqlite3"]          # -lsqlite3
 search_paths = ["vendor/lib"]     # -Lvendor/lib
 sources = ["c/helpers.c"]         # compiled as C11 and linked
+frameworks = ["Cocoa"]            # -framework Cocoa, on macOS and iOS
 ```
 
 - `[link]` applies to programs and libraries, and the `[link]` of every dependency applies to
   the program using it. Paths are relative to the directory of the `Nova.toml` naming them.
 - The C functions are then declared in `extern "C"` blocks ([FFI](spec/10-ffi.md)).
+- On macOS and iOS, `sources` may also be Objective-C files ending in `.m`, compiled with
+  `-x objective-c -fobjc-arc`, and `frameworks` links Apple frameworks
+  ([ADR-0119](adr/0119-linking-for-apple-and-raw-arguments.md)). For other targets both are
+  errors: a package for several systems adds them from its build script when `TARGET` is a
+  target of Apple.
 - A source that does not compile, or a library the linker cannot find, is an error of the
   package, shown with the C compiler's or the linker's message.
 
@@ -294,7 +300,9 @@ include!(concat!(env!("OUT_DIR"), "/version.sag"));
   |---|---|
   | `nova::link-lib=NAME` | Links the library, as `libraries` of `[link]` |
   | `nova::link-search=PATH` | A directory for libraries, as `search_paths` |
-  | `nova::link-source=PATH` | Compiles and links a C source, as `sources` |
+  | `nova::link-source=PATH` | Compiles and links a C or Objective-C source, as `sources` |
+  | `nova::link-framework=NAME` | Links an Apple framework, as `frameworks` |
+  | `nova::link-arg=ARG` | Passes `ARG` to the linker as written, after the other arguments |
   | `nova::rerun-if-changed=PATH` | Runs it again when the file, or a file below the directory, changes |
   | `nova::rerun-if-env-changed=NAME` | Runs it again when the variable changes |
   | `nova::warning=MESSAGE` | Shows `warning: package@version: MESSAGE` |

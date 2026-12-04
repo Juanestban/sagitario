@@ -15,6 +15,12 @@ The sources say 1.1.0.
 
 ### Added
 
+- Nova compiles Objective-C sources (`.m` in `sources` of `[link]` or `nova::link-source=`) and
+  links Apple frameworks (`frameworks` of `[link]`, `nova::link-framework=`) on macOS and iOS,
+  and build scripts pass arguments to the linker with `nova::link-arg=`; `sag` takes
+  `--link-framework` and `--link-arg`
+  ([ADR-0119](docs/adr/0119-linking-for-apple-and-raw-arguments.md)).
+- Fields of `@repr(C)` structs and unions may be arrays of arrays, as C's `float m[4][4]`.
 - The formatter, as rustfmt: `sag fmt [paths]` with `--check`, `--stdout` and `--config-path`,
   `nova fmt`, and formatting in the language server (`textDocument/formatting`, so VS Code
   formats on save). It indents by brackets, spaces tokens, limits blank lines, ends files with

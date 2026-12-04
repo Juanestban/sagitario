@@ -195,7 +195,9 @@ and each symbol is defined once.
 Integers, floats, `bool`, raw pointers, references to FFI-safe types (non-null pointers for C),
 C function pointers (also in an `Option`), `@repr(C)` structs and unions, and enums with an
 integer representation. Fields of `@repr(C)` structs and
-unions may also be fixed arrays of these (`[c_char; 256]`), laid out as C's `T name[N]`; an array
+unions may also be fixed arrays of these (`[c_char; 256]`), laid out as C's `T name[N]`, and
+arrays of such arrays at any depth (`[[f32; 4]; 4]`), laid out as C's `T name[A][B]`
+([ADR-0119](../adr/0119-linking-for-apple-and-raw-arguments.md)); an array
 is never a parameter or a result, since C passes a pointer to its first element instead. C has no
 arrays of length 0, so they are errors in fields of `@repr(C)` structs and unions (`E0322`), except
 as the field of an [opaque type](#opaque-types). `String`, `char`, enums, arrays,

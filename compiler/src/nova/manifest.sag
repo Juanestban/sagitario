@@ -74,11 +74,14 @@ pub class LinkSpec {
   /// Relative to the directory of the manifest, or absolute, with their spans.
   pub var search_paths: List<Spanned>;
   pub var sources: List<Spanned>;
+  /// Apple frameworks, linked on macOS and iOS (docs/adr/0119-linking-for-apple-and-raw-arguments.md).
+  pub var frameworks: List<String>;
 
   pub fn new(self) {
     self.libraries = new List();
     self.search_paths = new List();
     self.sources = new List();
+    self.frameworks = new List();
   }
 }
 
@@ -377,7 +380,7 @@ fn library_spec(table: Table) -> Result<LibrarySpec, Diagnostic> {
 }
 
 /// Whether `text` is a library name the linker's `-l` takes.
-fn is_library_name(text: String) -> bool {
+pub fn is_library_name(text: String) -> bool {
   const chars: List<char> = text.chars().collect();
   const first = match chars.first() {
     Some(c) => c.is_ascii_alphanumeric() || c == '_',
@@ -416,12 +419,20 @@ fn link_spec(table: Table) -> Result<LinkSpec, Diagnostic> {
       spec.sources = strings(entry, "each source")?;
 
       for source in spec.sources {
-        if !source.text.ends_with(".c") {
-          return Err(Diagnostic::error(codes::INVALID_VALUE, source.span, `\`${source.text}\` is not a C source`).with_note("sources are C files ending in `.c`"));
+        if !source.text.ends_with(".c") && !source.text.ends_with(".m") {
+          return Err(Diagnostic::error(codes::INVALID_VALUE, source.span, `\`${source.text}\` is not a C source`).with_note("sources are C files ending in `.c`, or Objective-C files ending in `.m` for macOS and iOS"));
         }
       }
+    } else if entry.key == "frameworks" {
+      for framework in strings(entry, "each framework")? {
+        if !is_library_name(framework.text) {
+          return Err(Diagnostic::error(codes::INVALID_VALUE, framework.span, `\`${framework.text}\` is not a framework name`).with_note("write the name `-framework` takes, such as `\"Cocoa\"` for `Cocoa.framework`"));
+        }
+
+        spec.frameworks.push(framework.text);
+      }
     } else {
-      return Err(unknown_key("link", entry, "libraries search_paths sources"));
+      return Err(unknown_key("link", entry, "libraries search_paths sources frameworks"));
     }
   }
 

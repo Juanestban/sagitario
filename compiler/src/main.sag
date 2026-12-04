@@ -272,7 +272,8 @@ fn assignment(text: String, flag: String) -> Result<List<String>, String> {
 /// - `--uses <indices>`: the input's own dependencies;
 /// - `--env <name>=<value>`, `--dependency-env <index>=<name>=<value>`: a variable `env!` reads in
 ///   the files of the input's package, or of a dependency, before the environment;
-/// - `--link-lib <name>`, `--link-search <dir>`, `--link-source <file>`: what `[link]` adds.
+/// - `--link-lib <name>`, `--link-search <dir>`, `--link-source <file>`, `--link-framework <name>`,
+///   `--link-arg <arg>`: what `[link]` and build scripts add.
 fn package_option(options: CompileOptions, mode: Mode, flag: String, inline: Option<String>, args: List<String>, index: Position) -> Result<(), String> {
   if flag == "--library" {
     options.library = true;
@@ -352,6 +353,10 @@ fn package_option(options: CompileOptions, mode: Mode, flag: String, inline: Opt
     options.link.search_paths.push(value);
   } else if flag == "--link-source" {
     options.link.sources.push(value);
+  } else if flag == "--link-framework" {
+    options.link.frameworks.push(value);
+  } else if flag == "--link-arg" {
+    options.link.args.push(value);
   } else {
     return Err(`unknown option \`${flag}\``);
   }

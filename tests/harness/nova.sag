@@ -34,6 +34,7 @@ pub fn tests() -> List<Test> {
     support::test("builds_a_library_that_c_programs_use", builds_a_library_that_c_programs_use),
     support::test("builds_only_the_chosen_library_outputs", builds_only_the_chosen_library_outputs),
     support::test("links_c_sources_and_libraries_into_programs", links_c_sources_and_libraries),
+    support::test("links_objective_c_frameworks_and_linker_arguments", links_objective_c_and_frameworks),
     support::test("runs_build_scripts_before_their_packages", runs_build_scripts),
     support::test("runs_build_scripts_again_only_when_needed", reruns_build_scripts),
     support::test("the_language_server_sees_packages_as_nova_builds_them", language_server_sees_packages),
@@ -354,6 +355,8 @@ fn manifest_errors() -> List<Pair> {
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\n\n[[bin]]\nname = \"tool\"\n", "9:8: error[N0002]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\n", "6:8: error[N0016]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nsources = [\"c/missing.c\"]\n", "6:12: error[N0016]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nsources = [\"c/main.cpp\"]\n", "6:12: error[N0014]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nframeworks = [\"two words\"]\n", "6:15: error[N0014]"),
     // The layout error points at `[package]`: neither a library nor a program.
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n", "1:1: error[N0009]"),
   ])
@@ -850,6 +853,58 @@ fn links_c_sources_and_libraries(cx: Context) -> Result<(), String> {
   const broken = nova_fails(cx, app, List::from(["build"]), 1)?;
 
   expect_contains("nova build", broken.stderr, "cannot compile the C source")
+}
+
+/// Objective-C sources and frameworks build on macOS and are errors for other targets, and
+/// `nova::link-arg=` reaches the linker
+/// (docs/adr/0119-linking-for-apple-and-raw-arguments.md, Q836-Q838).
+fn links_objective_c_and_frameworks(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+  const app = path::join(temp, "app");
+
+  package(
+    app,
+    `${manifest("app", no_pairs())}\n[link]\nsources = ["c/hello.m"]\nframeworks = ["Foundation"]\n`,
+    List::from([
+      pair(
+        "main.sag",
+        "use std::ffi::{c_char, c_int, string_from_c};\n\nextern \"C\" {\n  fn objc_greeting(out: *mut c_char, size: c_int) -> c_int;\n}\n\nfn main() {\n  var buffer: [c_char; 64] = [0; 64];\n\n  unsafe { objc_greeting(buffer.as_mut_ptr(), 64); }\n  println!(\"{}\", unsafe { string_from_c(buffer.as_ptr()) });\n}\n",
+      ),
+    ]),
+  )?;
+  support::write_file(
+    under(app, List::from(["c", "hello.m"])),
+    "#import <Foundation/Foundation.h>\n#include <stdio.h>\n\nint objc_greeting(char *out, int size) {\n  NSString *text = [NSString stringWithFormat:@\"hello from %@\", @\"Objective-C\"];\n  return snprintf(out, size, \"%s\", [text UTF8String]);\n}\n",
+  )?;
+
+  if macos() {
+    const run = nova(cx, app, List::from(["run"]))?;
+
+    support::expect_equal(`nova run (stderr: ${run.stderr})`, run.stdout, "hello from Objective-C\n")?;
+  } else {
+    const source = nova_fails(cx, app, List::from(["build"]), 1)?;
+
+    expect_contains("an Objective-C source off Apple", source.stderr, "builds for macOS and iOS only")?;
+    support::write_file(path::join(app, "Nova.toml"), `${manifest("app", no_pairs())}\n[link]\nframeworks = ["Foundation"]\n`)?;
+
+    const framework = nova_fails(cx, app, List::from(["build"]), 1)?;
+
+    expect_contains("a framework off Apple", framework.stderr, "links on macOS and iOS only")?;
+  }
+
+  // `link.exe` only warns about options it does not know.
+  if is_cl(c_compiler()) {
+    return Ok(());
+  }
+
+  const plain = path::join(temp, "plain");
+
+  package(plain, manifest("plain", no_pairs()), List::from([pair("main.sag", "fn main() {}\n")]))?;
+  support::write_file(path::join(plain, "build.sag"), "fn main() {\n  println!(\"nova::link-arg=-Wl,--sag-no-such-option\");\n}\n")?;
+
+  const linked = nova_fails(cx, plain, List::from(["build"]), 1)?;
+
+  expect_contains("nova::link-arg", linked.stderr, "sag-no-such-option")
 }
 
 /// `app`, which uses `geo`, each with a build script that writes Sagitario to its `OUT_DIR`; gives

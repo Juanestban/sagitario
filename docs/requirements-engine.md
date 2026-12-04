@@ -70,13 +70,17 @@ Each one needs its own ADR and spec update, as `CONTRIBUTING.md` asks.
 
 ### P0
 
-**R1. Objective-C sources in Nova (macOS, iOS).** On Apple systems the implementation of
+R1, R2 and R3 are done
+([ADR-0119](adr/0119-linking-for-apple-and-raw-arguments.md)); per-source defines, optional in R2,
+are not.
+
+**R1. Objective-C sources in Nova (macOS, iOS). Done.** On Apple systems the implementation of
 `sokol_app.h` and `sokol_gfx.h` (Metal or GL) must be compiled as Objective-C. Nova compiles
 every source of `[link] sources` and `nova::link-source` as C11 (`-std=c11`). Nova needs to
 compile `.m` files as Objective-C (`-x objective-c`, with `-fobjc-arc` where asked), on macOS and
 iOS only.
 
-**R2. Frameworks and linker arguments in Nova.** sokol on macOS links `Cocoa`, `QuartzCore`,
+**R2. Frameworks and linker arguments in Nova. Done.** sokol on macOS links `Cocoa`, `QuartzCore`,
 `Metal` and `MetalKit` (or `OpenGL`), which are passed as `-framework Name`. Nova's `libraries` only
 writes `-lname`, and there is no directive for any other argument. Needed:
 
@@ -86,7 +90,7 @@ writes `-lname`, and there is no directive for any other argument. Needed:
 - per-source defines and flags (`nova::link-source` with `-D`), so that the backend is chosen
   without a C file per backend. This one is optional: a C file of `#define`s works today.
 
-**R3. Arrays of arrays in `@repr(C)`.** C's `T name[A][B]` is a field of sokol's structs
+**R3. Arrays of arrays in `@repr(C)`. Done.** C's `T name[A][B]` is a field of sokol's structs
 (`sg_range subimage[SG_CUBEFACE_NUM][SG_MAX_MIPMAPS]` in the versions of `sokol_gfx.h` that
 declare it so). The FFI has the same need in other libraries. `bindgen` already translates it to
 `[[T; B]; A]`, but the compiler rejects that type in a `@repr(C)` field with `E0322`. As a result,
@@ -184,8 +188,8 @@ its own copy of the runtime, so classes, `String` and `List` cannot cross. Neede
 Until then, the game and the engine are built together into one program by Nova, and a change
 restarts it, which takes about a second.
 
-**R12. The web target.** sokol runs in browsers through Emscripten (WebGL2 or WebGPU). Sagitario
-has no `wasm32` target. s&box does not run on the web either, so this is optional.
+**R12. The web target. Out of scope.** sokol runs in browsers through Emscripten (WebGL2 or
+WebGPU), but Luna does not target the web: no `wasm32` target is planned for it.
 
 **R13. Smaller needs, by the order the engine will meet them.**
 - `protected` members for the base classes of the engine (deferred since the MVP).
@@ -224,7 +228,7 @@ interface written for it.
 3. **R7**, before the editor and the saving of scenes. **R9**, when ImGui, Yoga or RmlUi are
    chosen.
 4. **R10**, measured once a sample exists.
-5. **R11, R12 and R13**, with the phases of the engine that need them.
+5. **R11 and R13**, with the phases of the engine that need them.
 
 ## Acceptance
 

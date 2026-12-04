@@ -1196,6 +1196,18 @@ fn compile(options: Options, mode: Mode) -> i32 {
     }
   }
 
+  const frameworks: List<String> = new List();
+
+  for member in packages {
+    for framework in member.manifest.link.frameworks {
+      if !frameworks.contains(framework) {
+        frameworks.push(framework);
+        common.push("--link-framework");
+        common.push(framework);
+      }
+    }
+  }
+
   // What the build scripts asked for, as `[link]` (Q729).
   for directives in scripts {
     for library in directives.libraries {
@@ -1214,6 +1226,19 @@ fn compile(options: Options, mode: Mode) -> i32 {
     for item in directives.sources {
       common.push("--link-source");
       common.push(tidy(item));
+    }
+
+    for framework in directives.frameworks {
+      if !frameworks.contains(framework) {
+        frameworks.push(framework);
+        common.push("--link-framework");
+        common.push(framework);
+      }
+    }
+
+    for arg in directives.args {
+      common.push("--link-arg");
+      common.push(arg);
     }
   }
 

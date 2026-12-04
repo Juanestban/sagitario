@@ -136,24 +136,75 @@ pub struct DependencySpec {
   pub dependencies: List<usize>;
 }
 
-/// What `[link]` adds to a build: C libraries, where to find them, and C sources to compile.
+/// What `[link]` adds to a build: C libraries, where to find them, C and Objective-C sources to
+/// compile, Apple frameworks and arguments of the linker (docs/adr/0119-linking-for-apple-and-raw-arguments.md).
 pub class Link {
   /// Names passed as `-lname`.
   pub const libraries: List<String>;
   /// Directories passed as `-Ldir`.
   pub const search_paths: List<String>;
-  /// C files compiled as C11 and linked with the program or library.
+  /// C files compiled as C11, and `.m` files as Objective-C, linked with the program or library.
   pub const sources: List<String>;
+  /// Names passed as `-framework Name`, on macOS and iOS.
+  pub const frameworks: List<String>;
+  /// Arguments passed to the linker as written, after the others.
+  pub const args: List<String>;
 
   pub fn new(self) {
     self.libraries = new List();
     self.search_paths = new List();
     self.sources = new List();
+    self.frameworks = new List();
+    self.args = new List();
   }
 
   pub fn is_empty(self) -> bool {
-    self.libraries.is_empty() && self.search_paths.is_empty() && self.sources.is_empty()
+    self.libraries.is_empty() && self.search_paths.is_empty() && self.sources.is_empty() && self.frameworks.is_empty() && self.args.is_empty()
   }
+}
+
+/// Objective-C sources and frameworks are Apple's: the target, `target`, must be macOS or iOS
+/// (`apple`).
+fn check_link(apple: bool, target: String, link: Link) -> Result<(), Failure> {
+  if apple {
+    return Ok(());
+  }
+
+  for source in link.sources {
+    if is_objective_c(source) {
+      return Err(Failure::Unsupported(`the Objective-C source \`${source}\` builds for macOS and iOS only, not for \`${target}\``, "add it from a build script when `TARGET` is a target of Apple, with `nova::link-source=`"));
+    }
+  }
+
+  if let Some(framework) = link.frameworks.first() {
+    return Err(Failure::Unsupported(`the framework \`${framework}\` links on macOS and iOS only, not on \`${target}\``, "add it from a build script when `TARGET` is a target of Apple, with `nova::link-framework=`"));
+  }
+
+  Ok(())
+}
+
+/// `check_link` for the target of `options`, before looking for its C compiler.
+fn check_link_early(options: CompileOptions) -> Result<(), i32> {
+  const apple = match options.target {
+    Some(found) => found.contains("apple"),
+    None => macos(),
+  };
+  const target = options.target.unwrap_or("this machine");
+
+  match check_link(apple, target, options.link) {
+    Ok(_) => Ok(()),
+    Err(Failure::Unsupported(message, help)) => {
+      eprintln!(`error: ${message}`);
+      eprintln!(`help: ${help}`);
+      Err(EXIT_FAILURE)
+    }
+    Err(_) => Err(EXIT_FAILURE),
+  }
+}
+
+/// Whether `file` is an Objective-C source.
+pub fn is_objective_c(file: String) -> bool {
+  file.ends_with(".m")
 }
 
 /// Whether the compiler runs on macOS, which has this file and no other system has.
@@ -541,6 +592,8 @@ enum Failure {
   Link(String),
   /// A tool that could not run.
   Spawn(String, String),
+  /// What `[link]` asks that the target does not have, with a help.
+  Unsupported(String, String),
 }
 
 /// Runs the C compiler on the files of a build.
@@ -601,6 +654,11 @@ class Toolchain {
         command.arg("-pedantic-errors");
       }
 
+      // With automatic reference counting, as Xcode compiles Objective-C.
+      if is_objective_c(source) {
+        command.args(List::from(["-x", "objective-c", "-fobjc-arc"]));
+      }
+
       command.args(self.mode).args(self.sanitize);
 
       if self.pic {
@@ -620,8 +678,11 @@ class Toolchain {
     Err(if generated { Failure::Generated(output.text) } else { Failure::Source(source, output.text) })
   }
 
-  /// The objects of the generated C files and of the package's own C sources.
-  pub fn objects(self, generated: List<String>, sources: List<String>) -> Result<List<String>, Failure> {
+  /// The objects of the generated C files and of the package's own sources.
+  pub fn objects(self, generated: List<String>, link: Link) -> Result<List<String>, Failure> {
+    self.check(link)?;
+
+    const sources = link.sources;
     const objects: List<String> = new List();
     const extension = if self.compiler.cl { "obj" } else { "o" };
     const files: List<String> = new List();
@@ -644,6 +705,10 @@ class Toolchain {
     Ok(objects)
   }
 
+  prv fn check(self, link: Link) -> Result<(), Failure> {
+    check_link(self.compiler.apple(), self.compiler.target, link)
+  }
+
   /// The libraries to link: the package's, then libm outside Windows (`fmod` and friends), and
   /// Winsock on Windows for a program using sockets (docs/adr/0100-networking.md, Q698). For `cl`
   /// they are options of the linker, after `/link`.
@@ -664,6 +729,10 @@ class Toolchain {
         args.push("ws2_32.lib");
       }
 
+      for arg in link.args {
+        args.push(arg);
+      }
+
       return args;
     }
 
@@ -679,6 +748,11 @@ class Toolchain {
       args.push("-l" + library);
     }
 
+    for framework in link.frameworks {
+      args.push("-framework");
+      args.push(framework);
+    }
+
     if !self.compiler.windows() {
       args.push("-lm");
     }
@@ -689,6 +763,11 @@ class Toolchain {
     }
 
     for arg in self.pthread() {
+      args.push(arg);
+    }
+
+    // Last, so that they may change what came before.
+    for arg in link.args {
       args.push(arg);
     }
 
@@ -852,6 +931,11 @@ fn report_failure(failure: Failure, compiler: CCompiler, link: Link, own_ffi: bo
       eprintln!("{}", stderr);
       if package_error { EXIT_FAILURE } else { EXIT_ICE }
     }
+    Failure::Unsupported(message, help) => {
+      eprintln!(`error: ${message}`);
+      eprintln!(`help: ${help}`);
+      EXIT_FAILURE
+    }
     Failure::Spawn(tool, message) => {
       eprintln!(`error: cannot run \`${tool}\`: ${message}`);
       EXIT_FAILURE
@@ -895,6 +979,8 @@ fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, 
   if options.emit_c {
     emit_c(generated, options.output.unwrap_or(options.input))?;
   }
+
+  check_link_early(options)?;
 
   const compiler = compiler_for(options)?;
 
@@ -972,7 +1058,7 @@ fn build_in(compiler: CCompiler, generated: GeneratedC, dir: String, options: Co
 
 fn build_with(compiler: CCompiler, generated: GeneratedC, dir: String, mode: List<String>, sanitize: List<String>, files: List<String>, link: Link, executable: String) -> Result<(), Failure> {
   const toolchain = new Toolchain(compiler, dir, mode, sanitize, generated, false);
-  const objects = toolchain.objects(files, link.sources)?;
+  const objects = toolchain.objects(files, link)?;
 
   toolchain.executable(objects, link, executable)
 }
@@ -1160,6 +1246,8 @@ pub fn build_library(options: CompileOptions) -> Result<List<String>, i32> {
   };
   const name = options.name;
 
+  check_link_early(options)?;
+
   if front.exports.is_empty() {
     eprintln!(`warning: the library \`${name}\` exports no functions; C can call only the functions declared \`extern "C" fn\``);
   }
@@ -1206,7 +1294,7 @@ fn build_library_in(options: CompileOptions, compiler: CCompiler, generated: Gen
   if let Some(found) = files.static_lib {
     const archiver = find_archiver(compiler)?;
     const toolchain = new Toolchain(compiler, dir, mode, new List(), generated, false);
-    const objects = match toolchain.objects(sources, options.link.sources) {
+    const objects = match toolchain.objects(sources, options.link) {
       Ok(list) => list,
       Err(failure) => return Err(report_failure(failure, compiler, options.link, generated.ffi.is_some())),
     };
@@ -1236,7 +1324,7 @@ fn build_library_in(options: CompileOptions, compiler: CCompiler, generated: Gen
 
   if let Some(found) = files.dynamic_lib {
     const toolchain = new Toolchain(compiler, dir, mode, new List(), generated, !windows_target);
-    const objects = match toolchain.objects(sources, options.link.sources) {
+    const objects = match toolchain.objects(sources, options.link) {
       Ok(list) => list,
       Err(failure) => return Err(report_failure(failure, compiler, options.link, generated.ffi.is_some())),
     };
