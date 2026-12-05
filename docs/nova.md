@@ -244,13 +244,17 @@ double d = geo_distance2(a, b);   /* cc main.c libgeo.a -lm */
 [link]
 libraries = ["sqlite3"]          # -lsqlite3
 search_paths = ["vendor/lib"]     # -Lvendor/lib
-sources = ["c/helpers.c"]         # compiled as C11 and linked
+sources = ["c/helpers.c"]         # compiled as C11 (C++20 for .cpp) and linked
 frameworks = ["Cocoa"]            # -framework Cocoa, on macOS and iOS
 ```
 
 - `[link]` applies to programs and libraries, and the `[link]` of every dependency applies to
   the program using it. Paths are relative to the directory of the `Nova.toml` naming them.
 - The C functions are then declared in `extern "C"` blocks ([FFI](spec/10-ffi.md)).
+- `sources` may be C++ files ending in `.cpp`, `.cc` or `.cxx`, compiled as C++20 with
+  exceptions, and the program then links the standard library of C++: libc++ on Apple's systems
+  and Android, libstdc++ on Linux and with MinGW, MSVC's with `cl` and clang for MSVC
+  ([ADR-0121](adr/0121-decorators-and-cpp-sources.md), Q851).
 - On macOS and iOS, `sources` may also be Objective-C files ending in `.m`, compiled with
   `-x objective-c -fobjc-arc`, and `frameworks` links Apple frameworks
   ([ADR-0119](adr/0119-linking-for-apple-and-raw-arguments.md)). For other targets both are
@@ -300,7 +304,7 @@ include!(concat!(env!("OUT_DIR"), "/version.sag"));
   |---|---|
   | `nova::link-lib=NAME` | Links the library, as `libraries` of `[link]` |
   | `nova::link-search=PATH` | A directory for libraries, as `search_paths` |
-  | `nova::link-source=PATH` | Compiles and links a C or Objective-C source, as `sources` |
+  | `nova::link-source=PATH` | Compiles and links a C, C++ or Objective-C source, as `sources` |
   | `nova::link-framework=NAME` | Links an Apple framework, as `frameworks` |
   | `nova::link-arg=ARG` | Passes `ARG` to the linker as written, after the other arguments |
   | `nova::rerun-if-changed=PATH` | Runs it again when the file, or a file below the directory, changes |

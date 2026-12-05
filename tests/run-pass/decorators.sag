@@ -1,0 +1,110 @@
+// Decorators as functions (docs/adr/0121-decorators-and-cpp-sources.md): the program calls them
+// before `main`, those of the class first and then those of its fields and methods in order, and
+// `reflect::get` and `reflect::set` reach the fields they describe, of subclasses and through
+// interfaces too.
+// expect-stdout: component Player "Player controller" 3
+// expect-stdout: property Speed: speed f32 true
+// expect-stdout: sync speed
+// expect-stdout: property Name: name String true
+// expect-stdout: property Id: id i32 false
+// expect-stdout: command tick
+// expect-stdout: tag Other
+// expect-stdout: component Other "other" 0
+// expect-stdout: main
+// expect-stdout: speed: Some(1.5) None None None
+// expect-stdout: name: None Some("ana") None None
+// expect-stdout: id: None None Some(7) None
+// expect-stdout: true false false true
+// expect-stdout: 9.25 7 bea
+use std::reflect;
+
+static var FIELDS: List<reflect::Field> = new List();
+
+@decorator
+pub fn Property(field: reflect::Field, label: String) {
+  println!(`property ${label}: ${field.name()} ${field.type_name()} ${field.is_mutable()}`);
+  unsafe { FIELDS.push(field); }
+}
+
+@decorator
+fn sync(field: reflect::Field) {
+  println!(`sync ${field.name()}`);
+}
+
+@decorator
+fn component(target: reflect::Class, title: String, order: i32) {
+  println!(`component ${target.name()} "${title}" ${order}`);
+}
+
+@decorator
+fn command(method: reflect::Method) {
+  println!(`command ${method.name()}`);
+}
+
+mod editor {
+  use std::reflect;
+
+  @decorator
+  pub fn tag(target: reflect::Class) {
+    println!(`tag ${target.name()}`);
+  }
+}
+
+interface Component {
+  fn tick(self);
+}
+
+@component("Player controller", 1 + 2)
+class Player impl Component {
+  @Property("Speed") @sync
+  pub var speed: f32;
+
+  @Property("Name")
+  pub var name: String;
+
+  @Property("Id")
+  pub const id: i32;
+
+  pub fn new(self, name: String) {
+    self.speed = 1.5;
+    self.name = name;
+    self.id = 7;
+  }
+
+  @command
+  pub fn tick(self) {}
+}
+
+class Boss extends Player {
+  pub fn new(self) {
+    zod.new("boss");
+  }
+}
+
+@editor::tag
+@component("other", 0)
+class Other {
+  pub fn new(self) {}
+}
+
+fn main() {
+  println!("main");
+  const fields = unsafe { FIELDS };
+  const boss = new Boss();
+  const player: Component = new Player("ana");
+  const other = new Other();
+
+  for field in fields {
+    const speed: Option<f32> = reflect::get(field, boss);
+    const name: Option<String> = reflect::get(field, player);
+    const id = reflect::get<i32>(field, boss);
+    const wrong: Option<f32> = reflect::get(field, other);
+
+    println!("{}: {:?} {:?} {:?} {:?}", field.name(), speed, name, id, wrong);
+  }
+
+  println!(
+    `${reflect::set(fields[0], boss, 9.25f32)} ${reflect::set(fields[0], boss, 1)} ${reflect::set(fields[2], boss, 8)} ${reflect::set(fields[1], player, "bea")}`
+  );
+  println!(`${boss.speed} ${boss.id} ${(player as Player).unwrap().name}`);
+}

@@ -423,6 +423,11 @@
     "description": "A struct with the C layout, which can cross the FFI boundary",
     "body": ["@repr(C)", "pub struct ${1:Name} {", "  pub ${2:field}: ${3:i32};$0", "}"]
   },
+  "@decorator fn": {
+    "prefix": "decorator",
+    "description": "A decorator of fields, called before `main` for each field written with `@name(...)` (take `reflect::Class` or `reflect::Method` to decorate classes or methods)",
+    "body": ["@decorator", "pub fn ${1:property}(field: reflect::Field${2:, label: String}) {", "  $0", "}"]
+  },
   "if let ... as Class": {
     "prefix": "ifas",
     "description": "An instance of a class or an interface value as a subclass, when it is one (`as` gives an Option)",

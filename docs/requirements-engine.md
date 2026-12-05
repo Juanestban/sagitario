@@ -142,7 +142,8 @@ arrays of the same size.
 Workaround: each component returns an enum value or a string naming its kind, and the engine
 converts through `match`. That is error-prone and closed to new components.
 
-**R7. Reflection and user attributes.** In s&box, `[Property]` shows a field in the editor and
+**R7. Reflection and user attributes. Done** ([ADR-0121](adr/0121-decorators-and-cpp-sources.md),
+Q847–Q850: decorators as TypeScript's, with `std::reflect`). In s&box, `[Property]` shows a field in the editor and
 saves it in the scene, and `[Sync]` replicates it over the network. Both rest on reflection.
 Sagitario's attributes are a closed set (`@cfg`, `@default`, `@export`...), so `@property` is a
 compile error, and the program cannot list its fields at run time. `{:?}` writes them, but as text
@@ -160,7 +161,7 @@ Workaround: each component writes its own `save`, `load` and `properties` method
 through `task::block_on`, which blocks. The engine needs to poll the executor once per frame
 without blocking (as `run_until_stalled`), and to put new tasks on it.
 
-**R9. C++ sources in Nova.** Several libraries a game engine binds are C++ behind a C interface:
+**R9. C++ sources in Nova. Done** (ADR-0121, Q851: C++20). Several libraries a game engine binds are C++ behind a C interface:
 
 - Dear ImGui through `cimgui`, for `sokol_imgui.h`;
 - Yoga, a flexbox layout;
@@ -229,8 +230,8 @@ interface written for it.
 1. **R1, R2 and R3.** Then the acceptance below.
 2. **R4, R5, R6 and R8** (done), which shape the engine's core: the application, the renderer, the
    components and the scripts.
-3. **R7**, before the editor and the saving of scenes. **R9**, when ImGui, Yoga or RmlUi are
-   chosen.
+3. **R7** and **R9** (done), before the editor and the saving of scenes, and for ImGui, Yoga or
+   RmlUi.
 4. **R10**, measured once a sample exists.
 5. **R11 and R13**, with the phases of the engine that need them.
 

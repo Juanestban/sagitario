@@ -49,3 +49,15 @@ type Seconds = f64;
 fn timeout() -> Seconds {
   1.5
 }
+
+mod editor {
+  @decorator
+  pub fn tag(target: std::reflect::Class, label: String) {
+    println!("{} {}", target.name(), label);
+  }
+}
+
+@editor::tag("tracked")
+class Tracked {
+  pub fn new(self) {}
+}

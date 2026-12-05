@@ -15,6 +15,12 @@ The sources say 1.1.0.
 
 ### Added
 
+- Decorators, as TypeScript's: a function marked `@decorator` receives a `reflect::Class`,
+  `reflect::Field` or `reflect::Method` and the arguments of `@name(...)`, before `main`;
+  `std::reflect::get` and `set` read and write the decorated fields
+  ([ADR-0121](docs/adr/0121-decorators-and-cpp-sources.md)).
+- Nova compiles C++ sources (`.cpp`, `.cc`, `.cxx`) as C++20 and links the standard library of
+  C++.
 - `value is Class` and `value as Class` test the class of an instance or an interface value, as
   C#'s, also with a type parameter; `std::any::TypeId::of<T>()` is the identity of a type, a key
   of `Map`s ([ADR-0120](docs/adr/0120-engine-language-features.md)).

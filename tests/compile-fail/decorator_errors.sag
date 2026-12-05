@@ -1,0 +1,78 @@
+// The rules of decorators (docs/adr/0121-decorators-and-cpp-sources.md).
+use std::reflect;
+
+@decorator
+fn property(field: reflect::Field) {
+  println!("{}", field.name());
+}
+
+@decorator
+fn component(target: reflect::Class) {
+  println!("{}", target.name());
+}
+
+@decorator
+fn range(field: reflect::Field, min: f32, max: f32) {
+  println!("{} {} {}", field.name(), min, max);
+}
+
+fn plain(field: reflect::Field) {
+  println!("{}", field.name());
+}
+
+@decorator
+fn generic<T>(field: reflect::Field) { //~ ERROR E0105
+  println!("{}", field.name());
+}
+
+@decorator
+fn first(value: i32) { //~ ERROR E0105
+  println!("{}", value);
+}
+
+@decorator
+fn returns(field: reflect::Field) -> i32 { //~ ERROR E0105
+  field.name().len() as i32
+}
+
+@decorator
+async fn later(field: reflect::Field) { //~ ERROR E0105
+  println!("{}", field.name());
+}
+
+@property //~ ERROR E0105
+class Body {
+  @component //~ ERROR E0105
+  pub var speed: f32;
+
+  @plain //~ ERROR E0105
+  pub var mass: f32;
+
+  @range(0.0, "ten") //~ ERROR E0300
+  pub var drag: f32;
+
+  @range(0.0) //~ ERROR E0301
+  pub var spin: f32;
+
+  @missing //~ ERROR E0200
+  pub var size: f32;
+
+  pub fn new(self) {
+    self.speed = 0.0;
+    self.mass = 0.0;
+    self.drag = 0.0;
+    self.spin = 0.0;
+    self.size = 0.0;
+  }
+}
+
+fn main() {
+  const body = new Body();
+  const field: Option<reflect::Field> = None;
+
+  if let Some(found) = field {
+    const _a = reflect::get<f32>(found, 3); //~ ERROR E0300
+    const _b = reflect::get(found, body); //~ ERROR E0311
+    const _c = reflect::set(found, body); //~ ERROR E0301
+  }
+}

@@ -293,6 +293,9 @@ pub struct FnInfo {
   pub owner: Option<TypeItem>;
   /// The `impl ... for` block declaring the method, if any.
   pub block: Option<u32>;
+  /// A function calling a decorator of a class, `member` its index among the class's
+  /// (docs/adr/0121-decorators-and-cpp-sources.md).
+  pub decorator: bool;
 }
 
 /// An `impl Interface for Type` block (docs/adr/0081-operator-overloading.md, Q507): the type it
@@ -407,6 +410,7 @@ pub class Resolution {
         _ => None,
       },
       Some(member) => match item {
+        Item::Class(decl) if info.decorator => decl.decorators.get(member),
         Item::Struct(decl) => decl.functions.get(member),
         Item::Enum(decl) => decl.functions.get(member),
         Item::Class(decl) => decl.functions.get(member),
@@ -744,6 +748,31 @@ pub class Resolution {
     }
 
     None
+  }
+
+  /// A type of a module of the standard library, when the program loads it.
+  pub fn std_type(self, module: String, name: String) -> Option<TypeItem> {
+    for info in self.modules {
+      if info.in_std && info.path.len() == 2 && info.path[0] == "std" && info.path[1] == module {
+        return match info.items.get(name) {
+          Some(declared) => match declared.item {
+            ItemRef::Type(item) => Some(item),
+            _ => None,
+          },
+          None => None,
+        };
+      }
+    }
+
+    None
+  }
+
+  /// Whether the function `id` calls a decorator (docs/adr/0121-decorators-and-cpp-sources.md).
+  pub fn is_decorator_call(self, id: u32) -> bool {
+    match self.functions.get(id as usize) {
+      Some(info) => info.decorator,
+      None => false,
+    }
   }
 
   /// The local bindings of a function.
@@ -1319,7 +1348,7 @@ fn declare_items(resolution: Resolution, source: usize, node: u32, module: Modul
       Item::Fn(decl) => {
         const id = resolution.functions.len() as u32;
 
-        resolution.functions.push(FnInfo { module: source, item: index, member: None, owner: None, block: None });
+        resolution.functions.push(FnInfo { module: source, item: index, member: None, owner: None, block: None, decorator: false });
         names.push(Named { name: decl.name, item: ItemRef::Fn(id), visibility: decl.visibility });
       }
       Item::Extern(block) => {
@@ -1361,6 +1390,11 @@ fn declare_items(resolution: Resolution, source: usize, node: u32, module: Modul
         const consts = register_consts(resolution, source, index, decl.consts.len(), owner);
 
         resolution.classes.push(TypeInfo { module: source, item: index, functions: functions, consts: consts });
+
+        // Functions of their own, which no name reaches.
+        for member in 0..decl.decorators.len() {
+          resolution.functions.push(FnInfo { module: source, item: index, member: Some(member), owner: Some(owner), block: None, decorator: true });
+        }
 
         const members: List<Ident> = new List();
 
@@ -1446,7 +1480,7 @@ fn declare_items(resolution: Resolution, source: usize, node: u32, module: Modul
         // Its value is computed by a function of its own, which has no name to call it by.
         const init = resolution.functions.len() as u32;
 
-        resolution.functions.push(FnInfo { module: source, item: index, member: None, owner: None, block: None });
+        resolution.functions.push(FnInfo { module: source, item: index, member: None, owner: None, block: None, decorator: false });
         resolution.statics.push(StaticInfo { module: source, item: index, init: init });
         names.push(Named { name: decl.name, item: ItemRef::Static(id), visibility: decl.visibility });
       }
@@ -1522,7 +1556,7 @@ fn declare_block(resolution: Resolution, source: usize, node: u32, index: usize,
 
   for member in 0..block.functions.len() {
     functions.push(resolution.functions.len() as u32);
-    resolution.functions.push(FnInfo { module: source, item: index, member: Some(member), owner: Some(owner), block: Some(id) });
+    resolution.functions.push(FnInfo { module: source, item: index, member: Some(member), owner: Some(owner), block: Some(id), decorator: false });
   }
 
   resolution.blocks.push(BlockInfo { module: source, item: index, target: owner, functions: functions });
@@ -1594,10 +1628,16 @@ fn register_functions(resolution: Resolution, source: usize, item: usize, count:
 
   for member in 0..count {
     functions.push(resolution.functions.len() as u32);
-    resolution.functions.push(FnInfo { module: source, item: item, member: Some(member), owner: Some(owner), block: None });
+    resolution.functions.push(FnInfo { module: source, item: item, member: Some(member), owner: Some(owner), block: None, decorator: false });
   }
 
   functions
+}
+
+/// The name of an intrinsic of `std::mem`, or of another module when it names it, as
+/// `reflect::get`.
+fn builtin_name(name: String) -> String {
+  if name.contains("::") { name } else { "mem::" + name }
 }
 
 /// Reports names declared twice among the members of a type.
@@ -2367,7 +2407,7 @@ pub class Resolver {
           ItemRef::Std(StdItem::StringFromC) => return Some(Res::Builtin("string_from_c")),
           ItemRef::Std(StdItem::Exit) => return Some(Res::Builtin("exit")),
           ItemRef::Std(StdItem::Abort) => return Some(Res::Builtin("abort")),
-          ItemRef::Std(StdItem::Mem(name)) => return Some(Res::Builtin("mem::" + name)),
+          ItemRef::Std(StdItem::Mem(name)) => return Some(Res::Builtin(builtin_name(name))),
           ItemRef::Std(StdItem::BlackBox) => return Some(Res::Builtin("hint::black_box")),
           ItemRef::Type(type_item) => {
             self.not_a_value(last.name, last.span, type_item);
@@ -2625,7 +2665,7 @@ pub class Resolver {
         ItemRef::Std(StdItem::StringFromC) => return Some(Res::Builtin("string_from_c")),
         ItemRef::Std(StdItem::Exit) => return Some(Res::Builtin("exit")),
         ItemRef::Std(StdItem::Abort) => return Some(Res::Builtin("abort")),
-        ItemRef::Std(StdItem::Mem(found)) => return Some(Res::Builtin("mem::" + found)),
+        ItemRef::Std(StdItem::Mem(found)) => return Some(Res::Builtin(builtin_name(found))),
         ItemRef::Std(StdItem::BlackBox) => return Some(Res::Builtin("hint::black_box")),
         ItemRef::Std(StdItem::CType(_)) | ItemRef::Std(StdItem::CString) | ItemRef::Std(StdItem::Atomic) => {
           self.error(span, "`" + name + "` is a type, not a value");
@@ -2952,6 +2992,12 @@ pub class Resolver {
       if caller_in_std {
         return Some(ItemRef::Std(StdItem::Mem(name)));
       }
+    }
+
+    // The fields of an instance whose class is known when the program runs
+    // (docs/adr/0121-decorators-and-cpp-sources.md).
+    if info.in_std && info.path.len() == 2 && info.path[0] == "std" && info.path[1] == "reflect" && (name == "get" || name == "set") {
+      return Some(ItemRef::Std(StdItem::Mem("reflect::" + name)));
     }
 
     if info.in_std && info.path.len() == 2 && info.path[0] == "std" && info.path[1] == "mem" {

@@ -1,0 +1,39 @@
+// Where decorators and `@decorator` go (docs/adr/0121-decorators-and-cpp-sources.md).
+use std::reflect;
+
+@decorator
+fn tag(field: reflect::Field) {
+  println!("{}", field.name());
+}
+
+@tag //~ ERROR E0105
+fn free() {}
+
+struct Point {
+  @tag //~ ERROR E0105
+  pub x: f32;
+}
+
+class Holder<T> {
+  @tag //~ ERROR E0105
+  pub var value: T;
+
+  @decorator //~ ERROR E0105
+  pub fn new(self, value: T) {
+    self.value = value;
+  }
+}
+
+class Limits {
+  @tag //~ ERROR E0105
+  pub const MAX: i32 = 3;
+
+  pub fn new(self) {}
+}
+
+@decorator("x") //~ ERROR E0105
+fn named(field: reflect::Field) {
+  println!("{}", field.name());
+}
+
+fn main() {}

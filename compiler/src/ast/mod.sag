@@ -284,6 +284,10 @@ pub struct ClassDecl {
   /// (docs/adr/0099-associated-and-composite-constants.md, Q683).
   pub consts: List<ConstDecl>;
   pub functions: List<FnDecl>;
+  /// The decorators of the class, its fields and its methods, in the order they are written:
+  /// each a function without a name calling one, which runs before `main`
+  /// (docs/adr/0121-decorators-and-cpp-sources.md).
+  pub decorators: List<FnDecl>;
   pub span: Span;
 }
 
@@ -440,6 +444,8 @@ pub struct FnDecl {
   pub params: List<Param>;
   pub return_type: Option<TypeExpr>;
   pub body: Block;
+  /// `@decorator fn`: a function decorating classes, fields or methods (ADR-0121).
+  pub decorator: bool;
   pub span: Span;
 }
 
@@ -672,6 +678,9 @@ pub enum ExprKind {
   Binary { op: BinaryOp, lhs: Expr, rhs: Expr },
   /// `expr as ty`, or with `test`, `expr is ty` (docs/adr/0120-engine-language-features.md).
   Cast { expr: Expr, ty: TypeExpr, test: bool },
+  /// The description a decorator receives (ADR-0121): of the class whose decorators the function
+  /// calls (`member` is `None`), or of its field or method `member`. Only the parser writes it.
+  Reflect { member: Option<Ident>, method: bool },
   /// `&raw const place` or `&raw mut place` (`raw`): the address of a place, as a raw pointer;
   /// otherwise `&value` or `&mut place`, a reference lent to a parameter.
   AddrOf { mutable: bool, place: Expr, raw: bool },

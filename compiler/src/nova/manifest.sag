@@ -419,8 +419,8 @@ fn link_spec(table: Table) -> Result<LinkSpec, Diagnostic> {
       spec.sources = strings(entry, "each source")?;
 
       for source in spec.sources {
-        if !source.text.ends_with(".c") && !source.text.ends_with(".m") {
-          return Err(Diagnostic::error(codes::INVALID_VALUE, source.span, `\`${source.text}\` is not a C source`).with_note("sources are C files ending in `.c`, or Objective-C files ending in `.m` for macOS and iOS"));
+        if !source.text.ends_with(".c") && !source.text.ends_with(".m") && !source.text.ends_with(".cpp") && !source.text.ends_with(".cc") && !source.text.ends_with(".cxx") {
+          return Err(Diagnostic::error(codes::INVALID_VALUE, source.span, `\`${source.text}\` is not a C source`).with_note("sources are C files ending in `.c`, C++ files ending in `.cpp`, `.cc` or `.cxx`, or Objective-C files ending in `.m` for macOS and iOS"));
         }
       }
     } else if entry.key == "frameworks" {

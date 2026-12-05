@@ -133,6 +133,46 @@ const moving = base is Rigidbody;   // bool
 - `is` and `as` have the same precedence, higher than the arithmetic operators: `a is B && c` is
   `(a is B) && c`.
 
+## Decorators
+
+Rationale: [ADR-0121](../adr/0121-decorators-and-cpp-sources.md), Q847–Q850, as TypeScript's decorators.
+
+```sag
+use std::reflect;
+
+@decorator
+pub fn Property(field: reflect::Field, label: String) {
+  editor::register(field, label);
+}
+
+@component("Player controller")
+class Player {
+  @Property("Speed") @sync
+  pub var speed: f32;
+}
+
+const speed: Option<f32> = reflect::get(field, player);
+reflect::set(field, player, 2.5);
+```
+
+- A decorator is a function marked `@decorator`, with any name. Its first parameter says what it
+  decorates: a `reflect::Class`, a `reflect::Field` or a `reflect::Method`. The other parameters
+  are the arguments written after its name. It returns nothing, and is not generic, `async`,
+  `unsafe` or `extern "C"` (`E0105`).
+- `@name` or `@name(args)`, also with a path (`@editor::property`), goes before a class, a field
+  of a class or a method of a class, as many as wanted. The arguments are any expressions.
+  Decorators on other items, on generic classes or on constants, a function not marked
+  `@decorator`, or a decorator of fields on a class or a method, are errors (`E0105`).
+- The program calls each decorator once, before `main`, with the description of what it
+  decorates: the classes in the order they are declared, and in each those of the class first and
+  then those of its members in order. A decorator does not change what it decorates. A library
+  used from C, without `main`, runs none.
+- `reflect::get<T>(field, instance)` gives the field of an instance or interface value as
+  `Option<T>`: `None` when the class of the instance is not the field's class or a subclass, or
+  `T` is not the field's type. `reflect::set(field, instance, value)` changes a `var` field the
+  same way, and returns whether it did. `weak` fields give `None` and `false`. Passing a value
+  that is not an instance is an error (`E0300`).
+
 ## Values and destruction
 
 - Class values are references: assigning or passing one shares the instance (ARC).

@@ -1,0 +1,100 @@
+//! `std::reflect`: what decorators receive (docs/adr/0121-decorators-and-cpp-sources.md), as the
+//! context of TypeScript's decorators and the members of C#'s reflection.
+//!
+//! A function marked `@decorator` takes a `Class`, a `Field` or a `Method` first, and the
+//! arguments written after its name. The program calls it before `main`, once for each class,
+//! field or method it decorates. `get` and `set`, which the compiler provides, read and write a
+//! field of an instance through its `Field`:
+//!
+//! ```sag
+//! const speed: Option<f32> = reflect::get(field, player);
+//! reflect::set(field, player, 2.5);
+//! ```
+
+use std::any::TypeId;
+use std::ffi::c_void;
+
+/// A class with a decorator.
+pub struct Class {
+  prv class_name: String;
+  prv class_id: TypeId;
+
+  /// The name of the class, as written.
+  pub fn name(self) -> String {
+    self.class_name
+  }
+
+  pub fn type_id(self) -> TypeId {
+    self.class_id
+  }
+}
+
+/// A field of a class with a decorator.
+pub struct Field {
+  prv field_name: String;
+  prv owner_id: TypeId;
+  prv value_id: TypeId;
+  prv value_type: String;
+  prv writable: bool;
+  /// The C functions the compiler writes for the field: whether the instance is of its class
+  /// and the type of the field is the one asked for, and then its value, retained, written as an
+  /// `Option` of it, or the value given, retained, put in place of the one it releases.
+  prv getter: unsafe extern "C" fn(*mut c_void, u64, *mut c_void) -> bool;
+  prv setter: unsafe extern "C" fn(*mut c_void, u64, *mut c_void) -> bool;
+
+  pub fn name(self) -> String {
+    self.field_name
+  }
+
+  /// The class declaring the field.
+  pub fn owner(self) -> TypeId {
+    self.owner_id
+  }
+
+  /// The type of the field, as `TypeId::of<T>()` gives it.
+  pub fn type_id(self) -> TypeId {
+    self.value_id
+  }
+
+  /// The type of the field, as written, such as `f32` or `List<String>`.
+  pub fn type_name(self) -> String {
+    self.value_type
+  }
+
+  /// Whether the field is `var`: `reflect::set` changes only those.
+  pub fn is_mutable(self) -> bool {
+    self.writable
+  }
+
+  /// `reflect::get<T>(field, instance)`, after the compiler made the instance a pointer.
+  prv fn read<T>(field: Field, instance: *mut c_void) -> Option<T> {
+    var value: Option<T> = None;
+    const found = unsafe {
+      (field.getter)(instance, std::any::type_id<T>(), &raw mut value as *mut c_void)
+    };
+
+    if found { value } else { None }
+  }
+
+  /// `reflect::set(field, instance, value)`, after the compiler made the instance a pointer.
+  prv fn write<T>(field: Field, instance: *mut c_void, value: T) -> bool {
+    var given = value;
+
+    unsafe { (field.setter)(instance, std::any::type_id<T>(), &raw mut given as *mut c_void) }
+  }
+}
+
+/// A method of a class with a decorator.
+pub struct Method {
+  prv method_name: String;
+  prv owner_id: TypeId;
+
+  pub fn name(self) -> String {
+    self.method_name
+  }
+
+  /// The class declaring the method.
+  pub fn owner(self) -> TypeId {
+    self.owner_id
+  }
+}

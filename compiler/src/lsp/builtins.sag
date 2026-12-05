@@ -851,6 +851,11 @@ hint|black_box|fn black_box<T>(value: T) -> T|Returns `value`, keeping the compi
 mem|size_of|fn size_of<T>() -> usize|The size of `T` in bytes, as C lays it out.
 mem|align_of|fn align_of<T>() -> usize|The alignment of `T` in bytes, as C lays it out.
 mem|zeroed|fn zeroed<T>() -> T|A value of the C type `T` with every byte zero. Needs `unsafe`.
+mem|into_raw|fn into_raw(object: T) -> *mut c_void|A class instance as a C pointer holding one reference of it, as C's `void *user_data`.
+mem|from_raw|fn from_raw<T>(pointer: *mut c_void) -> T|The instance `into_raw` gave, taking back the pointer's reference. Needs `unsafe`.
+mem|borrow_raw|fn borrow_raw<T>(pointer: *mut c_void) -> T|The instance `into_raw` gave, with a new reference, leaving the pointer's. Needs `unsafe`.
+reflect|get|fn get<T>(field: Field, instance: C) -> Option<T>|The value of the field a decorator received, when `instance` is of its class and `T` its type.
+reflect|set|fn set<T>(field: Field, instance: C, value: T) -> bool|Changes a `var` field a decorator received; `false` when `instance` is not of its class or `T` not its type.
 CString|new|fn new(text: String) -> Result<CString, String>|A NUL-terminated copy of `text` for C, or an error if it holds a NUL byte.
 Atomic|new|fn new(value: T) -> Atomic<T>|An atomic `bool` or integer, the type of a `const` field of a class.
 Atomic|fence|fn fence(ordering: i32)|A memory fence with an ordering of `std::sync`.

@@ -207,6 +207,11 @@ pub fn is_objective_c(file: String) -> bool {
   file.ends_with(".m")
 }
 
+/// Whether `file` is a C++ source, compiled as C++20 (docs/adr/0121-decorators-and-cpp-sources.md).
+pub fn is_cpp(file: String) -> bool {
+  file.ends_with(".cpp") || file.ends_with(".cc") || file.ends_with(".cxx")
+}
+
 /// Whether the compiler runs on macOS, which has this file and no other system has.
 pub fn macos() -> bool {
   fs::is_file("/System/Library/CoreServices/SystemVersion.plist")
@@ -639,16 +644,27 @@ class Toolchain {
 
     if self.compiler.cl {
       // MSVC has no option rejecting extensions in C; `/W3` keeps its warnings to likely bugs.
-      command.args(List::from(["/nologo", "/std:c11", "/W3", "/utf-8"])).args(self.mode);
+      const cpp = is_cpp(source);
+
+      command.args(List::from(["/nologo", if cpp { "/std:c++20" } else { "/std:c11" }, "/W3", "/utf-8"])).args(self.mode);
+
+      // C++ with the exceptions of the standard, as Visual Studio's projects.
+      if cpp {
+        command.args(List::from(["/TP", "/EHsc"]));
+      }
 
       // MSVC provides `<stdatomic.h>` only behind this option (docs/adr/0045-threads-and-send.md).
-      if self.threads {
+      if self.threads && !cpp {
         command.arg("/experimental:c11atomics");
       }
 
       command.arg("/I").arg(self.dir).arg("/c").arg(source).arg(`/Fo${object}`);
     } else {
-      command.arg("-std=c11");
+      if is_cpp(source) {
+        command.args(List::from(["-x", "c++", "-std=c++20"]));
+      } else {
+        command.arg("-std=c11");
+      }
 
       if generated {
         command.arg("-pedantic-errors");
@@ -766,9 +782,37 @@ class Toolchain {
       args.push(arg);
     }
 
+    if link.sources.iter().any((source) => is_cpp(source)) {
+      for arg in self.cpp_runtime() {
+        args.push(arg);
+      }
+    }
+
     // Last, so that they may change what came before.
     for arg in link.args {
       args.push(arg);
+    }
+
+    args
+  }
+
+  /// The standard library of C++ for a program with C++ sources, linked by the C compiler: libc++
+  /// on Apple's systems and Android, libstdc++ elsewhere. MSVC's links itself. Clang links the C++
+  /// part of the sanitizers only when asked.
+  prv fn cpp_runtime(self) -> List<String> {
+    const args: List<String> = new List();
+
+    if self.compiler.apple() {
+      args.push("-lc++");
+    } else if self.compiler.target.contains("android") {
+      args.push("-lc++_static");
+      args.push("-lc++abi");
+    } else if self.compiler.mingw() || !self.compiler.windows() {
+      args.push("-lstdc++");
+    }
+
+    if !self.sanitize.is_empty() && self.compiler.clang() {
+      args.push("-fsanitize-link-c++-runtime");
     }
 
     args
@@ -1403,6 +1447,14 @@ pub class CCompiler {
 
   pub fn apple(self) -> bool {
     self.target.contains("apple") || self.target.contains("darwin")
+  }
+
+  /// Whether the compiler is clang, which `--version` names; gcc's does not.
+  pub fn clang(self) -> bool {
+    match new Command(self.command_name).arg("--version").input("").output() {
+      Ok(output) => output.stdout.contains("clang"),
+      Err(_) => false,
+    }
   }
 
   /// MinGW toolchains ship no sanitizer runtime (docs/adr/0018-windows-c-toolchain.md), and MSVC

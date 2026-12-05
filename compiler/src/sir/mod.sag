@@ -66,6 +66,29 @@ pub struct Program {
   pub btree_set_class: Option<u32>;
   /// `std::collections::BinaryHeap`, written as the list of its heap.
   pub binary_heap_class: Option<u32>;
+  /// The functions calling the decorators of classes, which the C `main` calls first, in order
+  /// (docs/adr/0121-decorators-and-cpp-sources.md).
+  pub decorators: List<u32>;
+  /// The fields whose `reflect::Field` the program builds, each with the C functions reading and
+  /// writing it.
+  pub accessors: List<Accessor>;
+}
+
+/// A decorated field of class instance `class_id`, at `index` among its fields: the C functions
+/// `sag_field_get_N` and `sag_field_set_N` reach it from a `void *`
+/// (docs/adr/0121-decorators-and-cpp-sources.md).
+pub struct Accessor {
+  /// The class declaring the field, which the instance must be or extend.
+  pub owner: Type;
+  pub class_id: usize;
+  pub index: usize;
+  pub ty: Type;
+  /// The `TypeId` of `ty`.
+  pub hash: u64;
+  /// `var` and not `weak`: `reflect::set` changes it.
+  pub writable: bool;
+  /// A `weak` field, which `reflect::get` and `reflect::set` do not reach.
+  pub is_weak: bool;
 }
 
 /// A `static`: its storage, reached through `sag_static_N(file, line)`, which gives its address.
@@ -607,6 +630,9 @@ pub enum Rvalue {
   /// Whether the class of the instance `operand`, of type `from` (a class or an interface), is
   /// `target` or one of its subclasses (docs/adr/0120-engine-language-features.md, Q844).
   ClassTest { operand: Operand, from: Type, target: Type },
+  /// The C function reading (or, with `set`, writing) the field of `Program::accessors` at
+  /// `index`, as a C function pointer (docs/adr/0121-decorators-and-cpp-sources.md).
+  FieldAccessor { index: usize, set: bool },
 }
 
 /// What a slice views.
@@ -693,6 +719,18 @@ pub fn is_valueless(ty: Type) -> bool {
 }
 
 /// A text that identifies a type the way Rust's equality does: ids and arguments, not names.
+/// The `TypeId` of `ty`: FNV-1a of its identity, so that equal types have equal keys
+/// (docs/adr/0120-engine-language-features.md, Q845).
+pub fn type_hash(ty: Type) -> u64 {
+  var hash = 14695981039346656037u64;
+
+  for byte in type_key(ty).bytes() {
+    hash = (hash ^ (byte as u64)).wrapping_mul(1099511628211);
+  }
+
+  hash
+}
+
 pub fn type_key(ty: Type) -> String {
   match ty.kind {
     TypeKind::Struct(named) => `s${named.id}` + args_key(named.args),
@@ -851,6 +889,8 @@ pub class Registry {
   pub var variadic_calls: List<ExternDecl>;
   /// By extern id and `type_key` of the arguments.
   pub var variadic_index: Map<String, usize>;
+  /// The fields of `Program::accessors`.
+  pub var accessors: List<Accessor>;
 
   pub fn new(self, first_instance: u32) {
     self.itables = new List();
@@ -874,6 +914,7 @@ pub class Registry {
     self.instance_spans = new Map<usize, Span>();
     self.variadic_calls = new List();
     self.variadic_index = new Map<String, usize>();
+    self.accessors = new List();
   }
 }
 
@@ -1158,6 +1199,15 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
     }, in_std: resolution.is_std_source(resolution.statics[index].module) });
   }
 
+  // In the order their classes are declared, as TypeScript runs decorators when it loads a module.
+  const decorators: List<u32> = new List();
+
+  for index in 0..resolution.functions.len() {
+    if resolution.is_decorator_call(index as u32) {
+      decorators.push(index as u32);
+    }
+  }
+
   // Fewer reference counts (docs/adr/0091-fewer-reference-counts.md); `SAG_NO_ARC_PASS` turns
   // the pass off, for the tests that compare both.
   if env::variable("SAG_NO_ARC_PASS").is_none() {
@@ -1188,6 +1238,8 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
     btree_map_class: typed.prelude.btree_map,
     btree_set_class: typed.prelude.btree_set,
     binary_heap_class: typed.prelude.binary_heap,
+    decorators: decorators,
+    accessors: registry.accessors,
   })
 }
 
@@ -2521,6 +2573,7 @@ pub class Lowering {
       ExprKind::Bool(found) => Ok(bool_operand(found)),
       ExprKind::Char(found) => Ok(Operand::Const(Const::Char(found))),
       ExprKind::Str(found) => Ok(Operand::Const(Const::Str(found))),
+      ExprKind::Reflect { member, method } => self.reflected(member, method, ty),
       ExprKind::Unit => Ok(unit_operand()),
       ExprKind::Lambda { body, .. } => closures::lambda(self, value, body, ty),
       ExprKind::Path(_) | ExprKind::Zod => match self.resolution.paths.get(value.id) {
@@ -2882,6 +2935,81 @@ pub class Lowering {
       TypeKind::Atomic(inner) => self.reach_debug(inner),
       _ => {}
     }
+  }
+
+  /// The function `name` of `std::reflect::Field`, which reaches its private C functions.
+  prv fn reflect_function(self, name: String) -> Option<u32> {
+    const id = match self.resolution.std_type("reflect", "Field") {
+      Some(TypeItem::Struct(found)) => found,
+      _ => return None,
+    };
+
+    for function in self.resolution.structs.get(id as usize)?.functions {
+      if let Some(decl) = self.resolution.fn_decl(self.package, function) {
+        if decl.name.name == name {
+          return Some(function);
+        }
+      }
+    }
+
+    None
+  }
+
+  /// The `reflect::Class`, `reflect::Field` or `reflect::Method` of type `ty` a decorator
+  /// receives: of the class whose decorators the function calls, or of its member `member`
+  /// (docs/adr/0121-decorators-and-cpp-sources.md).
+  prv fn reflected(self, member: Option<Ident>, method: bool, ty: Type) -> Result<Operand, String> {
+    const class_id = match self.resolution.owner(self.source_fn) {
+      Some(TypeItem::Class(found)) => found,
+      _ => return Err("a description outside the decorators of a class"),
+    };
+    const def = match self.typed.class_def(class_id) {
+      Some(found) => found,
+      None => return Err("a description of an unknown class"),
+    };
+    const class_ty = types::of(TypeKind::Class(NamedRef { id: class_id, name: def.name, args: new List() }));
+    const parts = match ty.kind {
+      TypeKind::Struct(named) => self.typed.struct_field_types(named),
+      _ => return Err("a description that is not a struct"),
+    };
+
+    mono::register_types(self, ty);
+
+    const class_hash = self.new_value(parts[1], Rvalue::Aggregate(List::from([int_operand(type_hash(class_ty), false, IntTy::U64)])));
+
+    const name = match member {
+      None => return Ok(self.new_value(ty, Rvalue::Aggregate(List::from([Operand::Const(Const::Str(def.name)), class_hash])))),
+      Some(found) if method => return Ok(self.new_value(ty, Rvalue::Aggregate(List::from([Operand::Const(Const::Str(found.name)), class_hash])))),
+      Some(found) => found.name,
+    };
+    const field = match self.typed.class_field(class_id, name) {
+      Some(found) => found,
+      None => return Err("a description of an unknown field `" + name + "`"),
+    };
+    const field_ty = field.field.ty;
+    const option_ty = types::of(TypeKind::Option(field_ty));
+
+    mono::register_types(self, field_ty);
+    mono::register_types(self, option_ty);
+
+    const index = self.registry.accessors.len();
+
+    self.registry.accessors.push(Accessor {
+      owner: class_ty,
+      class_id: mono::class_instance(self, NamedRef { id: class_id, name: def.name, args: new List() }),
+      index: field.index,
+      ty: field_ty,
+      hash: type_hash(field_ty),
+      writable: field.field.mutable && !field.field.is_weak,
+      is_weak: field.field.is_weak,
+    });
+
+    const value_hash = self.new_value(parts[2], Rvalue::Aggregate(List::from([int_operand(type_hash(field_ty), false, IntTy::U64)])));
+    const getter = self.new_value(parts[5], Rvalue::FieldAccessor { index: index, set: false });
+    const setter = self.new_value(parts[6], Rvalue::FieldAccessor { index: index, set: true });
+    const writable = field.field.mutable && !field.field.is_weak;
+
+    Ok(self.new_value(ty, Rvalue::Aggregate(List::from([Operand::Const(Const::Str(name)), class_hash, value_hash, Operand::Const(Const::Str(types::text(field_ty))), bool_operand(writable), getter, setter]))))
   }
 
   /// A function of the root of `std`, which every program loads, as an instance.
@@ -3870,6 +3998,35 @@ pub class Lowering {
           return Ok(strings::char_from_u32(self, ty, code));
         }
 
+        // The instance goes to `std::reflect`'s `read` or `write` as a pointer, which holds no
+        // reference of its own: the argument keeps it alive during the call (ADR-0121).
+        if name == "reflect::get" || name == "reflect::set" {
+          const value_ty = match self.typed.mem_types.get(value.id) {
+            Some(found) => types::substitute(found, self.subst),
+            None => return Err("`" + name + "` without its type"),
+          };
+          const function = match self.reflect_function(if name == "reflect::get" { "read" } else { "write" }) {
+            Some(found) => found,
+            None => return Err("`std::reflect::Field` without `read` and `write`"),
+          };
+          const subst = Subst::of(ParamOwner::Fn(function), List::from([value_ty]));
+          const params = match self.typed.sig(function) {
+            Some(sig) => types::substitute_sig(sig, subst).params,
+            None => return Err("`std::reflect::read` without its signature"),
+          };
+          const field = self.operand_as(args[0], params[0])?;
+          const instance_ty = self.type_of(args[1])?;
+          const instance = self.operand_as(args[1], instance_ty)?;
+          const pointer = self.new_value(params[1], Rvalue::Cast { from: instance_ty, to: params[1], operand: instance });
+          const operands = List::from([field, pointer]);
+
+          if name == "reflect::set" {
+            operands.push(self.operand_as(args[2], value_ty)?);
+          }
+
+          return Ok(self.call(Callee::Fn(mono::instance(self, function, subst)), operands, ty));
+        }
+
         // A class instance as a pointer holding one reference, and back (docs/adr/0120-engine-language-features.md, Q841).
         if name == "mem::into_raw" || name == "mem::from_raw" || name == "mem::borrow_raw" {
           const class_ty = match self.typed.mem_types.get(value.id) {
@@ -3905,15 +4062,8 @@ pub class Lowering {
             Some(found) => types::substitute(found, self.subst),
             None => return Err("`" + name + "` without its type"),
           };
-          // FNV-1a of the type's identity: equal types have equal keys (Q845).
           if name == "mem::type_id" {
-            var hash = 14695981039346656037u64;
-
-            for byte in type_key(measured).bytes() {
-              hash = (hash ^ (byte as u64)).wrapping_mul(1099511628211);
-            }
-
-            return Ok(int_operand(hash, false, IntTy::U64));
+            return Ok(int_operand(type_hash(measured), false, IntTy::U64));
           }
 
           mono::register_types(self, measured);

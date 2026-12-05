@@ -546,6 +546,14 @@ class Dumper {
         self.depth -= 1;
       }
       ExprKind::Unit => self.node(label, expr, "Unit", ""),
+      ExprKind::Reflect { member, method } => {
+        const what = match member {
+          Some(found) => (if method { "method " } else { "field " }) + found.name,
+          None => "class",
+        };
+
+        self.node(label, expr, "Reflect", what);
+      }
       ExprKind::Path(path) => {
         self.node(label, expr, "PathExpr", "");
         self.depth += 1;

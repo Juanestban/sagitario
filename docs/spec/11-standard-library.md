@@ -17,6 +17,7 @@ functions it uses.
 | Module | Contents | Milestone |
 |---|---|---|
 | `std::any` | `TypeId`, the identity of a type | Luna |
+| `std::reflect` | What [decorators](04-classes.md#decorators) receive, and the fields they describe | Luna |
 | `std::ffi` | C types, `CString`, `string_from_c`, `Library` ([FFI](10-ffi.md)) | F1, G1 |
 | `std::env` | Command-line arguments and environment variables | F3 |
 | `std::io` | Standard input and output with errors as values; `io::Error` | F3 |
@@ -521,6 +522,20 @@ systems.insert(TypeId::of<Physics>(), physics);
 - `TypeId::of<T>()` is the identity of `T` with its type arguments: equal for the same type and
   different for others. `TypeId` implements `Hash`, so it is a key of a `Map`.
 - In a generic function, `TypeId::of<T>()` is the identity of each type argument.
+
+## `std::reflect`
+
+Rationale: [ADR-0121](../adr/0121-decorators-and-cpp-sources.md), Q850.
+
+| Item | |
+|---|---|
+| `Class` | `name()`, `type_id()` |
+| `Field` | `name()`, `owner()` (the `TypeId` of its class), `type_id()`, `type_name()` (`"f32"`), `is_mutable()` |
+| `Method` | `name()`, `owner()` |
+| `get<T>(field: Field, instance) -> Option<T>` | The field of an instance of its class, when `T` is its type |
+| `set<T>(field: Field, instance, value: T) -> bool` | Changes a `var` field the same way; whether it did |
+
+- Only decorators receive these descriptions: the program cannot build them.
 
 ## `std::net`
 

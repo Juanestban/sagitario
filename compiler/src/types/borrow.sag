@@ -619,7 +619,7 @@ class Walker {
   prv fn inner(self, value: Expr) {
     match value.kind {
       ExprKind::Int { .. } | ExprKind::Float { .. } | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) | ExprKind::Unit | ExprKind::Path(_)
-        | ExprKind::Zod | ExprKind::Continue => {}
+        | ExprKind::Zod | ExprKind::Continue | ExprKind::Reflect { .. } => {}
       ExprKind::Template(parts) => {
         for part in parts {
           for inner in part.exprs() {

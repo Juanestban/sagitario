@@ -110,6 +110,7 @@ pub fn generate(program: Program) -> GeneratedC {
   generator.out = new StringBuilder();
   generator.list_support();
   generator.class_support(order);
+  generator.field_accessors(program);
   generator.debug_closure(program);
   generator.interface_support(program);
   generator.closure_support(program);
@@ -1304,6 +1305,57 @@ class Generator {
     if tests.is_empty() { "false" } else { "(" + tests.join(" || ") + ")" }
   }
 
+  /// The C functions of `reflect::get` and `reflect::set` for each decorated field
+  /// (docs/adr/0121-decorators-and-cpp-sources.md): `NULL`, an instance of another class, a type
+  /// other than the field's, a `weak` field, or for `set` a `const` one, give `false`.
+  pub fn field_accessors(self, program: Program) {
+    for index in 0..program.accessors.len() {
+      const accessor = program.accessors[index];
+      const ty = self.c_type(accessor.ty);
+      const field = `((sag_c${accessor.class_id} *)instance)->f${accessor.index}`;
+      const reached = "instance != NULL && type == " + `${accessor.hash}u` + " && " + self.class_test("instance", accessor.owner, accessor.owner);
+      const option_ty = types::of(TypeKind::Option(accessor.ty));
+      const some = if pkg::sir::is_nullable_pointer(option_ty) { "value" } else { "(" + self.c_type(option_ty) + "){.tag = 1u, .u.v1 = {value}}" };
+      const managed = self.layouts.is_managed(accessor.ty);
+      const unused = "  (void)instance;\n  (void)type;\n";
+
+      self.out.append(`static bool sag_field_get_${index}(void *instance, uint64_t type, void *out) {\n`);
+
+      if accessor.is_weak {
+        self.out.append(unused + "  (void)out;\n  return false;\n}\n\n");
+      } else {
+        self.out.append("  if (!(" + reached + ")) {\n    return false;\n  }\n");
+        self.out.append("  " + ty + " value = " + field + ";\n");
+
+        if managed {
+          self.out.append("  " + self.arc_call("retain", accessor.ty, "value") + ";\n");
+        }
+
+        self.out.append("  *(" + self.c_type(option_ty) + " *)out = " + some + ";\n  return true;\n}\n\n");
+      }
+
+      self.out.append(`static bool sag_field_set_${index}(void *instance, uint64_t type, void *in) {\n`);
+
+      if !accessor.writable {
+        self.out.append(unused + "  (void)in;\n  return false;\n}\n\n");
+      } else {
+        self.out.append("  if (!(" + reached + ")) {\n    return false;\n  }\n");
+        self.out.append("  " + ty + " value = *(" + ty + " *)in;\n");
+
+        if managed {
+          self.out.append("  " + self.arc_call("retain", accessor.ty, "value") + ";\n");
+          self.out.append("  " + ty + " old = " + field + ";\n");
+          self.out.append("  " + field + " = value;\n");
+          self.out.append("  " + self.arc_call("release", accessor.ty, "old") + ";\n");
+        } else {
+          self.out.append("  " + field + " = value;\n");
+        }
+
+        self.out.append("  return true;\n}\n\n");
+      }
+    }
+  }
+
   /// `struct sag_xN { ... };` for an aggregate type.
   prv fn definition(self, ty: Type) -> String {
     const name = self.struct_name(ty);
@@ -2329,6 +2381,11 @@ class Generator {
 
     self.out.append("int main(int argc, char **argv) {\n");
     self.out.append("  sag_rt_init(argc, argv);\n");
+
+    // The decorators of the classes, before `main`, as TypeScript runs them when it loads a module.
+    for decorator in program.decorators {
+      self.out.append("  " + fn_name(decorator) + "();\n");
+    }
 
     if returns_result {
       const function = entry_function.unwrap_or(program.functions[0]);
@@ -3689,6 +3746,7 @@ class Generator {
         binary(op, operand_ty, self.operand(lhs), self.operand(rhs))
       }
       Rvalue::ClassTest { operand, from, target } => self.class_test(self.operand(operand), from, target),
+      Rvalue::FieldAccessor { index, set } => if set { `sag_field_set_${index}` } else { `sag_field_get_${index}` },
       Rvalue::Cast { from, to, operand } => {
         const text = self.operand(operand);
 
@@ -3715,6 +3773,7 @@ class Generator {
           // `as` of an interface value, which holds the instance.
           TypeKind::Interface(_) => match to.kind {
             TypeKind::Class(_) => return "(" + text + ").object",
+            TypeKind::Ptr { .. } => return "((" + self.c_type(to) + ")(" + text + ").object)",
             _ => {}
           },
           TypeKind::CFn { .. } => match to.kind {

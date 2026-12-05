@@ -59,7 +59,7 @@ const OPTION_METHODS: String = "is_some is_none unwrap expect unwrap_or map and_
 const RESULT_METHODS: String = "is_ok is_err unwrap expect unwrap_or unwrap_err map map_err and_then unwrap_or_else expect_err ok err and or or_else map_or map_or_else is_ok_and is_err_and iter unwrap_or_default";
 const BUILDER_METHODS: String = "append append_char len is_empty clear to_string insert truncate pop capacity reserve";
 /// The attributes (docs/spec/01-lexical.md#attributes-f1), with what they are written as.
-const ATTRIBUTES: String = "cfg default export link_name repr thread_local";
+const ATTRIBUTES: String = "cfg decorator default export link_name repr thread_local";
 /// The representations of `@repr(...)`: `C` for structs, unions and enums, an integer type for
 /// enums.
 const REPRESENTATIONS: String = "C i8 i16 i32 i64 isize u8 u16 u32 u64 usize";
@@ -286,6 +286,11 @@ pub fn complete(analysis: Option<Analysis>, module: Option<Module>, module_index
 
   if separator == '@' {
     attributes(items);
+
+    if let Some(found) = analysis {
+      decorators(items, found, module_index);
+    }
+
     return Json::Array(items.list);
   }
 
@@ -368,6 +373,8 @@ fn attributes(items: Items) {
       items.add_snippet(name, KEYWORD, "@export(\"symbol\"): the C symbol of an `extern \"C\"` function", "export(\"${1:symbol}\")");
     } else if name == "link_name" {
       items.add_snippet(name, KEYWORD, "@link_name(\"symbol\"): the C symbol of a function or global of an `extern \"C\"` block, when it is not its name", "link_name(\"${1:symbol}\")");
+    } else if name == "decorator" {
+      items.add_snippet(name, KEYWORD, "@decorator on a function taking a `reflect::Class`, `reflect::Field` or `reflect::Method` first: a decorator of classes, fields or methods, which the program calls before `main`", "decorator");
     } else if name == "default" {
       items.add_snippet(name, KEYWORD, "@default on a struct or enum, and before the default variant: implements `Default`", "default");
     } else if name == "repr" {
@@ -375,6 +382,43 @@ fn attributes(items: Items) {
     } else {
       items.add_snippet(name, KEYWORD, "@thread_local on a `static var`: one value per thread", "thread_local");
     }
+  }
+}
+
+/// The functions marked `@decorator` that the module sees, declared or imported
+/// (docs/adr/0121-decorators-and-cpp-sources.md).
+fn decorators(items: Items, analysis: Analysis, module_index: Option<usize>) {
+  const resolution = match analysis.resolution {
+    Some(found) => found,
+    None => return,
+  };
+  const package = match analysis.package {
+    Some(found) => found,
+    None => return,
+  };
+  const info = match module_index {
+    Some(index) => match module_info(resolution, index) {
+      Some(found) => found,
+      None => return,
+    },
+    None => return,
+  };
+  const add = (name: String, item: ItemRef) => {
+    if let ItemRef::Fn(id) = item {
+      if let Some(decl) = resolution.fn_decl(package, id) {
+        if decl.decorator {
+          items.add(name, FUNCTION, item_detail(analysis, item));
+        }
+      }
+    }
+  };
+
+  for entry in info.items.entries() {
+    add(entry.key, entry.value.item);
+  }
+
+  for entry in info.imports.entries() {
+    add(entry.key, entry.value.item);
   }
 }
 

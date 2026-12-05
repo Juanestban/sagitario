@@ -79,14 +79,16 @@ struct Timespec { pub tv_sec: i64; pub tv_nsec: i64; }
 
 - Written `@name` or `@name(args)` immediately before the item they apply to (function,
   struct, enum, class, field, method).
-- The set of attributes is **closed**: unknown attributes are a compile error. There are no
-  user-defined attributes.
+- The attributes below are the compiler's. Any other name, or a path (`@editor::property`), is a
+  [decorator](04-classes.md#decorators): a function of the program marked `@decorator`
+  ([ADR-0121](../adr/0121-decorators-and-cpp-sources.md)). Several attributes are separated by spaces or lines.
 - Attributes: `@cfg(condition)` on items ([conditional compilation](09-modules.md#conditional-compilation-s1));
   `@default` on structs, enums and the variants of enums ([defaults](05-interfaces-generics.md#defaults));
   `@export("symbol")` on `extern "C"` functions; `@link_name("symbol")` on the functions and
   globals of `extern "C"` blocks; `@repr(C)` on structs and unions, and `@repr(C)` or an
   integer type (`@repr(i32)`) on enums (see [FFI](10-ffi.md)); `@thread_local` on a
-  `static var` (see [global state](03-memory.md#global-state-g1)).
+  `static var` (see [global state](03-memory.md#global-state-g1)); `@decorator` on a function
+  declared in a module.
 - Reserved for later: `@test`, `@deprecated`.
 
 ## Numeric literals (F1)

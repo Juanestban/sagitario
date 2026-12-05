@@ -20,6 +20,7 @@ pub mod interfaces;
 pub mod numbers;
 pub mod operators;
 pub mod patterns;
+pub mod reflect;
 pub mod send;
 pub mod strings;
 pub mod typed;
@@ -1043,6 +1044,10 @@ pub fn check_until(package: Package, resolution: Resolution, diagnostics: Diagno
       ffi::check_exported(checker, decl, sig);
     }
 
+    if decl.decorator {
+      reflect::check_decorator(checker, decl, sig);
+    }
+
     checker.typed.sigs.push(sig);
   }
 
@@ -1065,6 +1070,10 @@ pub fn check_until(package: Package, resolution: Resolution, diagnostics: Diagno
   for index in 0..resolution.functions.len() {
     if let Some(decl) = resolution.fn_decl(package, index as u32) {
       exprs::function(checker, index as u32, decl);
+
+      if resolution.is_decorator_call(index as u32) {
+        reflect::check_call(checker, decl);
+      }
     }
   }
 

@@ -1,0 +1,263 @@
+//! Decorators and `std::reflect` (docs/adr/0121-decorators-and-cpp-sources.md): the functions
+//! marked `@decorator`, the calls the parser writes for each decorator of a class, the
+//! description each one receives, and `reflect::get` and `reflect::set`.
+
+use pkg::ast::{Expr, ExprKind, FnDecl, Ident, Path};
+use pkg::diagnostics::Diagnostic;
+use pkg::diagnostics::codes;
+use pkg::resolve::{Res, TypeItem};
+use pkg::types;
+use pkg::types::exprs;
+use pkg::types::{Checker, FnSig, NamedRef, Type, TypeKind};
+
+/// The struct of `std::reflect` describing a class (`Class`), a field (`Field`) or a method
+/// (`Method`); `None` when the program does not load `std::reflect`.
+pub fn description(cx: Checker, name: String) -> Option<Type> {
+  match cx.resolution.std_type("reflect", name) {
+    Some(TypeItem::Struct(
+      id,
+    )) => Some(types::of(TypeKind::Struct(NamedRef { id: id, name: name, args: new List() }))),
+    _ => None,
+  }
+}
+
+/// What the description of a decorated class, field or method is named.
+fn kind_name(member: Option<Ident>, method: bool) -> String {
+  if member.is_none() { "Class" } else if method { "Method" } else { "Field" }
+}
+
+fn described(ty: Type) -> Option<String> {
+  match ty.kind {
+    TypeKind::Struct(named) if named.name == "Class"
+      || named.name == "Field"
+      || named.name == "Method" => Some(named.name),
+    _ => None,
+  }
+}
+
+/// The description a decorator receives, as its first argument (`expected`, its first
+/// parameter).
+pub fn reflect_expr(
+  cx: Checker,
+  value: Expr,
+  member: Option<Ident>,
+  method: bool,
+  expected: Option<Type>,
+) -> Type {
+  const name = kind_name(member, method);
+  const ty = match description(cx, name) {
+    Some(found) => found,
+    None => {
+      cx.diagnostics.push(
+        Diagnostic::error(
+          codes::INVALID_ATTRIBUTE,
+          value.span,
+          "a decorator needs `std::reflect`, which the program does not use",
+        )
+          .with_help(
+            "decorators take `reflect::Class`, `reflect::Field` or `reflect::Method` first: `use std::reflect;`",
+          ),
+      );
+
+      return types::error();
+    }
+  };
+
+  // The decorator is for something else: one error instead of a mismatch of types.
+  if let Some(wanted) = expected {
+    if let Some(other) = described(wanted) {
+      if other != name {
+        cx.diagnostics.push(
+          Diagnostic::error(
+            codes::INVALID_ATTRIBUTE,
+            value.span,
+            `this decorator takes a \`reflect::${other}\`, so it decorates ${what(other)}, not ${what(name)}`,
+          ),
+        );
+
+        return wanted;
+      }
+    }
+  }
+
+  ty
+}
+
+fn is_error(ty: Type) -> bool {
+  match ty.kind {
+    TypeKind::Error => true,
+    _ => false,
+  }
+}
+
+fn what(name: String) -> String {
+  if name == "Class" { "classes" } else if name == "Field" { "fields" } else { "methods" }
+}
+
+/// The rules of a function marked `@decorator`, with its signature `sig`.
+pub fn check_decorator(cx: Checker, decl: FnDecl, sig: FnSig) {
+  const span = decl.name.span;
+  const problem: Option<String> = if !decl.generics.is_empty() {
+    Some("a decorator cannot be generic")
+  } else if decl.is_async {
+    Some("a decorator cannot be `async`")
+  } else if decl.is_unsafe {
+    Some("a decorator cannot be `unsafe`")
+  } else if decl.extern_c {
+    Some("a decorator cannot be `extern \"C\"`")
+  } else if !types::same_type(sig.ret, types::unit()) && !is_error(sig.ret) {
+    Some("a decorator returns nothing")
+  } else {
+    match sig.params.first() {
+      Some(first) if described(first).is_some() || is_error(first) => None,
+      _ => Some(
+        "the first parameter of a decorator is a `reflect::Class`, a `reflect::Field` or a `reflect::Method`: what it decorates",
+      ),
+    }
+  };
+
+  if let Some(message) = problem {
+    cx.diagnostics.push(Diagnostic::error(codes::INVALID_ATTRIBUTE, span, message).with_note(
+      "a decorator is a function the program calls before `main`, for each class, field or method it decorates",
+    ));
+  }
+}
+
+/// The decorator the function `decl` calls, which the parser wrote for an attribute: it must be a
+/// function marked `@decorator`.
+pub fn check_call(cx: Checker, decl: FnDecl) {
+  const call = match decl.body.tail {
+    Some(found) => found,
+    None => return,
+  };
+  const callee = match call.kind {
+    ExprKind::Call { callee, .. } => callee,
+    _ => return,
+  };
+  const name = match callee.kind {
+    ExprKind::Path(path) => path_text(path),
+    _ => return,
+  };
+  const is_decorator = match cx.resolution.paths.get(callee.id) {
+    Some(Res::Fn(id)) => match cx.resolution.fn_decl(cx.package, id) {
+      Some(target) => target.decorator,
+      None => false,
+    },
+    // Not found: reported.
+    None => true,
+    _ => false,
+  };
+
+  if !is_decorator {
+    cx.diagnostics.push(
+      Diagnostic::error(codes::INVALID_ATTRIBUTE, callee.span, "`" + name + "` is not a decorator")
+        .with_help(
+          "declare it `@decorator fn " + name + "(field: reflect::Field, ...)`, or remove the attribute",
+        ),
+    );
+  }
+}
+
+fn path_text(path: Path) -> String {
+  const names: List<String> = new List();
+
+  for segment in path.segments {
+    names.push(segment.name);
+  }
+
+  names.join("::")
+}
+
+/// `reflect::get<T>(field, instance) -> Option<T>` and `reflect::set(field, instance, value) ->
+/// bool`: the value of a field of an instance, whose class the program tells when it runs. `T`
+/// goes to `mem_types`.
+pub fn access_call(
+  cx: Checker,
+  value: Expr,
+  path: Path,
+  name: String,
+  args: List<Expr>,
+  expected: Option<Type>,
+) -> Type {
+  const getting = name == "reflect::get";
+  const count: usize = if getting { 2 } else { 3 };
+
+  if args.len() != count {
+    cx.error(
+      codes::WRONG_ARGUMENT_COUNT,
+      value.span,
+      `\`${name}\` takes ${count} arguments but ${args.len()} were supplied`,
+    );
+    exprs::unchecked_args(cx, args);
+
+    return if getting { types::error() } else { types::of(TypeKind::Bool) };
+  }
+
+  const field_ty = match description(cx, "Field") {
+    Some(found) => found,
+    None => types::error(),
+  };
+
+  exprs::expect(cx, args[0], field_ty);
+
+  const instance = exprs::expr(cx, args[1], None);
+
+  match instance.kind {
+    TypeKind::Class(_) | TypeKind::Interface(_) | TypeKind::Error => {}
+    _ => cx.diagnostics.push(
+      Diagnostic::error(
+        codes::MISMATCHED_TYPES,
+        args[1].span,
+        "`" + name + "` takes an instance of a class or an interface value, not `" + types::text(
+          instance,
+        ) + "`",
+      )
+        .with_note("decorators describe the fields of classes"),
+    ),
+  }
+
+  if !getting {
+    const given = exprs::expr(cx, args[2], None);
+
+    cx.typed.mem_types.insert(value.id, given);
+
+    return types::of(TypeKind::Bool);
+  }
+
+  var given: Option<Type> = None;
+
+  if let Some(explicit) = pkg::types::generic::explicit_args(cx, path) {
+    if explicit.args.len() == 1 {
+      given = Some(explicit.args[0]);
+    } else {
+      cx.error(
+        codes::WRONG_ARGUMENT_COUNT,
+        value.span,
+        `\`reflect::get\` takes 1 type argument but ${explicit.args.len()} were supplied`,
+      );
+    }
+  } else if let Some(found) = expected {
+    if let TypeKind::Option(inner) = found.kind {
+      given = Some(inner);
+    }
+  }
+
+  match given {
+    Some(ty) => {
+      cx.typed.mem_types.insert(value.id, ty);
+      types::of(TypeKind::Option(ty))
+    }
+    None => {
+      cx.diagnostics.push(
+        Diagnostic::error(
+          codes::UNKNOWN_TYPE,
+          value.span,
+          "cannot infer the type of the field `reflect::get` reads",
+        )
+          .with_help("write it as a type argument: `reflect::get<f32>(field, instance)`"),
+      );
+
+      types::error()
+    }
+  }
+}

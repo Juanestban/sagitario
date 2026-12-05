@@ -62,13 +62,24 @@ pub fn parse_module_from(file: u32, tokens: List<Token>, ids: Ids, target: Targe
 /// The built-in macros, as Rust's (docs/adr/0103-build-scripts-and-binding-generation.md, Q723).
 pub const MACROS: String = "include include_str include_bytes concat env";
 
+/// The attributes of the compiler. Any other name is a decorator, a function of the program
+/// (docs/adr/0121-decorators-and-cpp-sources.md).
+pub const ATTRIBUTES: String = "cfg decorator default deprecated export link_name macro_export repr test thread_local";
+
 /// An attribute as written; `Parser::apply_attributes` checks it against its item.
 struct Attribute {
   pub name: Ident;
   pub args: List<AttributeArg>;
   /// The condition of `@cfg(...)`, when it is well formed.
   pub cfg: Option<Cfg>;
+  /// A decorator: the path of its function and the expressions of its arguments.
+  pub decorator: Option<Decorator>;
   pub span: Span;
+}
+
+struct Decorator {
+  pub path: Path;
+  pub args: List<Expr>;
 }
 
 enum AttributeArg {
@@ -114,6 +125,10 @@ struct Applied {
   pub thread_local: Option<Span>;
   /// `@default` on a struct, an enum or a variant (docs/adr/0094-conversions-and-defaults.md).
   pub default: Option<Span>;
+  /// `@decorator` on a function.
+  pub decorator: Option<Span>;
+  /// The decorators of a class or of a member (ADR-0121).
+  pub decorators: List<Attribute>;
 }
 
 /// The parameters and result of a function type, and where it ends.
@@ -388,6 +403,8 @@ class Parser {
   /// Set while a fragment of a macro's arguments is measured: calls of macros are skipped, not
   /// expanded.
   prv var skimming: bool;
+  /// The decorators of the member just parsed, which only the members of a class take.
+  prv var member_decorators: List<Attribute>;
 
   pub fn new(self, file: u32, tokens: List<Token>, ids: Ids, target: TargetInfo, diagnostics: Diagnostics) {
     // Documentation comments are not processed in the MVP (docs/spec/01-lexical.md).
@@ -427,6 +444,7 @@ class Parser {
     self.expansions = 0;
     self.depth = 0;
     self.skimming = false;
+    self.member_decorators = new List();
   }
 
   prv fn current(self) -> Token {
@@ -2172,9 +2190,9 @@ class Parser {
     const unsafe_fn = is_keyword(kind, "unsafe") && (is_keyword(self.nth_kind(1), "fn") || is_keyword(self.nth_kind(1), "async"));
 
     if is_keyword(kind, "fn") || (is_keyword(kind, "async") && is_keyword(self.nth_kind(1), "fn")) || unsafe_fn {
-      const decl = self.fn_decl(visibility, start, false)?;
+      var decl = self.fn_decl(visibility, start, false)?;
 
-      self.apply_attributes(attributes, AttributeTarget::Fn);
+      decl.decorator = self.apply_attributes(attributes, AttributeTarget::Fn).decorator.is_some();
 
       return Ok(Some(Item::Fn(decl)));
     }
@@ -2234,9 +2252,18 @@ class Parser {
     }
 
     if is_keyword(kind, "class") || is_keyword(kind, "abstract") {
-      const decl = self.class_decl(visibility, start)?;
+      var decl = self.class_decl(visibility, start)?;
+      const decorators: List<FnDecl> = new List();
 
-      self.apply_attributes(attributes, AttributeTarget::Class);
+      for attribute in self.apply_attributes(attributes, AttributeTarget::Class).decorators {
+        decorators.push(self.decorator_call(decl, attribute, None, false));
+      }
+
+      for found in decl.decorators {
+        decorators.push(found);
+      }
+
+      decl.decorators = decorators;
 
       return Ok(Some(Item::Class(decl)));
     }
@@ -2454,6 +2481,7 @@ class Parser {
       params: new List(),
       return_type: Some(ty),
       body: body,
+      decorator: false,
       span: start.to(end),
     };
 
@@ -2473,7 +2501,7 @@ class Parser {
       if name.name == "cfg" {
         if !self.eat("(") {
           self.attribute_error(start.to(end), "`@cfg` takes a condition: `@cfg(windows)`", None);
-          attributes.push(Attribute { name: name, args: args, cfg: None, span: start.to(end) });
+          attributes.push(Attribute { name: name, args: args, cfg: None, decorator: None, span: start.to(end) });
           continue;
         }
 
@@ -2483,7 +2511,36 @@ class Parser {
 
         const checked: Option<Cfg> = if cfg::check(condition, self.diagnostics) { Some(condition) } else { None };
 
-        attributes.push(Attribute { name: name, args: args, cfg: checked, span: start.to(end) });
+        attributes.push(Attribute { name: name, args: args, cfg: checked, decorator: None, span: start.to(end) });
+        continue;
+      }
+
+      // A decorator: `@Property`, `@editor::range(0.0, 10.0)`, with any expressions as arguments.
+      if !ATTRIBUTES.split(" ").contains(name.name) {
+        const segments = List::from([name]);
+
+        while self.at("::") {
+          self.advance();
+          segments.push(self.ident("the name of a decorator")?);
+          end = segments[segments.len() - 1].span;
+        }
+
+        const path = Path { id: self.next_id(), segments: segments, type_args: None, span: start.to(end) };
+        const exprs: List<Expr> = new List();
+
+        if self.eat("(") {
+          while !self.at(")") {
+            exprs.push(self.expr()?);
+
+            if !self.eat(",") {
+              break;
+            }
+          }
+
+          end = self.expect(")")?.span;
+        }
+
+        attributes.push(Attribute { name: name, args: args, cfg: None, decorator: Some(Decorator { path: path, args: exprs }), span: start.to(end) });
         continue;
       }
 
@@ -2527,7 +2584,7 @@ class Parser {
         end = self.expect(")")?.span;
       }
 
-      attributes.push(Attribute { name: name, args: args, cfg: None, span: start.to(end) });
+      attributes.push(Attribute { name: name, args: args, cfg: None, decorator: None, span: start.to(end) });
     }
 
     Ok(attributes)
@@ -2600,11 +2657,21 @@ class Parser {
   /// Checks the attributes of an item: `@export("symbol")` on an `extern "C" fn`, `@repr(C)` on
   /// a struct. Errors are reported and the attribute is ignored.
   prv fn apply_attributes(self, attributes: List<Attribute>, target: AttributeTarget) -> Applied {
-    var applied = Applied { export: None, link_name: None, repr_c: false, packed: false, align: 0, repr: None, thread_local: None, default: None };
+    var applied = Applied { export: None, link_name: None, repr_c: false, packed: false, align: 0, repr: None, thread_local: None, default: None, decorator: None, decorators: new List() };
     const seen: List<String> = new List();
 
     for attribute in attributes {
       const name = attribute.name.name;
+
+      // A decorator may be repeated, with other arguments.
+      if attribute.decorator.is_some() {
+        match target {
+          AttributeTarget::Class | AttributeTarget::Member => applied.decorators.push(attribute),
+          _ => self.attribute_error(attribute.span, "decorators apply to classes, their fields and their methods", None),
+        }
+
+        continue;
+      }
 
       if seen.contains(name) {
         const help: Option<String> = if name == "cfg" { Some("combine the conditions in one: `@cfg(all(a, b))`") } else { None };
@@ -2722,6 +2789,19 @@ class Parser {
         }
       } else if name == "default" {
         self.attribute_error(attribute.span, "`@default` applies to structs, enums and the variants of enums", Some("implement `Default` for other types: `impl Default for Name { fn default() -> Name { ... } }`"));
+      } else if name == "decorator" {
+        const is_fn = match target {
+          AttributeTarget::Fn => true,
+          _ => false,
+        };
+
+        if !is_fn {
+          self.attribute_error(attribute.span, "`@decorator` applies to functions declared in a module", None);
+        } else if attribute.args.is_empty() {
+          applied.decorator = Some(attribute.span);
+        } else {
+          self.attribute_error(attribute.span, "`@decorator` takes no arguments", None);
+        }
       } else if name == "test" || name == "deprecated" {
         self.diagnostics.push(Diagnostic::error(codes::NOT_IMPLEMENTED, attribute.span, "the attribute `@" + name + "` is not implemented yet"));
       } else if name == "export" {
@@ -2740,7 +2820,7 @@ class Parser {
         self.attribute_error(
           attribute.span,
           "unknown attribute `@" + name + "`",
-          Some("the attributes are `@cfg(condition)`, `@default`, `@export(\"symbol\")`, `@link_name(\"symbol\")`, `@repr(C)` and `@thread_local`"),
+          Some("the attributes are `@cfg(condition)`, `@decorator`, `@default`, `@export(\"symbol\")`, `@link_name(\"symbol\")`, `@repr(C)` and `@thread_local`"),
         );
       }
     }
@@ -2897,6 +2977,7 @@ class Parser {
       params: new List(),
       return_type: Some(ty),
       body: Block { stmts: new List(), tail: None, span: span },
+      decorator: false,
       span: span,
     };
 
@@ -3083,7 +3164,11 @@ class Parser {
     while !self.at("}") && !self.at_eof() {
       const before = self.pos;
 
-      match self.member() {
+      const member = self.member();
+
+      self.reject_member_decorators();
+
+      match member {
         Ok(Member::Const(decl)) => consts.push(decl),
         Ok(Member::Field(field)) => {
           if field.mutable.is_some() {
@@ -3255,11 +3340,23 @@ class Parser {
     const fields: List<FieldDecl> = new List();
     const consts: List<ConstDecl> = new List();
     const functions: List<FnDecl> = new List();
+    const decorated: List<(Attribute, Ident, bool)> = new List();
 
     while !self.at("}") && !self.at_eof() {
       const before = self.pos;
+      const member = self.member();
 
-      match self.member() {
+      // Read after the whole class, which they describe.
+      for attribute in self.member_decorators {
+        match member {
+          Ok(Member::Field(field)) => decorated.push((attribute, field.name, false)),
+          Ok(Member::Fn(function)) => decorated.push((attribute, function.name, true)),
+          Ok(Member::Const(_)) => self.attribute_error(attribute.span, "decorators apply to classes, their fields and their methods", None),
+          Err(_) => {}
+        }
+      }
+
+      match member {
         Ok(Member::Const(decl)) => consts.push(decl),
         Ok(Member::Field(field)) => {
           if field.mutable.is_none() {
@@ -3286,7 +3383,7 @@ class Parser {
 
     self.generic_consts(generics, consts);
 
-    Ok(ClassDecl {
+    var decl = ClassDecl {
       is_abstract: is_abstract,
       visibility: visibility,
       name: name,
@@ -3296,8 +3393,18 @@ class Parser {
       fields: fields,
       consts: consts,
       functions: functions,
+      decorators: new List(),
       span: start.to(end),
-    })
+    };
+    const decorators: List<FnDecl> = new List();
+
+    for (attribute, member, method) in decorated {
+      decorators.push(self.decorator_call(decl, attribute, Some(member), method));
+    }
+
+    decl.decorators = decorators;
+
+    Ok(decl)
   }
 
   prv fn enum_decl(self, visibility: Visibility, start: Span) -> Result<EnumDecl, ()> {
@@ -3345,7 +3452,11 @@ class Parser {
     while !self.at("}") && !self.at_eof() {
       const before = self.pos;
 
-      match self.member() {
+      const member = self.member();
+
+      self.reject_member_decorators();
+
+      match member {
         Ok(Member::Fn(function)) => {
           self.class_only_modifiers(function);
           functions.push(function);
@@ -3525,10 +3636,12 @@ class Parser {
   prv fn member(self) -> Result<Member, ()> {
     const start = self.span();
 
+    self.member_decorators = new List();
+
     if self.at("@") {
       const attributes = self.attributes()?;
 
-      self.apply_attributes(attributes, AttributeTarget::Member);
+      self.member_decorators = self.apply_attributes(attributes, AttributeTarget::Member).decorators;
     }
 
     var visibility = Visibility::Public;
@@ -3640,6 +3753,55 @@ class Parser {
       }
 
       self.advance();
+    }
+  }
+
+  /// Decorators on a member of a struct or an enum, which take none.
+  prv fn reject_member_decorators(self) {
+    for attribute in self.member_decorators {
+      self.attribute_error(attribute.span, "decorators apply to classes, their fields and their methods", None);
+    }
+
+    self.member_decorators = new List();
+  }
+
+  /// The function calling the decorator `attribute` of the class `decl`, or of its field or
+  /// method `member`, with the description of what it decorates and the arguments written
+  /// (docs/adr/0121-decorators-and-cpp-sources.md).
+  prv fn decorator_call(self, decl: ClassDecl, attribute: Attribute, member: Option<Ident>, method: bool) -> FnDecl {
+    const decorator = attribute.decorator.unwrap();
+    const span = attribute.span;
+
+    if !decl.generics.is_empty() {
+      self.attribute_error(span, "a generic class takes no decorators", Some("its fields have no type until its type arguments are known"));
+    }
+
+    const args = List::from([new Expr(self.next_id(), ExprKind::Reflect { member: member, method: method }, attribute.name.span)]);
+
+    for arg in decorator.args {
+      args.push(arg);
+    }
+
+    const callee = new Expr(self.next_id(), ExprKind::Path(decorator.path), decorator.path.span);
+    const call = new Expr(self.next_id(), ExprKind::Call { callee: callee, args: args }, span);
+
+    FnDecl {
+      id: self.next_id(),
+      extern_c: false,
+      export: None,
+      visibility: Visibility::Module,
+      is_abstract: false,
+      is_override: false,
+      is_async: false,
+      is_unsafe: false,
+      name: Ident { name: "@" + attribute.name.name, span: attribute.name.span },
+      generics: new List(),
+      self_param: None,
+      params: new List(),
+      return_type: None,
+      body: Block { stmts: new List(), tail: Some(call), span: span },
+      decorator: false,
+      span: span,
     }
   }
 
@@ -3795,6 +3957,7 @@ class Parser {
       return_type: return_type,
       span: start.to(block_body.span),
       body: block_body,
+      decorator: false,
     })
   }
 

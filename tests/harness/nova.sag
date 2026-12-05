@@ -35,6 +35,7 @@ pub fn tests() -> List<Test> {
     support::test("builds_only_the_chosen_library_outputs", builds_only_the_chosen_library_outputs),
     support::test("links_c_sources_and_libraries_into_programs", links_c_sources_and_libraries),
     support::test("links_objective_c_frameworks_and_linker_arguments", links_objective_c_and_frameworks),
+    support::test("compiles_cpp_sources", compiles_cpp_sources),
     support::test("runs_build_scripts_before_their_packages", runs_build_scripts),
     support::test("runs_build_scripts_again_only_when_needed", reruns_build_scripts),
     support::test("the_language_server_sees_packages_as_nova_builds_them", language_server_sees_packages),
@@ -356,7 +357,7 @@ fn manifest_errors() -> List<Pair> {
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\n\n[[bin]]\nname = \"tool\"\n", "9:8: error[N0002]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\n", "6:8: error[N0016]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nsources = [\"c/missing.c\"]\n", "6:12: error[N0016]"),
-    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nsources = [\"c/main.cpp\"]\n", "6:12: error[N0014]"),
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nsources = [\"c/main.rs\"]\n", "6:12: error[N0014]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[link]\nframeworks = [\"two words\"]\n", "6:15: error[N0014]"),
     // The layout error points at `[package]`: neither a library nor a program.
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n", "1:1: error[N0009]"),
@@ -906,6 +907,29 @@ fn links_objective_c_and_frameworks(cx: Context) -> Result<(), String> {
   const linked = nova_fails(cx, plain, List::from(["build"]), 1)?;
 
   expect_contains("nova::link-arg", linked.stderr, "sag-no-such-option")
+}
+
+/// C++20 sources behind a C interface, with the standard library of C++, exceptions and the
+/// constructors of statics (docs/adr/0121-decorators-and-cpp-sources.md).
+fn compiles_cpp_sources(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+  const app = path::join(temp, "app");
+
+  package(
+    app,
+    `${manifest("app", no_pairs())}\n[link]\nsources = ["c/sum.cpp"]\n`,
+    List::from([
+      pair("main.sag", "use std::ffi::c_int;\n\nextern \"C\" {\n  fn cpp_sum(values: *const c_int, count: usize) -> c_int;\n  fn cpp_checked(value: c_int) -> c_int;\n  fn cpp_started() -> c_int;\n}\n\nfn main() {\n  const values: [c_int; 4] = [1, 2, 3, 4];\n\n  unsafe {\n    println!(\"{} {} {} {}\", cpp_sum(values.as_ptr(), 4), cpp_checked(5), cpp_checked(-1), cpp_started());\n  }\n}\n"),
+    ]),
+  )?;
+  support::write_file(
+    under(app, List::from(["c", "sum.cpp"])),
+    "#include <numeric>\n#include <span>\n#include <stdexcept>\n#include <string>\n#include <vector>\n\nstruct Started {\n  int value;\n  Started() : value(7) {}\n};\n\nstatic Started started;\n\nstatic int check(int value) {\n  if (value < 0) throw std::invalid_argument(\"negative\");\n  return value * 2;\n}\n\nextern \"C\" int cpp_sum(const int *values, size_t count) {\n  std::span<const int> view(values, count);\n  std::vector<int> copy(view.begin(), view.end());\n  return std::accumulate(copy.begin(), copy.end(), 0, [](int a, int b) { return a + b; });\n}\n\nextern \"C\" int cpp_checked(int value) {\n  try {\n    return check(value);\n  } catch (const std::exception &error) {\n    return -static_cast<int>(std::string(error.what()).size());\n  }\n}\n\nextern \"C\" int cpp_started(void) {\n  return started.value;\n}\n",
+  )?;
+
+  const run = nova(cx, app, List::from(["run"]))?;
+
+  support::expect_equal(`nova run (stderr: ${run.stderr})`, run.stdout, "10 10 -8 7\n")
 }
 
 /// `app`, which uses `geo`, each with a build script that writes Sagitario to its `OUT_DIR`; gives

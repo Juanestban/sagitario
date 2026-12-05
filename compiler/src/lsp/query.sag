@@ -245,6 +245,10 @@ class Finder {
         for function in decl.functions {
           self.function(function);
         }
+
+        for function in decl.decorators {
+          self.decorator(function);
+        }
       }
       Item::Interface(decl) => {
         self.name(decl.name);
@@ -304,6 +308,22 @@ class Finder {
       self.type_expr(ret);
     }
 
+    self.block(decl.body);
+    self.current = outer;
+  }
+
+  /// The call of a decorator the parser wrote for an attribute: its path and its arguments, not
+  /// the name of the function, which is the attribute's
+  /// (docs/adr/0121-decorators-and-cpp-sources.md).
+  prv fn decorator(self, decl: FnDecl) {
+    if !contains(decl.span, self.offset) {
+      return;
+    }
+
+    const outer = self.current;
+
+    self.current = self.analysis.function_of(decl.id);
+    self.hit.function = self.current;
     self.block(decl.body);
     self.current = outer;
   }
