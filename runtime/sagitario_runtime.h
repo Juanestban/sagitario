@@ -1172,6 +1172,11 @@ void sag_task_timer(uint64_t nanos, sag_fnval resume);
 /* Runs the next ready function, or waits for the next timer and makes the timers due ready.
  * Returns false when there is nothing to run or wait for. */
 bool sag_task_step(void);
+/* Without waiting: runs the next ready function, or makes ready the timers due at `until` (a time
+ * of `sag_time_monotonic`). Returns false when neither is there. */
+bool sag_task_poll(uint64_t until);
+/* Whether a task of this thread is suspended, or a timer or a `spawn_blocking` job pending. */
+bool sag_task_pending(void);
 /* Around the code of a task, which `sag_task_inside` reports. */
 void sag_task_enter(void);
 void sag_task_leave(void);

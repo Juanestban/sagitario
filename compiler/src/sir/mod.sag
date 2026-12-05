@@ -271,6 +271,14 @@ pub struct Layouts {
     }
   }
 
+  /// The struct layout of `ty`, when it is a struct or a union.
+  pub fn struct_layout(self, ty: Type) -> Option<StructLayout> {
+    match ty.kind {
+      TypeKind::Struct(named) => self.structs.get(named.id as usize),
+      _ => None,
+    }
+  }
+
   /// Whether `ty` is a union.
   pub fn is_union(self, ty: Type) -> bool {
     match ty.kind {
@@ -330,6 +338,9 @@ pub struct StructLayout {
   /// `@repr(C)`, which the C of the FFI names with a tag of C
   /// (docs/adr/0105-c-types-at-the-ffi-boundary.md, Q743).
   pub repr_c: bool;
+  /// `@repr(C, packed)` and `@repr(C, align(N))` (docs/adr/0120-engine-language-features.md).
+  pub packed: bool;
+  pub align: u64;
 }
 
 pub struct Function {
@@ -593,6 +604,9 @@ pub enum Rvalue {
   DynUpcast { value: Operand, path: List<usize> },
   /// In the body of an `async fn`, the closure of its frame, which resumes it.
   ResumeFn,
+  /// Whether the class of the instance `operand`, of type `from` (a class or an interface), is
+  /// `target` or one of its subclasses (docs/adr/0120-engine-language-features.md, Q844).
+  ClassTest { operand: Operand, from: Type, target: Type },
 }
 
 /// What a slice views.
@@ -897,12 +911,21 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
       Some(decl) => decl.is_opaque(),
       None => false,
     };
-    const repr_c = match resolution.struct_decl(package, structs.len() as u32) {
-      Some(decl) => decl.repr_c,
+    const decl = resolution.struct_decl(package, structs.len() as u32);
+    const repr_c = match decl {
+      Some(found) => found.repr_c,
       None => false,
     };
+    const packed = match decl {
+      Some(found) => found.packed,
+      None => false,
+    };
+    const align = match decl {
+      Some(found) => found.align,
+      None => 0,
+    };
 
-    structs.push(StructLayout { name: def.name, fields: fields, field_names: field_names, is_union: def.is_union, opaque: opaque, repr_c: repr_c });
+    structs.push(StructLayout { name: def.name, fields: fields, field_names: field_names, is_union: def.is_union, opaque: opaque, repr_c: repr_c, packed: packed, align: align });
   }
 
   const enums: List<EnumLayout> = new List();
@@ -2592,9 +2615,40 @@ pub class Lowering {
 
         Ok(self.new_value(ty, Rvalue::Use(Operand::Ref(found))))
       }
-      ExprKind::Cast { expr: inner, .. } => {
+      ExprKind::Cast { expr: inner, test, .. } => {
         const from = self.type_of(inner)?;
         const operand_value = self.expr(inner)?;
+
+        // `is` and `as` of a class instance or an interface value.
+        if let Some(found) = self.typed.class_tests.get(value.id) {
+          const class_ty = types::substitute(found, self.subst);
+
+          // A type argument that is not a class: no instance is one.
+          if let TypeKind::Class(_) = class_ty.kind {} else {
+            return Ok(if test { bool_operand(false) } else { self.new_value(ty, Rvalue::Variant { index: 0, fields: new List() }) });
+          }
+
+          mono::register_types(self, class_ty);
+
+          const tested = self.new_value(types::of(TypeKind::Bool), Rvalue::ClassTest { operand: operand_value, from: from, target: class_ty });
+
+          if test {
+            return Ok(tested);
+          }
+
+          const dest = self.temp(ty);
+          const instance = self.temp(class_ty);
+          const then_body = List::from([
+            Stmt::Assign { dest: instance, value: Rvalue::Cast { from: from, to: class_ty, operand: operand_value } },
+            Stmt::Retain(Operand::Local(instance)),
+            Stmt::Assign { dest: dest, value: Rvalue::Variant { index: 1, fields: List::from([Operand::Local(instance)]) } },
+          ]);
+          const else_body = List::from([Stmt::Assign { dest: dest, value: Rvalue::Variant { index: 0, fields: new List() } }]);
+
+          self.emit(Stmt::If { cond: tested, then_body: then_body, else_body: else_body });
+
+          return Ok(self.owned_result(Some(dest)));
+        }
 
         Ok(self.new_value(ty, Rvalue::Cast { from: from, to: ty, operand: operand_value }))
       }
@@ -3816,11 +3870,52 @@ pub class Lowering {
           return Ok(strings::char_from_u32(self, ty, code));
         }
 
+        // A class instance as a pointer holding one reference, and back (docs/adr/0120-engine-language-features.md, Q841).
+        if name == "mem::into_raw" || name == "mem::from_raw" || name == "mem::borrow_raw" {
+          const class_ty = match self.typed.mem_types.get(value.id) {
+            Some(found) => types::substitute(found, self.subst),
+            None => return Err("`" + name + "` without its class"),
+          };
+
+          if args.len() != 1 {
+            return Err("`" + name + "` without one argument");
+          }
+
+          if name == "mem::into_raw" {
+            const object = self.operand_as(args[0], class_ty)?;
+
+            self.emit(Stmt::Retain(object));
+
+            return Ok(self.new_value(ty, Rvalue::Cast { from: class_ty, to: ty, operand: object }));
+          }
+
+          const pointer = self.operand_as(args[0], self.type_of(args[0])?)?;
+          const object = self.new_value(class_ty, Rvalue::Cast { from: self.type_of(args[0])?, to: class_ty, operand: pointer });
+
+          // The pointer keeps its reference: the result is one more.
+          if name == "mem::borrow_raw" {
+            self.emit(Stmt::Retain(object));
+          }
+
+          return Ok(object);
+        }
+
         if name.starts_with("mem::") {
           const measured = match self.typed.mem_types.get(value.id) {
             Some(found) => types::substitute(found, self.subst),
             None => return Err("`" + name + "` without its type"),
           };
+          // FNV-1a of the type's identity: equal types have equal keys (Q845).
+          if name == "mem::type_id" {
+            var hash = 14695981039346656037u64;
+
+            for byte in type_key(measured).bytes() {
+              hash = (hash ^ (byte as u64)).wrapping_mul(1099511628211);
+            }
+
+            return Ok(int_operand(hash, false, IntTy::U64));
+          }
+
           mono::register_types(self, measured);
 
           const rvalue = if name == "mem::size_of" { Rvalue::SizeOf(measured) } else if name == "mem::align_of" { Rvalue::AlignOf(measured) } else { Rvalue::Zeroed };

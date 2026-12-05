@@ -99,7 +99,8 @@ arrays as C does, which also makes `bindgen` and the compiler agree.
 
 ### P1
 
-**R4. Class instances as `void*`.** sokol passes context to callbacks through
+**R4. Class instances as `void*`. Done** ([ADR-0120](adr/0120-engine-language-features.md), Q841:
+`mem::into_raw`, `mem::borrow_raw`, `mem::from_raw`). sokol passes context to callbacks through
 `void* user_data` (`sapp_desc`, `saudio_desc`, `sfetch_request_t`). A class instance cannot become
 a pointer: `game as *mut c_void` is `E0305`. The spec mentions manual retain and release of class
 references inside `unsafe` (F2), but no function provides them. Rust's `Rc::into_raw` and
@@ -107,7 +108,9 @@ references inside `unsafe` (F2), but no function provides them. Rust's `Rc::into
 reference, and to take it back. Workaround: a `static var` with the engine's state, as the spec
 suggests for callbacks without context. That allows only one engine per process.
 
-**R5. Shaders of `sokol-shdc`.** Its C output, `--format sokol`, has two shapes Sagitario cannot
+**R5. Shaders of `sokol-shdc`. Done** (ADR-0120, Q842–Q843: `@repr(C, packed)`,
+`@repr(C, align(N))` and `bindgen`'s `wrap_static_fns`; the third point, a format of `sokol-shdc`
+for Sagitario, is left to sokol). Its C output, `--format sokol`, has two shapes Sagitario cannot
 use:
 
 - The descriptions of the shaders are `static inline` functions (`triangle_shader_desc(backend)`),
@@ -127,7 +130,8 @@ Workaround: compile the `--format sokol_impl` output in a C source, wrap each de
 function written by hand, and declare the uniform blocks by hand as `@repr(C)` structs of `f32`
 arrays of the same size.
 
-**R6. Runtime type tests and downcasts.** s&box finds components by type:
+**R6. Runtime type tests and downcasts. Done** (ADR-0120, Q844–Q845: `is`, `as` and
+`std::any::TypeId`). s&box finds components by type:
 `GetComponent<T>()`, `Components.GetAll<T>()`. A list of `Component` must answer "is this a
 `Rigidbody`?" and give it back as one. The spec says: "There is no downcast in the MVP." Needed:
 
@@ -151,7 +155,7 @@ only. Needed, one of these:
 
 Workaround: each component writes its own `save`, `load` and `properties` methods.
 
-**R8. Running tasks from the frame loop.** s&box components use `async` code
+**R8. Running tasks from the frame loop. Done** (ADR-0120, Q846: `task::run_until_stalled()`). s&box components use `async` code
 (`await Task.DelaySeconds(1)`) that advances with the game's frames. Sagitario's executor runs
 through `task::block_on`, which blocks. The engine needs to poll the executor once per frame
 without blocking (as `run_until_stalled`), and to put new tasks on it.
@@ -223,7 +227,7 @@ interface written for it.
 ## Order
 
 1. **R1, R2 and R3.** Then the acceptance below.
-2. **R4, R5, R6 and R8**, which shape the engine's core: the application, the renderer, the
+2. **R4, R5, R6 and R8** (done), which shape the engine's core: the application, the renderer, the
    components and the scripts.
 3. **R7**, before the editor and the saving of scenes. **R9**, when ImGui, Yoga or RmlUi are
    chosen.

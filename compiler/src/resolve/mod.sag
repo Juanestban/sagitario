@@ -2044,7 +2044,7 @@ pub class Resolver {
         self.expr(lhs);
         self.expr(rhs);
       }
-      ExprKind::Cast { expr: inner, ty } => {
+      ExprKind::Cast { expr: inner, ty, .. } => {
         self.expr(inner);
         self.type_expr(ty);
       }
@@ -2942,8 +2942,20 @@ pub class Resolver {
       return Some(ItemRef::Std(StdItem::BlackBox));
     }
 
+    // The identity of a type, which only `std::any::TypeId` reaches (Q845).
+    if info.in_std && info.path.len() == 2 && info.path[0] == "std" && info.path[1] == "any" && name == "type_id" {
+      const caller_in_std = match self.resolution.module(self.module) {
+        Some(caller) => caller.in_std,
+        None => false,
+      };
+
+      if caller_in_std {
+        return Some(ItemRef::Std(StdItem::Mem(name)));
+      }
+    }
+
     if info.in_std && info.path.len() == 2 && info.path[0] == "std" && info.path[1] == "mem" {
-      if name == "size_of" || name == "align_of" || name == "zeroed" {
+      if name == "size_of" || name == "align_of" || name == "zeroed" || name == "into_raw" || name == "from_raw" || name == "borrow_raw" {
         return Some(ItemRef::Std(StdItem::Mem(name)));
       }
     }

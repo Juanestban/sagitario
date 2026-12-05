@@ -107,8 +107,31 @@ const d = Dog::puppy();
   branch's class is an ancestor of the other's.
 - Containers have no variance: an existing `Option<Dog>` or `[Dog; 2]` is not an
   `Option<Animal>` or `[Animal; 2]`.
-- `==`/`!=` compare instances of related classes by identity. There is no downcast in the
-  MVP.
+- `==`/`!=` compare instances of related classes by identity.
+
+### Testing the class of an instance
+
+Rationale: [ADR-0120](../adr/0120-engine-language-features.md), Q844, as C#'s `is` and `as`.
+
+```sag
+for component in components {      // List<Component>, an interface
+  if let Some(body) = component as Rigidbody {
+    body.velocity = velocity;
+  }
+}
+
+const moving = base is Rigidbody;   // bool
+```
+
+- `value is Class` is a `bool`: whether the class of the instance is `Class` or one of its
+  subclasses. `value as Class` is an `Option<Class>` holding the instance when it is one, and
+  `None` otherwise.
+- `value` is a class instance or an interface value. `Class` is a class with its type arguments,
+  or a type parameter, which a type argument that is not a class makes `false` and `None`.
+- Testing for an interface, a value of another type, or two classes neither of which extends the
+  other (`body is Sprite`) is an error (`E0305`).
+- `is` and `as` have the same precedence, higher than the arithmetic operators: `a is B && c` is
+  `(a is B) && c`.
 
 ## Values and destruction
 

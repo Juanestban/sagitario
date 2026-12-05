@@ -15,6 +15,16 @@ The sources say 1.1.0.
 
 ### Added
 
+- `value is Class` and `value as Class` test the class of an instance or an interface value, as
+  C#'s, also with a type parameter; `std::any::TypeId::of<T>()` is the identity of a type, a key
+  of `Map`s ([ADR-0120](docs/adr/0120-engine-language-features.md)).
+- `mem::into_raw`, `mem::from_raw` and `mem::borrow_raw` pass class instances to C as
+  `void *user_data`, as Rust's `Rc::into_raw`.
+- `@repr(C, packed)` and `@repr(C, align(N))`; `bindgen` writes them for packed and aligned C
+  structs, such as the uniform blocks of `sokol-shdc`, and declares `static inline` functions
+  through C wrappers with `wrap_static_fns(true)`.
+- `task::run_until_stalled()` runs the tasks that can go on without waiting, once per frame of a
+  game loop.
 - Nova compiles Objective-C sources (`.m` in `sources` of `[link]` or `nova::link-source=`) and
   links Apple frameworks (`frameworks` of `[link]`, `nova::link-framework=`) on macOS and iOS,
   and build scripts pass arguments to the linker with `nova::link-arg=`; `sag` takes

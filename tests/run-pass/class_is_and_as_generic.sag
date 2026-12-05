@@ -1,0 +1,44 @@
+// `is` and `as` of a type parameter (docs/adr/0120-engine-language-features.md, Q844): components
+// found by their class, as s&box's `GetComponent<T>()`; a type argument that is not a class is
+// never the class of an instance.
+// expect-stdout: 5 true false true
+interface Component {
+  fn name(self) -> String;
+}
+
+class Body impl Component {
+  pub var mass: i32;
+  pub fn new(self, mass: i32) { self.mass = mass; }
+  pub fn name(self) -> String { "body" }
+}
+
+class Sprite impl Component {
+  pub fn new(self) {}
+  pub fn name(self) -> String { "sprite" }
+}
+
+class Entity {
+  pub const components: List<Component>;
+  pub fn new(self) { self.components = new List(); }
+}
+
+fn get<T>(e: Entity) -> Option<T> {
+  for c in e.components {
+    if let Some(found) = c as T {
+      return Some(found);
+    }
+  }
+  None
+}
+
+fn has<T>(e: Entity) -> bool {
+  e.components.iter().any((c) => c is T)
+}
+
+fn main() {
+  const e = new Entity();
+  e.components.push(new Sprite());
+  e.components.push(new Body(5));
+  const body = get<Body>(e).unwrap();
+  println!(`${body.mass} ${has<Sprite>(e)} ${has<i32>(e)} ${get<String>(e).is_none()}`);
+}

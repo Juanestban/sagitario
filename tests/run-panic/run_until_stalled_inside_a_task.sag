@@ -1,0 +1,11 @@
+// `task::run_until_stalled` inside a task panics, as `task::block_on` does.
+// expect-panic: `task::run_until_stalled` cannot be called inside a task: use `await`
+use std::task;
+
+async fn inner() {
+  task::run_until_stalled();
+}
+
+fn main() {
+  task::block_on(inner());
+}

@@ -1,0 +1,21 @@
+// Bindings of a header as `sokol-shdc` writes it (docs/adr/0120-engine-language-features.md,
+// Q842-Q843): its uniform block, and its `static inline` functions through C wrappers.
+use std::env;
+
+fn main() {
+  const out = env::variable("OUT_DIR").unwrap();
+  const bindings = new bindgen::Builder()
+    .header("c/shader.h")
+    .wrap_static_fns(true)
+    .generate()
+    .unwrap();
+
+  bindings.write_to_file(out + "/shader.sag").unwrap();
+
+  if let Some(wrappers) = bindings.static_wrappers {
+    println!("nova::link-source={}", wrappers);
+  }
+
+  println!("nova::link-source=c/check.c");
+  println!("nova::rerun-if-changed=c");
+}

@@ -74,6 +74,8 @@ struct Attribute {
 enum AttributeArg {
   Str(String),
   Name(String),
+  /// `name(integer)`, as `align(16)`.
+  Call(String, String),
 }
 
 /// What an attribute is written before.
@@ -103,6 +105,9 @@ struct Applied {
   /// `@link_name("symbol")` on a declaration of an `extern "C"` block.
   pub link_name: Option<Export>;
   pub repr_c: bool;
+  /// `@repr(C, packed)` and `@repr(C, align(N))` (docs/adr/0120-engine-language-features.md).
+  pub packed: bool;
+  pub align: u64;
   /// The representation of an enum: an integer type, or `C`.
   pub repr: Option<Ident>;
   /// `@thread_local` on a static.
@@ -128,6 +133,8 @@ enum InfixKind {
   Binary(BinaryOp),
   Range(bool),
   As,
+  /// `value is Class` (docs/adr/0120-engine-language-features.md).
+  Is,
 }
 
 /// The integer types, which an enum may take as its representation.
@@ -175,6 +182,8 @@ fn infix(kind: TokenKind) -> Option<Infix> {
       _ => None,
     },
     TokenKind::Keyword(text) if text == "as" => Some(Infix { prec: PREC_AS, kind: InfixKind::As }),
+    // A contextual keyword, as `union`: an expression is never followed by a name otherwise.
+    TokenKind::Ident(text) if text == "is" => Some(Infix { prec: PREC_AS, kind: InfixKind::Is }),
     _ => None,
   }
 }
@@ -2175,6 +2184,8 @@ class Parser {
       const applied = self.apply_attributes(attributes, AttributeTarget::Struct);
 
       decl.repr_c = applied.repr_c;
+      decl.packed = applied.packed;
+      decl.align = applied.align;
       decl.default = applied.default;
 
       return Ok(Some(Item::Struct(decl)));
@@ -2186,6 +2197,8 @@ class Parser {
       const applied = self.apply_attributes(attributes, AttributeTarget::Struct);
 
       decl.repr_c = applied.repr_c;
+      decl.packed = applied.packed;
+      decl.align = applied.align;
 
       // The fields of a union share their memory: none is the default of the others.
       if let Some(span) = applied.default {
@@ -2483,6 +2496,27 @@ class Parser {
           };
 
           self.advance();
+
+          // `align(16)`
+          if let AttributeArg::Name(text) = arg {
+            if self.eat("(") {
+              const value = match self.kind() {
+                TokenKind::Int { value, suffix: None } => value,
+                _ => return Err(self.unexpected("an integer")),
+              };
+
+              self.advance();
+              self.expect(")")?;
+              args.push(AttributeArg::Call(text, value));
+
+              if !self.eat(",") {
+                break;
+              }
+
+              continue;
+            }
+          }
+
           args.push(arg);
 
           if !self.eat(",") {
@@ -2566,7 +2600,7 @@ class Parser {
   /// Checks the attributes of an item: `@export("symbol")` on an `extern "C" fn`, `@repr(C)` on
   /// a struct. Errors are reported and the attribute is ignored.
   prv fn apply_attributes(self, attributes: List<Attribute>, target: AttributeTarget) -> Applied {
-    var applied = Applied { export: None, link_name: None, repr_c: false, repr: None, thread_local: None, default: None };
+    var applied = Applied { export: None, link_name: None, repr_c: false, packed: false, align: 0, repr: None, thread_local: None, default: None };
     const seen: List<String> = new List();
 
     for attribute in attributes {
@@ -2643,19 +2677,7 @@ class Parser {
           None => self.attribute_error(attribute.span, "`@link_name` takes the C symbol as a string: `@link_name(\"name\")`", None),
         }
       } else if name == "repr" && is_struct {
-        var c = false;
-
-        if attribute.args.len() == 1 {
-          if let Some(AttributeArg::Name(text)) = attribute.args.first() {
-            c = text == "C";
-          }
-        }
-
-        if c {
-          applied.repr_c = true;
-        } else {
-          self.attribute_error(attribute.span, "the only representation is `@repr(C)`", None);
-        }
+        self.struct_repr(attribute, &mut applied);
       } else if name == "repr" && is_enum {
         var repr: Option<String> = None;
 
@@ -2724,6 +2746,49 @@ class Parser {
     }
 
     applied
+  }
+
+  /// `@repr(C)`, `@repr(C, packed)` or `@repr(C, align(N))` of a struct or a union.
+  prv fn struct_repr(self, attribute: Attribute, applied: &mut Applied) {
+    const usage = "a struct takes `@repr(C)`, `@repr(C, packed)` or `@repr(C, align(N))`";
+    var c = false;
+
+    if let Some(AttributeArg::Name(text)) = attribute.args.first() {
+      c = text == "C";
+    }
+
+    if !c {
+      self.attribute_error(attribute.span, usage, None);
+      return;
+    }
+
+    applied.repr_c = true;
+
+    for index in 1..attribute.args.len() {
+      match attribute.args[index] {
+        AttributeArg::Name(text) if text == "packed" && !applied.packed => { applied.packed = true; }
+        AttributeArg::Call(text, value) if text == "align" && applied.align == 0 => {
+          const parsed = value.parse_u64().unwrap_or(0);
+
+          // C11 compilers accept alignments up to 2^13 at least; Rust's limit is 2^29.
+          if parsed == 0 || (parsed & (parsed - 1)) != 0 || parsed > 8192 {
+            self.attribute_error(attribute.span, `\`align(${value})\` is not a power of two from 1 to 8192`, None);
+            return;
+          }
+
+          applied.align = parsed;
+        }
+        _ => {
+          self.attribute_error(attribute.span, usage, None);
+          return;
+        }
+      }
+    }
+
+    // C11 has no way to align a packed struct: `#pragma pack` caps `_Alignas` (as Rust's E0587).
+    if applied.packed && applied.align > 0 {
+      self.attribute_error(attribute.span, "a struct cannot be both `packed` and `align(N)`", Some("choose one: `packed` places the fields without padding, `align(N)` aligns the struct to `N` bytes"));
+    }
   }
 
   prv fn attribute_error(self, span: Span, message: String, help: Option<String>) {
@@ -3058,6 +3123,8 @@ class Parser {
 
     Ok(StructDecl {
       repr_c: false,
+      packed: false,
+      align: 0,
       default: None,
       is_union: is_union,
       visibility: visibility,
@@ -4544,7 +4611,13 @@ class Parser {
           const ty = self.type_expr()?;
           const span = lhs.span.to(ty.span);
 
-          lhs = self.expr_node(ExprKind::Cast { expr: lhs, ty: ty }, span);
+          lhs = self.expr_node(ExprKind::Cast { expr: lhs, ty: ty, test: false }, span);
+        }
+        InfixKind::Is => {
+          const ty = self.type_expr()?;
+          const span = lhs.span.to(ty.span);
+
+          lhs = self.expr_node(ExprKind::Cast { expr: lhs, ty: ty, test: true }, span);
         }
         InfixKind::Binary(op) => {
           const rhs = self.binary_expr(prec + 1)?;

@@ -1,0 +1,28 @@
+include!(concat!(env!("OUT_DIR"), "/shader.sag"));
+
+use std::ffi::{c_int, string_from_c};
+use std::mem;
+
+fn main() {
+  const desc = unsafe { triangle_shader_desc(3) };
+  const label = unsafe { string_from_c((*desc).label) };
+
+  println!(`${label} ${unsafe { (*desc).backend }} ${unsafe { (*desc).uniform_size }}`);
+  println!(
+    `${mem::size_of<vs_params_t>()} ${mem::align_of<vs_params_t>()} ${mem::size_of<wire_t>()}`
+  );
+
+  var params: vs_params_t = unsafe { mem::zeroed() };
+
+  params.mvp[3][1] = 2.5;
+  params.tint[2] = 0.25;
+
+  var wire: wire_t = unsafe { mem::zeroed() };
+
+  unsafe { wire_init(&raw mut wire, 70000) };
+
+  var sizes: [c_int; 4] = [0; 4];
+  const sum = unsafe { shader_check(&raw const params, &raw const wire, sizes.as_mut_ptr()) };
+
+  println!(`${sum} ${sizes[0]} ${sizes[1]} ${sizes[2]} ${sizes[3]} ${wire.tag}`);
+}

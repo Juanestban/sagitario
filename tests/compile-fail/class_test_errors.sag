@@ -1,0 +1,32 @@
+// `is` and `as` of class instances and interface values (docs/adr/0120-engine-language-features.md, Q844).
+interface Component {
+  fn name(self) -> String;
+}
+
+class Body impl Component {
+  pub fn new(self) {}
+
+  pub fn name(self) -> String {
+    "body"
+  }
+}
+
+class Sprite {
+  pub fn new(self) {}
+}
+
+struct Point {
+  pub x: i32;
+}
+
+fn main() {
+  const body = new Body();
+  const component: Component = new Body();
+  const _a = 5 is Body; //~ ERROR E0305
+  const _b = component is Component; //~ ERROR E0305
+  const _c = body is Sprite; //~ ERROR E0305
+  const _d = body as Sprite; //~ ERROR E0305
+  const _e = Point { x: 1 } is Body; //~ ERROR E0305
+  const _f = component is Body;
+  const _g: Option<Body> = component as Body;
+}

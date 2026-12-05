@@ -127,6 +127,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0117](0117-macro-rules.md) | `macro_rules!`, as Rust's | Accepted |
 | [0118](0118-the-formatter.md) | The formatter, `sag fmt`, as rustfmt | Accepted |
 | [0119](0119-linking-for-apple-and-raw-arguments.md) | Objective-C sources, frameworks, linker arguments and arrays of arrays in C layouts | Accepted |
+| [0120](0120-engine-language-features.md) | Instances as C pointers, packed and aligned layouts, `is` and `as`, `TypeId`, and running tasks per frame | Accepted |
 
 ## Template
 

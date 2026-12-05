@@ -1615,6 +1615,32 @@ bool sag_task_step(void) {
   return true;
 }
 
+bool sag_task_poll(uint64_t until) {
+#ifdef SAG_THREADS
+  sag_task_drain();
+#endif
+  if (sag_ready_head < sag_ready_len) {
+    sag_fnval resume = sag_ready[sag_ready_head++];
+    ((void (*)(sag_object *))resume.fn)(resume.env);
+    sag_fnval_release(resume);
+    return true;
+  }
+  /* The timers due, in order; the queue takes their references. */
+  size_t due = 0;
+  while (due < sag_timers_len && sag_timers[due].deadline <= until) {
+    sag_task_schedule(sag_timers[due].resume);
+    sag_fnval_release(sag_timers[due].resume);
+    due++;
+  }
+  memmove(sag_timers, sag_timers + due, (sag_timers_len - due) * sizeof(sag_task_timer_entry));
+  sag_timers_len -= due;
+  return due > 0;
+}
+
+bool sag_task_pending(void) {
+  return sag_suspended_len > 0 || sag_timers_len > 0 || sag_task_jobs > 0 || sag_ready_head < sag_ready_len;
+}
+
 void sag_task_enter(void) {
   sag_task_depth++;
 }

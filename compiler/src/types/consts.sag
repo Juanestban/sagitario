@@ -556,7 +556,7 @@ fn const_eval(cx: Checker, expr: Expr, hint: Option<Type>, module: usize) -> Opt
 
       const_binary(cx, op, left.ty, left.value, right.value, expr.span)
     }
-    ExprKind::Cast { expr: inner, ty } => {
+    ExprKind::Cast { expr: inner, ty, .. } => {
       const found = const_eval(cx, inner, None, module)?;
       const owner = cx.owner;
 

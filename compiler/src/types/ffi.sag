@@ -672,6 +672,10 @@ pub fn mem_call(cx: Checker, value: Expr, path: Path, name: String, args: List<E
 
   cx.typed.mem_types.insert(value.id, ty);
 
+  if name == "mem::type_id" {
+    return types::int(IntTy::U64);
+  }
+
   if !zeroed {
     return types::int(IntTy::Usize);
   }
@@ -690,6 +694,70 @@ pub fn mem_call(cx: Checker, value: Expr, path: Path, name: String, args: List<E
   }
 
   ty
+}
+
+/// `mem::into_raw(object)`, `mem::from_raw<T>(pointer)` and `mem::borrow_raw<T>(pointer)`: a class
+/// instance as a C pointer holding one reference, and back
+/// (docs/adr/0120-engine-language-features.md, Q841). The class goes to `mem_types`.
+pub fn raw_call(cx: Checker, value: Expr, path: Path, name: String, args: List<Expr>, expected: Option<Type>) -> Type {
+  const void_ptr = types::of(TypeKind::Ptr { mutable: true, pointee: types::of(TypeKind::CVoid) });
+
+  if name == "mem::into_raw" {
+    if args.len() != 1 {
+      cx.error(codes::WRONG_ARGUMENT_COUNT, value.span, `\`mem::into_raw\` takes 1 argument but ${args.len()} were supplied`);
+      exprs::unchecked_args(cx, args);
+
+      return void_ptr;
+    }
+
+    const ty = exprs::expr(cx, args[0], None);
+
+    require_class(cx, args[0].span, ty, name);
+    cx.typed.mem_types.insert(value.id, ty);
+
+    return void_ptr;
+  }
+
+  var given: Option<Type> = None;
+
+  if let Some(explicit) = pkg::types::generic::explicit_args(cx, path) {
+    if explicit.args.len() == 1 {
+      given = Some(explicit.args[0]);
+    } else {
+      cx.error(codes::WRONG_ARGUMENT_COUNT, value.span, `\`${name}\` takes 1 type argument but ${explicit.args.len()} were supplied`);
+    }
+  } else {
+    given = expected;
+  }
+
+  exprs::check_args(cx, value.span, "function", List::from([void_ptr]), args);
+  require_unsafe(cx, value.span, if name == "mem::from_raw" { "taking back an instance from a pointer" } else { "borrowing an instance from a pointer" });
+
+  const ty = match given {
+    Some(found) => found,
+    None => {
+      cx.diagnostics.push(
+        Diagnostic::error(codes::UNKNOWN_TYPE, value.span, "cannot infer the class `" + name + "` gives")
+          .with_help("write it as a type argument: `" + name + "<T>(pointer)`"),
+      );
+
+      return types::error();
+    }
+  };
+
+  require_class(cx, value.span, ty, name);
+  cx.typed.mem_types.insert(value.id, ty);
+  ty
+}
+
+fn require_class(cx: Checker, span: Span, ty: Type, name: String) {
+  match ty.kind {
+    TypeKind::Class(_) | TypeKind::Error => {}
+    _ => cx.diagnostics.push(
+      Diagnostic::error(codes::MISMATCHED_TYPES, span, "`" + name + "` takes an instance of a class, not `" + types::text(ty) + "`")
+        .with_note("only class instances are counted references, which a pointer can hold"),
+    ),
+  }
 }
 
 /// Whether the enum `id` has an integer representation.

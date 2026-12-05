@@ -1269,6 +1269,41 @@ class Generator {
     self.out.append("  return (sag_object *)value;\n}\n");
   }
 
+  /// Whether the instance `text`, of type `from`, is of the class `target_ty` or of a subclass: its
+  /// `drop`, which each class has its own of, is one of theirs (docs/adr/0120-engine-language-features.md).
+  prv fn class_test(self, text: String, from: Type, target_ty: Type) -> String {
+    const object = match from.kind {
+      TypeKind::Interface(_) => "(" + text + ").object",
+      _ => "((sag_object *)" + text + ")",
+    };
+    const target = match target_ty.kind {
+      TypeKind::Class(named) => self.class_index(named),
+      _ => return "false",
+    };
+    const tests: List<String> = new List();
+
+    for index in 0..self.classes.len() {
+      var current: Option<usize> = Some(index);
+
+      while let Some(found) = current {
+        if found == target {
+          const instance = self.classes[index];
+          const destroy = if instance.user_drop.is_some() { `sag_destroy_c${index}` } else { `sag_drop_c${index}` };
+
+          tests.push(object + "->drop == " + destroy);
+          break;
+        }
+
+        current = match self.classes.get(found) {
+          Some(instance) => instance.parent,
+          None => None,
+        };
+      }
+    }
+
+    if tests.is_empty() { "false" } else { "(" + tests.join(" || ") + ")" }
+  }
+
   /// `struct sag_xN { ... };` for an aggregate type.
   prv fn definition(self, ty: Type) -> String {
     const name = self.struct_name(ty);
@@ -1320,6 +1355,13 @@ class Generator {
           parts.push("uint8_t sag_unused;");
         }
 
+        // `align(N)` on the first field aligns the struct; with its own type's, never less than C's.
+        if let Some(layout) = self.layouts.struct_layout(ty) {
+          if layout.align > 0 && !fields.is_empty() {
+            parts[0] = `_Alignas(${layout.align}) _Alignas(${self.c_type(fields[0])}) ` + parts[0];
+          }
+        }
+
         members = parts.join(" ");
       }
       TypeKind::Array { elem, len } => {
@@ -1353,8 +1395,13 @@ class Generator {
     }
 
     const keyword = if self.layouts.is_union(ty) { "union " } else { "struct " };
+    const defined = keyword + name + " { " + members + " };\n";
 
-    keyword + name + " { " + members + " };\n"
+    // C11 has no packed structs; this pragma is the one every C compiler takes, as C libraries use it.
+    match self.layouts.struct_layout(ty) {
+      Some(layout) if layout.packed => "#pragma pack(push, 1)\n" + defined + "#pragma pack(pop)\n",
+      _ => defined,
+    }
   }
 
   /// `sag_retain_*` and `sag_release_*` for a managed aggregate.
@@ -3641,12 +3688,13 @@ class Generator {
 
         binary(op, operand_ty, self.operand(lhs), self.operand(rhs))
       }
+      Rvalue::ClassTest { operand, from, target } => self.class_test(self.operand(operand), from, target),
       Rvalue::Cast { from, to, operand } => {
         const text = self.operand(operand);
 
         match from.kind {
           TypeKind::Ptr { .. } | TypeKind::Ref { .. } => match to.kind {
-            TypeKind::Ptr { .. } => return "((" + self.c_type(to) + ")" + text + ")",
+            TypeKind::Ptr { .. } | TypeKind::Class(_) => return "((" + self.c_type(to) + ")" + text + ")",
             TypeKind::Int(int_ty) => return "((" + int_c_type(int_ty) + ")(uintptr_t)" + text + ")",
             TypeKind::CFn { .. } => return self.converted_fn_pointer(to) + "_from((void *)" + text + ", __FILE__, __LINE__)",
             _ => {}
@@ -3658,6 +3706,17 @@ class Generator {
               _ => {}
             }
           }
+          // `mem::into_raw`, and `as` of a class instance.
+          TypeKind::Class(_) => match to.kind {
+            TypeKind::Ptr { .. } => return "((" + self.c_type(to) + ")" + text + ")",
+            TypeKind::Class(_) => return text,
+            _ => {}
+          },
+          // `as` of an interface value, which holds the instance.
+          TypeKind::Interface(_) => match to.kind {
+            TypeKind::Class(_) => return "(" + text + ").object",
+            _ => {}
+          },
           TypeKind::CFn { .. } => match to.kind {
             TypeKind::CFn { .. } => return "((" + self.c_type(to) + ")" + text + ")",
             TypeKind::Ptr { .. } => return "((" + self.c_type(to) + ")" + self.converted_fn_pointer(from) + "_address(" + text + "))",

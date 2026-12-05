@@ -19,7 +19,9 @@ struct Uniforms {
 }
 
 fn main() {
-  println!(`${mem::size_of<[[f32; 4]; 4]>()} ${mem::size_of<[[c_int; 3]; 2]>()} ${mem::size_of<Uniforms>()} ${mem::align_of<Uniforms>()}`);
+  println!(
+    `${mem::size_of<[[f32; 4]; 4]>()} ${mem::size_of<[[c_int; 3]; 2]>()} ${mem::size_of<Uniforms>()} ${mem::align_of<Uniforms>()}`
+  );
 
   var flat: [f32; 16] = [0.0; 16];
 
@@ -30,10 +32,16 @@ fn main() {
   var uniforms: Uniforms = unsafe { mem::zeroed() };
 
   unsafe {
-    memcpy(&raw mut uniforms.mvp as *mut c_void, flat.as_ptr() as *const c_void, mem::size_of<[[f32; 4]; 4]>());
+    memcpy(
+      &raw mut uniforms.mvp as *mut c_void,
+      flat.as_ptr() as *const c_void,
+      mem::size_of<[[f32; 4]; 4]>(),
+    );
   }
 
-  println!(`${uniforms.mvp[0][0]} ${uniforms.mvp[0][1]} ${uniforms.mvp[1][0]} ${uniforms.mvp[3][3]}`);
+  println!(
+    `${uniforms.mvp[0][0]} ${uniforms.mvp[0][1]} ${uniforms.mvp[1][0]} ${uniforms.mvp[3][3]}`
+  );
 
   uniforms.ids[1][0] = 6;
   uniforms.ids[1][2] = 9;
@@ -41,7 +49,11 @@ fn main() {
   var row: [c_int; 3] = [0; 3];
 
   unsafe {
-    memcpy(row.as_mut_ptr() as *mut c_void, &raw const uniforms.ids[1] as *const c_void, mem::size_of<[c_int; 3]>());
+    memcpy(
+      row.as_mut_ptr() as *mut c_void,
+      &raw const uniforms.ids[1] as *const c_void,
+      mem::size_of<[c_int; 3]>(),
+    );
   }
 
   println!(`${row[0]} ${row[1]} ${row[2]}`);

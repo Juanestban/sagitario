@@ -1,0 +1,42 @@
+// `task::run_until_stalled` (docs/adr/0120-engine-language-features.md): a loop with other work,
+// such as the frames of a game, advances the tasks of its thread once per pass without waiting,
+// and learns when none is left.
+// expect-stdout: a 0
+// expect-stdout: frame
+// expect-stdout: a 1
+// expect-stdout: a 2
+// expect-stdout: later
+// expect-stdout: done false
+use std::task;
+use std::thread;
+use std::time::Duration;
+
+async fn steps(name: String, times: i32) {
+  for i in 0..times {
+    println!(`${name} ${i}`);
+    await task::sleep(Duration::from_millis(0));
+  }
+}
+
+async fn later() {
+  await task::sleep(Duration::from_millis(20));
+  println!("later");
+}
+
+fn main() {
+  // Each runs up to its first suspension.
+  const _steps = steps("a", 3);
+  const _later = later();
+
+  println!("frame");
+
+  var frames = 0;
+
+  while task::run_until_stalled() {
+    frames += 1;
+    assert(frames < 10000);
+    thread::sleep(Duration::from_millis(1));
+  }
+
+  println!(`done ${task::run_until_stalled()}`);
+}

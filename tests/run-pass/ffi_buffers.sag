@@ -6,7 +6,7 @@
 // expect-stdout: 640 1
 // expect-stdout: 6 97 0 255 1
 // expect-stdout: cannot read "missing.bin": No such file or directory
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::fs;
 use std::mem;
 
@@ -72,7 +72,11 @@ fn main() {
   const info = Info { next: 0 as *const c_void, extent: Extent { width: 640, height: 480 } };
 
   unsafe {
-    memcpy(&raw mut extent as *mut c_void, &raw const info.extent as *const c_void, mem::size_of<Extent>());
+    memcpy(
+      &raw mut extent as *mut c_void,
+      &raw const info.extent as *const c_void,
+      mem::size_of<Extent>(),
+    );
   }
 
   println!(`${extent.width} ${extent.height}`);
@@ -83,7 +87,10 @@ fn main() {
 
   println!(`${numbers[0]} ${numbers[1]} ${numbers[2]} ${numbers[3]}`);
 
-  const chain = Info { next: &raw const info as *const c_void, extent: Extent { width: 0, height: 0 } };
+  const chain = Info {
+    next: &raw const info as *const c_void,
+    extent: Extent { width: 0, height: 0 },
+  };
   const first = unsafe { *(chain.next as *const Info) };
 
   devices.resize(1, 0);

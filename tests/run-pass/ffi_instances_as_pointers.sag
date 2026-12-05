@@ -1,0 +1,78 @@
+// A class instance as C's `void *user_data` (docs/adr/0120-engine-language-features.md, Q841):
+// `mem::into_raw` gives a pointer holding one reference, `mem::borrow_raw` a new reference from
+// it for each callback, and `mem::from_raw` takes the pointer's reference back.
+// expect-stdout: before cleanup
+// expect-stdout: cleanup 3
+// expect-stdout: drop luna after 3
+// expect-stdout: borrowed 1
+// expect-stdout: scope ends
+// expect-stdout: taken back
+// expect-stdout: drop 1
+use std::ffi::c_void;
+use std::mem;
+
+class Game impl Drop {
+  pub var frames: i32;
+  pub const name: String;
+
+  pub fn new(self, name: String) {
+    self.frames = 0;
+    self.name = name;
+  }
+
+  pub fn drop(self) {
+    println!(`drop ${self.name} after ${self.frames}`);
+  }
+}
+
+class Node impl Drop {
+  pub const id: i32;
+
+  pub fn new(self, id: i32) {
+    self.id = id;
+  }
+
+  pub fn drop(self) {
+    println!(`drop ${self.id}`);
+  }
+}
+
+extern "C" fn frame(data: *mut c_void) {
+  const game = unsafe { mem::borrow_raw<Game>(data) };
+
+  game.frames += 1;
+}
+
+extern "C" fn cleanup(data: *mut c_void) {
+  const game: Game = unsafe { mem::from_raw(data) };
+
+  println!(`cleanup ${game.frames}`);
+}
+
+fn main() {
+  const data = mem::into_raw(new Game("luna"));
+
+  for _ in 0..3 {
+    frame(data);
+  }
+
+  println!("before cleanup");
+  cleanup(data);
+
+  // The instance lives while the pointer holds its reference, after its last binding goes.
+  const pointer = {
+    const node = new Node(1);
+
+    mem::into_raw(node)
+  };
+
+  {
+    const again = unsafe { mem::borrow_raw<Node>(pointer) };
+
+    println!(`borrowed ${again.id}`);
+  }
+
+  println!("scope ends");
+  println!("taken back");
+  unsafe { mem::from_raw<Node>(pointer) };
+}

@@ -423,6 +423,21 @@
     "description": "A struct with the C layout, which can cross the FFI boundary",
     "body": ["@repr(C)", "pub struct ${1:Name} {", "  pub ${2:field}: ${3:i32};$0", "}"]
   },
+  "if let ... as Class": {
+    "prefix": "ifas",
+    "description": "An instance of a class or an interface value as a subclass, when it is one (`as` gives an Option)",
+    "body": ["if let Some(${1:body}) = ${2:component} as ${3:Rigidbody} {", "  $0", "}"]
+  },
+  "@repr(C, align(N)) struct": {
+    "prefix": "repralign",
+    "description": "A struct with the C layout aligned to N bytes, such as a uniform block of a shader",
+    "body": ["@repr(C, align(${1:16}))", "pub struct ${2:Name} {", "  pub ${3:field}: ${4:[f32; 4]};$0", "}"]
+  },
+  "@repr(C, packed) struct": {
+    "prefix": "reprpacked",
+    "description": "A struct with the C layout and no padding, as C's #pragma pack(1)",
+    "body": ["@repr(C, packed)", "pub struct ${1:Name} {", "  pub ${2:field}: ${3:u8};$0", "}"]
+  },
   "opaque C type": {
     "prefix": "opaque",
     "description": "A C type only used behind pointers, whose contents only C knows",

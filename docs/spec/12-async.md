@@ -90,6 +90,10 @@ async fn main() {
 - When `block_on` returns, the tasks that have not finished stay for the next `block_on` of the
   thread. When the program ends, they are released without running further.
 - A panic in a task ends the program, as everywhere. Tasks cannot be cancelled.
+- `task::run_until_stalled()` is for a loop that has other work, such as the frames of a game
+  ([ADR-0120](../adr/0120-engine-language-features.md), Q846). It runs the ready tasks of the thread, and those they make ready, and
+  fires the timers due when it is called, then returns without waiting. It returns whether tasks,
+  timers or `spawn_blocking` jobs are left. Called from inside a task, it panics.
 
 ## `std::task`
 
@@ -97,6 +101,7 @@ async fn main() {
 |---|---|
 | `sleep(duration: Duration) -> Task<()>` | Finishes after at least `duration`; a zero duration lets the ready tasks run first |
 | `block_on(task: Task<T>) -> T` | Runs the executor until `task` finishes, and returns its result |
+| `run_until_stalled() -> bool` | Runs the tasks that can go on and the timers due, without waiting; whether tasks are left |
 | `spawn_blocking(body: fn() -> T) -> Task<T>` | Runs `body` on a new thread; the task finishes with what it returns |
 
 - `spawn_blocking` is for work that would stop the other tasks of the thread: reading a large

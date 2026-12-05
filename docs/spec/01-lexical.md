@@ -34,7 +34,9 @@ while     zod
 
 `union` is a contextual keyword, as in Rust: it declares a [union](10-ffi.md#unions) only before
 the name of one, and is an ordinary name elsewhere. `type` is one too: it declares a
-[type alias](02-types.md#type-aliases) only before the name of one.
+[type alias](02-types.md#type-aliases) only before the name of one. So is `is`: after an
+expression it [tests the class of an instance](04-classes.md#testing-the-class-of-an-instance)
+(`component is Rigidbody`), and elsewhere it is an ordinary name.
 
 `include`, `include_str`, `include_bytes`, `concat` and `env` are the names of the
 [built-in macros](09-modules.md#built-in-macros-s4) when `!(` follows them (`include_str!("file")`),

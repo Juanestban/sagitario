@@ -1,0 +1,22 @@
+//! `std::any`: the identity of types, as Rust's `TypeId`
+//! (docs/adr/0120-engine-language-features.md, Q845).
+
+/// The identity of a type: the same for the same type, with the same type arguments, and
+/// different for others. A `Map` takes it as key, for values kept by their type.
+pub struct TypeId impl Hash {
+  prv value: u64;
+
+  /// The identity of `T`.
+  pub fn of<T>() -> TypeId {
+    // The compiler gives it, as `mem::size_of`; only `std` reaches it.
+    TypeId { value: std::any::type_id<T>() }
+  }
+
+  pub fn equals(self, other: TypeId) -> bool {
+    self.value == other.value
+  }
+
+  pub fn hash(self) -> u64 {
+    self.value
+  }
+}

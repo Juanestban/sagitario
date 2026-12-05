@@ -1,0 +1,25 @@
+// Fields of a `@repr(C, packed)` struct may be misaligned: no reference lends them
+// (docs/adr/0120-engine-language-features.md, Q842); `&raw const` gives their address to C.
+@repr(C, packed)
+struct Header {
+  pub tag: u8;
+  pub size: u32;
+  pub data: [u32; 2];
+}
+
+fn bump(value: &mut u32) {
+  *value += 1;
+}
+
+fn total(values: &[u32]) -> u32 {
+  values.len() as u32
+}
+
+fn main() {
+  var header = Header { tag: 1, size: 2, data: [3, 4] };
+
+  bump(&mut header.size); //~ ERROR E0340
+  bump(&mut header.data[0]); //~ ERROR E0340
+  total(&header.data[0..1]); //~ ERROR E0340
+  const _raw = &raw const header.size;
+}

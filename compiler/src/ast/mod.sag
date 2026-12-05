@@ -370,6 +370,10 @@ pub struct VariantFieldDecl {
 
 pub struct StructDecl {
   pub repr_c: bool;
+  /// `@repr(C, packed)`: no padding between the fields (docs/adr/0120-engine-language-features.md).
+  pub packed: bool;
+  /// `@repr(C, align(N))`: `N`, or 0 for C's own alignment.
+  pub align: u64;
   /// `@default`: the default of every field is its `Default` (Q636).
   pub default: Option<Span>;
   /// `union`: its fields share their memory (docs/spec/10-ffi.md).
@@ -666,7 +670,8 @@ pub enum ExprKind {
   ArrayRepeat { value: Expr, len: ArrayLen },
   Unary { op: UnaryOp, operand: Expr },
   Binary { op: BinaryOp, lhs: Expr, rhs: Expr },
-  Cast { expr: Expr, ty: TypeExpr },
+  /// `expr as ty`, or with `test`, `expr is ty` (docs/adr/0120-engine-language-features.md).
+  Cast { expr: Expr, ty: TypeExpr, test: bool },
   /// `&raw const place` or `&raw mut place` (`raw`): the address of a place, as a raw pointer;
   /// otherwise `&value` or `&mut place`, a reference lent to a parameter.
   AddrOf { mutable: bool, place: Expr, raw: bool },

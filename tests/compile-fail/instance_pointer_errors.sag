@@ -1,0 +1,22 @@
+// `mem::into_raw`, `mem::from_raw` and `mem::borrow_raw` (docs/adr/0120-engine-language-features.md, Q841).
+use std::ffi::c_void;
+use std::mem;
+
+struct Point {
+  pub x: i32;
+}
+
+class Game {
+  pub fn new(self) {}
+}
+
+fn main() {
+  const _a = mem::into_raw(Point { x: 1 }); //~ ERROR E0300
+  const _b = mem::into_raw(new Game(), 1); //~ ERROR E0301
+  const pointer = mem::into_raw(new Game());
+  const _c = mem::from_raw<Game>(pointer); //~ ERROR E0323
+  const _d = unsafe { mem::from_raw(pointer) }; //~ ERROR E0311
+  const _e = unsafe { mem::borrow_raw<Point>(pointer) }; //~ ERROR E0300
+  const _f = unsafe { mem::from_raw<Game>(1) }; //~ ERROR E0300
+  const _g: *mut c_void = pointer;
+}

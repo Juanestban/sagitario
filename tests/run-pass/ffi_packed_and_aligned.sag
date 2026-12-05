@@ -1,0 +1,75 @@
+// `@repr(C, packed)` and `@repr(C, align(N))` (docs/adr/0120-engine-language-features.md, Q842):
+// the layouts of C's `#pragma pack(1)` and of a uniform block aligned to 16 bytes, as
+// `sokol-shdc` writes them; `align` never lowers C's own alignment.
+// expect-stdout: 7 1 3
+// expect-stdout: 80 16
+// expect-stdout: 8 8
+// expect-stdout: 1 70001 3
+// expect-stdout: 0.5 70001
+// expect-stdout: 10
+use std::ffi::c_void;
+use std::mem;
+
+extern "C" {
+  fn memcpy(to: *mut c_void, from: *const c_void, size: usize) -> *mut c_void;
+}
+
+@repr(C, packed)
+struct Header {
+  pub tag: u8;
+  pub size: u32;
+  pub flags: u16;
+}
+
+@repr(C, align(16))
+struct VsParams {
+  pub mvp: [[f32; 4]; 4];
+  pub tint: [f32; 3];
+}
+
+@repr(C, align(2))
+struct Small {
+  pub value: f64;
+}
+
+@repr(C, packed)
+struct Samples {
+  pub tag: u8;
+  pub data: [u32; 4];
+}
+
+fn main() {
+  // `size` is right after `tag`, at offset 1 (little-endian, as every target).
+  const bytes: [u8; 7] = [9, 3, 0, 0, 0, 0, 0];
+  var read: Header = unsafe { mem::zeroed() };
+
+  unsafe { memcpy(&raw mut read as *mut c_void, bytes.as_ptr() as *const c_void, 7) };
+  println!(`${mem::size_of<Header>()} ${mem::align_of<Header>()} ${read.size}`);
+  println!(`${mem::size_of<VsParams>()} ${mem::align_of<VsParams>()}`);
+  println!(`${mem::size_of<Small>()} ${mem::align_of<Small>()}`);
+
+  var header = Header { tag: 1, size: 70000, flags: 3 };
+
+  header.size += 1;
+
+  const copy = header;
+
+  println!(`${copy.tag} ${copy.size} ${copy.flags}`);
+
+  var params: VsParams = unsafe { mem::zeroed() };
+
+  params.tint[2] = 0.5;
+
+  const list = List::from([header, copy]);
+
+  println!(`${params.tint[2]} ${list[1].size}`);
+
+  const samples = Samples { tag: 1, data: [1, 2, 3, 4] };
+  var total = 0u32;
+
+  for value in samples.data {
+    total += value;
+  }
+
+  println!(`${total}`);
+}

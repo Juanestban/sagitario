@@ -1,0 +1,27 @@
+// `@repr(C, packed)` and `@repr(C, align(N))` (docs/adr/0120-engine-language-features.md, Q842).
+@repr(C, packed, align(4)) //~ ERROR E0105
+struct Both {
+  pub a: u8;
+}
+
+@repr(C, align(3)) //~ ERROR E0105
+struct NotPowerOfTwo {
+  pub a: u8;
+}
+
+@repr(C, align(16384)) //~ ERROR E0105
+struct TooLarge {
+  pub a: u8;
+}
+
+@repr(packed) //~ ERROR E0105
+struct WithoutC {
+  pub a: u8;
+}
+
+@repr(C, packed, packed) //~ ERROR E0105
+struct Twice {
+  pub a: u8;
+}
+
+fn main() {}

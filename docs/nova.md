@@ -357,9 +357,11 @@ reads the declarations of the result.
 | `block(name)` | Leaves `name` out |
 | `include_path(dir)`, `define(name, value)`, `clang_arg(arg)` | `-Idir`, `-Dname=value`, and any argument of the C compiler |
 | `target(triple)` | The target the headers are read for |
+| `wrap_static_fns(true)`, `wrap_static_fns_path(file)` | Declares the `static` and `static inline` functions the headers define, through C wrappers that `generate` writes to `file` (by default `bindgen_static_wrappers.c` in `OUT_DIR`), as Rust's bindgen ([ADR-0120](adr/0120-engine-language-features.md), Q843) |
 | `generate() -> Result<Bindings, bindgen::Error>` | Preprocesses and translates |
 
-`Bindings` has `write_to_file(file) -> Result<(), bindgen::Error>` and `to_string()`;
+`Bindings` has `write_to_file(file) -> Result<(), bindgen::Error>`, `to_string()` and
+`static_wrappers`, the C file of `wrap_static_fns` to link with `nova::link-source=`;
 `bindgen::Error` has `message()` and `to_string()`.
 
 Without `allow_*`, the declarations of the headers' directories are written, not those of the
@@ -369,7 +371,7 @@ system's headers they include. What C declares becomes:
 |---|---|
 | `int f(const char *s, ...);` | `pub fn f(s: *const std::ffi::c_char, ...) -> std::ffi::c_int;` in an `extern "C"` block |
 | `extern int counter;`, `extern const char *const name;` | `pub static var counter: std::ffi::c_int;`, `pub static name: *const std::ffi::c_char;` |
-| `struct`, `union` | `@repr(C) pub struct` and `pub union` with `pub` fields; an anonymous one inside is `Outer__bindgen_ty_1`, held by a field `__bindgen_anon_1` when it has no name |
+| `struct`, `union` | `@repr(C) pub struct` and `pub union` with `pub` fields, `@repr(C, packed)` under `#pragma pack(1)` or `__attribute__((packed))`, and `@repr(C, align(N))` with `__attribute__((aligned(N)))` or `__declspec(align(N))`, also when packed if packing changes nothing, as in the uniform blocks of `sokol-shdc`; an anonymous one inside is `Outer__bindgen_ty_1`, held by a field `__bindgen_anon_1` when it has no name |
 | `typedef struct Window Window;` without a definition, or used only behind pointers and not allowed | an [opaque type](spec/10-ffi.md#opaque-types) |
 | `enum`, also anonymous | integer constants of its type: `int`, else `unsigned int`, as clang gives it (`int` with MSVC), and that type where the enum is used |
 | `void (*)(int)` | `Option<unsafe extern "C" fn(std::ffi::c_int)>` |
@@ -383,9 +385,10 @@ A macro's value may use other macros, enumeration constants, casts and C's opera
 with parameters, and those whose bodies are no constants, are left out, as bindgen does. A macro
 is chosen as any declaration: by the header that defines it, or by its name with `allow_prefix`.
 A name that is a keyword of Sagitario gets `_` (`type_`). The bindings are written with paths such
-as `std::ffi::c_int`, so they import nothing. Left out, with a comment saying why: bitfields and
-packed structs (the struct is opaque), `static inline` functions and functions defined in the
-headers, `long double`, `_Complex` and `__int128`, flexible array members, and symbols Sagitario
+as `std::ffi::c_int`, so they import nothing. Left out, with a comment saying why: bitfields,
+`#pragma pack(2)` to `pack(4)`, fields with an alignment of their own, and packed structs whose
+alignment packing would change (the struct is opaque); `static inline` functions without
+`wrap_static_fns`, and the other functions defined in the headers; `long double`, `_Complex` and `__int128`, flexible array members, and symbols Sagitario
 reserves (`__name`, `_Name`, `name_t`).
 
 `nova bindgen` does the same once, from the command line, as `bindgen-cli`:

@@ -1,0 +1,97 @@
+// `is` and `as` of class instances and interface values (docs/adr/0120-engine-language-features.md,
+// Q844): whether the class of an instance is a class or one of its subclasses, and the instance as
+// one in an `Option`, as C#'s `is` and `as`; `is` stays an ordinary name elsewhere.
+// expect-stdout: rigidbody true 4
+// expect-stdout: sprite false -
+// expect-stdout: rigidbody true 101
+// expect-stdout: base false -
+// expect-stdout: drop rigidbody 4
+// expect-stdout: drop rigidbody 101
+// expect-stdout: true true true false
+// expect-stdout: true true
+// expect-stdout: drop rigidbody 100
+interface Component {
+  fn name(self) -> String;
+}
+
+class Base impl Component {
+  pub fn new(self) {}
+
+  pub fn name(self) -> String {
+    "base"
+  }
+}
+
+class Rigidbody extends Base impl Drop {
+  pub var speed: i32;
+
+  pub fn new(self, speed: i32) {
+    zod.new();
+    self.speed = speed;
+  }
+
+  pub override fn name(self) -> String {
+    "rigidbody"
+  }
+
+  pub fn drop(self) {
+    println!(`drop rigidbody ${self.speed}`);
+  }
+}
+
+class Heavy extends Rigidbody {
+  pub fn new(self) {
+    zod.new(100);
+  }
+}
+
+class Sprite impl Component {
+  pub fn new(self) {}
+
+  pub fn name(self) -> String {
+    "sprite"
+  }
+}
+
+class Holder<T> {
+  pub const value: T;
+
+  pub fn new(self, value: T) {
+    self.value = value;
+  }
+}
+
+fn is(value: i32) -> bool {
+  value > 0
+}
+
+fn main() {
+  {
+    const components: List<Component> = List::from([
+      new Rigidbody(3),
+      new Sprite(),
+      new Heavy(),
+      new Base(),
+    ]);
+
+    for component in components {
+      const is_body = component is Rigidbody;
+
+      if let Some(body) = component as Rigidbody {
+        body.speed += 1;
+        println!(`${component.name()} ${is_body} ${body.speed}`);
+      } else {
+        println!(`${component.name()} ${is_body} -`);
+      }
+    }
+  }
+
+  const base: Base = new Heavy();
+  const plain = new Base();
+
+  println!(`${base is Rigidbody} ${base is Heavy} ${base is Base} ${plain is Rigidbody}`);
+
+  const holder: Holder<i32> = new Holder(1);
+
+  println!(`${holder is Holder<i32>} ${is(1)}`);
+}

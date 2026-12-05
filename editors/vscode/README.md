@@ -31,14 +31,15 @@ Support for the [Sagitario](https://github.com/Juanestban/sagitario) programming
   (`const (q, r) = ...`), characters,
   strings, format strings `f"...{expr}..."` with their specifiers (`{x:>8.2}`, and the bindings of `{x:>width$}`) and template strings with their interpolations,
   whose expressions are highlighted as code and whose braces as punctuation, nested block
-  comments, documentation comments, attributes and type aliases (`type Name = ...`).
+  comments, documentation comments, attributes, type aliases (`type Name = ...`) and `is` after
+  a value (`component is Rigidbody`).
 - An icon for `.sag` files in the explorer and the tabs.
 - Commenting with `Ctrl+/`, matching and auto-closing brackets and quotes, and folding.
 - Snippets: `main`, `mainr`, `asyncmain`, `asyncfn`, `fn`, `pfn`, `static`, `staticvar`, `typeconst`,
   `threadlocal`, `cfg`, `type` (a type alias), `struct`, `class`, `enum`, `interface`, `implfor`, `match`, `iflet`, `whilelet`, `for`,
   `forin`, `fortuple`, `consttuple`, `assert`, `asserteq`, `if`, `ifelse`, `println`, `macro_rules`, `fstr` (a format string), `use`, `mod` (a module declaration) and `modb` (an inline module with `use super::*;`); for operators and text, `impleq`, `implord`, `impldisplay`, `implop` (`+`, `-`, `*`,
-  `/`, `%`) and `implneg`; for conversions, defaults, indexing and iteration, `implfrom`, `impltryfrom`, `impldefault`, `default` (a struct with `@default`), `implindex`, `impliterable`, `implfromiter` and `impldrop`; for streams, `implread` and `implwrite`; for build scripts, `buildscript` (a `build.sag` with the `nova::` directives) and `bindgen` (the bindings of a C header); and for the FFI, `extern` (a block of C functions), `externvariadic` (a variadic C function), `externstatic` (a global variable of C), `linkname` (a C function under a name of its own), `externfn`,
-  `export`, `reprc`, `opaque` (an opaque C type), `union`, `reprenum`, `cfn`, `unsafe`, `cstring` and `library` (a function
+  `/`, `%`) and `implneg`; for classes, `ifas` (an instance as a subclass, with `as`); for conversions, defaults, indexing and iteration, `implfrom`, `impltryfrom`, `impldefault`, `default` (a struct with `@default`), `implindex`, `impliterable`, `implfromiter` and `impldrop`; for streams, `implread` and `implwrite`; for build scripts, `buildscript` (a `build.sag` with the `nova::` directives) and `bindgen` (the bindings of a C header); and for the FFI, `extern` (a block of C functions), `externvariadic` (a variadic C function), `externstatic` (a global variable of C), `linkname` (a C function under a name of its own), `externfn`,
+  `export`, `reprc`, `repralign` (a struct aligned to N bytes, as a uniform block), `reprpacked`, `opaque` (an opaque C type), `union`, `reprenum`, `cfn`, `unsafe`, `cstring` and `library` (a function
   loaded from a dynamic library).
 
 ## The language server

@@ -292,6 +292,8 @@ pub class TypedModule {
   pub var field_calls: Map<u32, bool>;
   /// The type argument of each call of `mem::size_of`, `mem::align_of` and `mem::zeroed`.
   pub var mem_types: Map<u32, Type>;
+  /// The class of each `is` and of each `as` of a class instance or an interface value.
+  pub var class_tests: Map<u32, Type>;
   /// Lists and arrays used as iterators, by node id.
   pub var to_iter: Map<u32, ToIter>;
   /// Ranges used as values, by node id: the prelude function making their iterator.
@@ -368,6 +370,7 @@ pub class TypedModule {
     self.zod_calls = new Map<u32, bool>();
     self.field_calls = new Map<u32, bool>();
     self.mem_types = new Map<u32, Type>();
+    self.class_tests = new Map<u32, Type>();
     self.to_iter = new Map<u32, ToIter>();
     self.ranges = new Map<u32, u32>();
   }

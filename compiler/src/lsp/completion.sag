@@ -37,7 +37,7 @@ const CONSTANT: i64 = 21;
 const STRUCT: i64 = 22;
 const TYPE_PARAMETER: i64 = 25;
 
-const KEYWORDS: String = "abstract as async await break class const continue else enum extends extern false fn for if impl in interface let loop match mod new override pkg prv pub return self Self static struct super true union unsafe use var weak where while zod";
+const KEYWORDS: String = "abstract as async await break class const continue else enum extends extern false fn for if impl in interface is let loop match mod new override pkg prv pub return self Self static struct super true union unsafe use var weak where while zod";
 
 const BUILTINS: String = "panic assert assert_eq assert_ne unreachable todo";
 
@@ -294,6 +294,13 @@ pub fn complete(analysis: Option<Analysis>, module: Option<Module>, module_index
     return Json::Array(items.list);
   }
 
+  // `@repr(C, packed)` and `@repr(C, align(N))` (docs/adr/0120-engine-language-features.md).
+  if (separator == ',' || separator == ' ') && in_attribute(chars, start, "repr") {
+    items.add_snippet("packed", ENUM_MEMBER, "packed: the fields without padding, as C's `#pragma pack(1)`", "packed");
+    items.add_snippet("align", ENUM_MEMBER, "align(N): the struct aligned to `N` bytes, a power of two", "align(${1:16})");
+    return Json::Array(items.list);
+  }
+
   if (separator == '(' || separator == ',' || separator == ' ') && in_cfg(chars, start) {
     cfg_conditions(items);
     return Json::Array(items.list);
@@ -364,7 +371,7 @@ fn attributes(items: Items) {
     } else if name == "default" {
       items.add_snippet(name, KEYWORD, "@default on a struct or enum, and before the default variant: implements `Default`", "default");
     } else if name == "repr" {
-      items.add_snippet(name, KEYWORD, "@repr(C) on structs, unions and enums, or an integer type on enums", "repr(${1:C})");
+      items.add_snippet(name, KEYWORD, "@repr(C) on structs, unions and enums, `@repr(C, packed)` or `@repr(C, align(N))` on structs and unions, or an integer type on enums", "repr(${1:C})");
     } else {
       items.add_snippet(name, KEYWORD, "@thread_local on a `static var`: one value per thread", "thread_local");
     }
@@ -391,6 +398,11 @@ fn cfg_conditions(items: Items) {
 
 /// Whether `start`, on its line, is inside the parentheses of an `@cfg(`.
 fn in_cfg(chars: List<char>, start: usize) -> bool {
+  in_attribute(chars, start, "cfg")
+}
+
+/// Whether `start` is inside the parentheses of `@name(...)`, on its line.
+fn in_attribute(chars: List<char>, start: usize, attribute: String) -> bool {
   var index = start;
   var depth = 0i32;
 
@@ -404,7 +416,7 @@ fn in_cfg(chars: List<char>, start: usize) -> bool {
     if previous == ')' {
       depth += 1;
     } else if previous == '(' {
-      if depth == 0 && attribute_before(chars, index - 1) == "cfg" {
+      if depth == 0 && attribute_before(chars, index - 1) == attribute {
         return true;
       }
 

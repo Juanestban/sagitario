@@ -1,0 +1,37 @@
+// `std::any::TypeId` (docs/adr/0120-engine-language-features.md, Q845): the identity of a type, as
+// a key of a `Map`, also of the type arguments of generic functions.
+// expect-stdout: 2 3
+// expect-stdout: false true
+// expect-stdout: true false
+use std::any::TypeId;
+
+class Body {
+  pub fn new(self) {}
+}
+
+class Sprite {
+  pub fn new(self) {}
+}
+
+struct Holder<T> {
+  pub value: T;
+}
+
+fn id_of<T>() -> TypeId {
+  TypeId::of<T>()
+}
+
+fn main() {
+  const counts = new Map<TypeId, i32>();
+
+  counts.insert(TypeId::of<Body>(), 1);
+  counts.insert(TypeId::of<Sprite>(), 2);
+  counts.insert(id_of<Body>(), 3);
+  println!(`${counts.len()} ${counts.get(TypeId::of<Body>()).unwrap_or(0)}`);
+  println!(
+    `${TypeId::of<Holder<i32>>() == TypeId::of<Holder<i64>>()} ${TypeId::of<Holder<i32>>() == id_of<Holder<i32>>()}`
+  );
+  println!(
+    `${TypeId::of<String>() == TypeId::of<String>()} ${TypeId::of<i32>() == TypeId::of<u32>()}`
+  );
+}

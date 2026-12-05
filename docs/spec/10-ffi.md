@@ -220,6 +220,8 @@ characters as `u32`.
 | `list.as_ptr()`, `list.as_mut_ptr()` | Pointer to the first element of a list, valid until its length changes | |
 | `&raw const place`, `&raw mut place` | The address of a place, as `*const T` or `*mut T` | |
 | `reference as *const T` | A reference parameter as a raw pointer (`&mut T` also as `*mut T`) | |
+| `mem::into_raw(object)` | A class instance as a `*mut c_void` holding one reference | |
+| `mem::from_raw<T>(p)`, `mem::borrow_raw<T>(p)` | The instance back, taking the pointer's reference or a new one | yes |
 
 - A `*mut T` can be used where a `*const T` is expected.
 - A pointer cannot point to a type holding `String`s or other ARC references.
@@ -332,8 +334,36 @@ struct Timespec {
 }
 ```
 
-- Class references do not cross the FFI boundary directly. They are passed as opaque handles,
-  with explicit retain/release inside `unsafe` (F2).
+- Class instances do not cross the FFI boundary directly. `mem::into_raw` gives a
+  `*mut c_void` that holds one reference of an instance, which C keeps as context
+  (`void *user_data`); `mem::borrow_raw<T>` gives the instance from it, and `mem::from_raw<T>`
+  takes the reference back ([`std::mem`](11-standard-library.md#stdmem), [ADR-0120](../adr/0120-engine-language-features.md), Q841).
+
+### Packed and aligned structs
+
+Rationale: [ADR-0120](../adr/0120-engine-language-features.md), Q842.
+
+```sag
+@repr(C, align(16))
+struct VsParams {            // a uniform block of a shader
+  pub mvp: [[f32; 4]; 4];
+}
+
+@repr(C, packed)
+struct Header {              // C's #pragma pack(1)
+  pub tag: u8;
+  pub size: u32;             // at offset 1
+}
+```
+
+- `@repr(C, packed)` places the fields of a struct or a union without padding, as C's
+  `#pragma pack(1)`. Its alignment is 1.
+- `@repr(C, align(N))`, where `N` is a power of two from 1 to 8192, aligns the struct or the union
+  to at least `N` bytes, and makes its size a multiple of that alignment. It never lowers the
+  alignment C gives it.
+- A struct cannot be both packed and aligned (`E0105`).
+- A field of a packed struct may be misaligned, so `&` and `&mut` do not lend it, nor an element
+  of it (`E0340`). Reading and writing it, and `&raw const` and `&raw mut` for C, are allowed.
 
 ## Unions
 

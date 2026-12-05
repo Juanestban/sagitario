@@ -4,7 +4,7 @@
 // expect-stdout: 42
 // expect-stdout: false
 // expect-stdout: true
-use std::ffi::{c_int, Library};
+use std::ffi::{Library, c_int};
 
 /// The C library of the system, whichever this one is.
 fn c_library() -> Option<Library> {
@@ -36,6 +36,8 @@ fn main() {
 
   match Library::open("no-such-library-sagitario.dll") {
     Ok(_) => println!("unexpected"),
-    Err(message) => println!(`${message.starts_with("cannot load the library \"no-such-library-sagitario.dll\": ")}`),
+    Err(message) => println!(
+      `${message.starts_with("cannot load the library \"no-such-library-sagitario.dll\": ")}`
+    ),
   }
 }

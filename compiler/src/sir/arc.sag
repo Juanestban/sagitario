@@ -237,7 +237,7 @@ fn rvalue_mentions(value: Rvalue, local: u32) -> bool {
     }
     Rvalue::WeakLoad(place) => place_mentions(place, local),
     Rvalue::UnionValue { value, .. } | Rvalue::ToDyn { value, .. } | Rvalue::DynUpcast { value, .. } => operand_mentions(value, local),
-    Rvalue::EnumValid { operand, .. } => operand_mentions(operand, local),
+    Rvalue::EnumValid { operand, .. } | Rvalue::ClassTest { operand, .. } => operand_mentions(operand, local),
     Rvalue::ListLen(list) | Rvalue::ListPop(list) => operand_mentions(list, local),
     Rvalue::ListRemove { list, index } => operand_mentions(list, local) || operand_mentions(index, local),
     Rvalue::ListFromArray { array, .. } => operand_mentions(array, local),

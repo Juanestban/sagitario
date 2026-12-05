@@ -16,17 +16,18 @@ functions it uses.
 
 | Module | Contents | Milestone |
 |---|---|---|
+| `std::any` | `TypeId`, the identity of a type | Luna |
 | `std::ffi` | C types, `CString`, `string_from_c`, `Library` ([FFI](10-ffi.md)) | F1, G1 |
 | `std::env` | Command-line arguments and environment variables | F3 |
 | `std::io` | Standard input and output with errors as values; `io::Error` | F3 |
 | `std::fs` | Files and directories | F3 |
 | `std::hint` | `black_box`, for benchmarks | S2 |
 | `std::math` | Constants of `f64`, and the methods of floats as functions | G1 |
-| `std::mem` | Sizes and alignments of types, and zeroed values for C | G1 |
+| `std::mem` | Sizes and alignments of types, zeroed values for C, and class instances as C pointers | G1, Luna |
 | `std::path` | Joining paths and taking them apart | F3 |
 | `std::process` | `exit`, running programs | F3 |
 | `std::sync` | `Mutex`, atomic values and channels, shared between threads | F4 |
-| `std::task` | Tasks of `async fn`, `sleep` and `block_on` ([`async` and `await`](12-async.md#stdtask)) | F8 |
+| `std::task` | Tasks of `async fn`, `sleep`, `block_on` and `run_until_stalled` ([`async` and `await`](12-async.md#stdtask)) | F8, Luna |
 | `std::thread` | Threads | F4 |
 | `std::time` | Durations, clocks and `sleep` | F3 |
 
@@ -491,12 +492,35 @@ var properties: PhysicalDeviceProperties = unsafe { mem::zeroed() };
 | `replace<T>(place: &mut T, value: T) -> T` | Puts `value` in the place and gives what was there |
 | `take<T: Default>(place: &mut T) -> T` | Gives what is in the place and leaves its [default](05-interfaces-generics.md#defaults) there |
 | `swap<T>(a: &mut T, b: &mut T)` | Exchanges the values of two places |
+| `into_raw(object) -> *mut c_void` | A class instance as a pointer holding one reference of it |
+| `from_raw<T>(pointer: *mut c_void) -> T` | The instance, with the pointer's reference; needs `unsafe` |
+| `borrow_raw<T>(pointer: *mut c_void) -> T` | The instance, with a new reference, leaving the pointer's; needs `unsafe` |
 
 - `size_of` and `align_of` take any type, written as a type argument.
 - `zeroed` takes its type as a type argument or from the expected type. It only makes types valid
   with every byte zero: numbers, `bool`, raw pointers, `Option` of C function pointers, enums with
   a variant of value `0`, and `@repr(C)` structs, unions and arrays of them. Other types, such as
   a C function pointer (never null) or a struct without `@repr(C)`, are errors.
+- `into_raw`, `from_raw` and `borrow_raw` take class instances only ([ADR-0120](../adr/0120-engine-language-features.md), Q841), as
+  Rust's `Rc::into_raw` and `Rc::from_raw`. The instance lives at least while a pointer holds its
+  reference; after `from_raw`, the pointer must not be used. Their type comes from the type
+  argument or the expected type.
+
+## `std::any`
+
+Rationale: [ADR-0120](../adr/0120-engine-language-features.md), Q845, as Rust's `TypeId`.
+
+```sag
+use std::any::TypeId;
+
+const systems = new Map<TypeId, System>();
+
+systems.insert(TypeId::of<Physics>(), physics);
+```
+
+- `TypeId::of<T>()` is the identity of `T` with its type arguments: equal for the same type and
+  different for others. `TypeId` implements `Hash`, so it is a key of a `Map`.
+- In a generic function, `TypeId::of<T>()` is the identity of each type argument.
 
 ## `std::net`
 

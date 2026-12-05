@@ -8,6 +8,11 @@
 //!
 //! `replace`, `take` and `swap` change the place a `&mut` lends, as Rust's
 //! (docs/adr/0094-conversions-and-defaults.md, Q637).
+//!
+//! `into_raw(object) -> *mut c_void`, and inside `unsafe` `from_raw<T>(pointer) -> T` and
+//! `borrow_raw<T>(pointer) -> T`, give a class instance to C as a pointer holding one reference
+//! and take it back, as Rust's `Rc::into_raw` and `Rc::from_raw`; the compiler provides them too
+//! (docs/adr/0120-engine-language-features.md, Q841).
 
 /// Puts `value` in `place` and gives what was there.
 pub fn replace<T>(place: &mut T, value: T) -> T {

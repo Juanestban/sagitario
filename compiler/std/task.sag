@@ -7,6 +7,9 @@ use std::time::Duration;
 extern "C" {
   fn sag_task_timer(nanos: u64, resume: fn());
   fn sag_task_step() -> bool;
+  fn sag_task_poll(until: u64) -> bool;
+  fn sag_task_pending() -> bool;
+  fn sag_time_monotonic() -> u64;
   fn sag_task_inside() -> bool;
   fn sag_task_spawn_blocking(body: fn(), done: fn());
 }
@@ -57,9 +60,28 @@ pub fn block_on<T>(task: Task<T>) -> T {
 
   while !task.is_done() {
     if !unsafe { sag_task_step() } {
-      panic("`task::block_on` waits for a task that no other task, timer or `spawn_blocking` can finish");
+      panic(
+        "`task::block_on` waits for a task that no other task, timer or `spawn_blocking` can finish",
+      );
     }
   }
 
   task.value()
+}
+
+/// Runs the tasks of this thread that can go on without waiting, and the timers already due, then
+/// returns: for a loop that has other work, such as the frames of a game
+/// (docs/adr/0120-engine-language-features.md). Only the timers due when it is called fire, so a
+/// task that sleeps in a loop runs once per call. Returns whether tasks, timers or
+/// `spawn_blocking` jobs are left.
+pub fn run_until_stalled() -> bool {
+  if unsafe { sag_task_inside() } {
+    panic("`task::run_until_stalled` cannot be called inside a task: use `await`");
+  }
+
+  const until = unsafe { sag_time_monotonic() };
+
+  while unsafe { sag_task_poll(until) } {}
+
+  unsafe { sag_task_pending() }
 }

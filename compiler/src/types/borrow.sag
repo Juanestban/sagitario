@@ -110,11 +110,47 @@ fn lent(cx: Checker, value: Expr) -> Lent {
 
 /// `&value` or `&mut place` (Q489 and Q491): a reference for a parameter; where a slice is
 /// expected, a slice of an array, a list or a slice (Q494).
+/// The packed struct `place` is a field of, through fields and elements
+/// (docs/adr/0120-engine-language-features.md).
+fn packed_field(cx: Checker, place: Expr) -> Option<String> {
+  var current = place;
+
+  loop {
+    match current.kind {
+      ExprKind::Field { base, .. } => {
+        if let Some(base_ty) = cx.typed.expr_types.get(base.id) {
+          if let TypeKind::Struct(named) = base_ty.kind {
+            if let Some(decl) = cx.resolution.struct_decl(cx.package, named.id) {
+              if decl.packed {
+                return Some(decl.name.name);
+              }
+            }
+          }
+        }
+
+        current = base;
+      }
+      ExprKind::Index { base, .. } => {
+        current = base;
+      }
+      _ => return None,
+    }
+  }
+}
+
 pub fn borrow(cx: Checker, mutable: bool, operand: Expr, expected: Option<Type>) -> Type {
   // `&items[a..b]`: a slice of a range.
   if let ExprKind::Index { base, index } = operand.kind {
     if let ExprKind::Range { start, end, .. } = index.kind {
-      return slice_range(cx, mutable, operand, base, start, end);
+      const sliced = slice_range(cx, mutable, operand, base, start, end);
+
+      if let Some(name) = packed_field(cx, base) {
+        cx.diagnostics.push(Diagnostic::error(codes::INVALID_BORROW, operand.span, "cannot lend a field of the packed struct `" + name + "`: it may be misaligned").with_help("copy the field into a binding and lend that"));
+
+        return types::error();
+      }
+
+      return sliced;
     }
   }
 
@@ -156,6 +192,16 @@ pub fn borrow(cx: Checker, mutable: bool, operand: Expr, expected: Option<Type>)
   cx.union_write = None;
 
   if types::is_error(ty) {
+    return types::error();
+  }
+
+  if let Some(name) = packed_field(cx, operand) {
+    cx.diagnostics.push(
+      Diagnostic::error(codes::INVALID_BORROW, operand.span, "cannot lend a field of the packed struct `" + name + "`: it may be misaligned")
+        .with_note("a reference must be aligned for its type, and `packed` places fields without padding")
+        .with_help("copy the field into a binding and lend that, or take `&raw const` of it to pass to C"),
+    );
+
     return types::error();
   }
 

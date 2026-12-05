@@ -460,7 +460,7 @@ fn stmt(cx: Checker, statement: Stmt) -> Type {
       if cx.task_result(ty).is_some() {
         cx.diagnostics.push(
           Diagnostic::warning(codes::UNUSED_TASK, value.span, "this `Task` is not awaited")
-            .with_note("the task runs until its first suspension, and then only while other code awaits or `task::block_on` runs")
+            .with_note("the task runs until its first suspension, and then only while other code awaits, or `task::block_on` or `task::run_until_stalled` runs")
             .with_help("`await` it, or bind it to keep it running without awaiting it: `const _task = ...;`"),
         );
       }
@@ -1001,7 +1001,7 @@ fn other_expr_kind(cx: Checker, value: Expr, expected: Option<Type>) -> Type {
     }
     ExprKind::Unary { op, operand } => unary(cx, value, op, operand, expected),
     ExprKind::Binary { op, lhs, rhs } => binary(cx, value, op, lhs, rhs, expected),
-    ExprKind::Cast { expr: inner, ty } => cast(cx, inner, ty),
+    ExprKind::Cast { expr: inner, ty, test } => cast(cx, value, inner, ty, test),
     ExprKind::AddrOf { mutable, place, raw } => if raw { ffi::addr_of(cx, mutable, place) } else { borrow::borrow(cx, mutable, place, expected) },
     ExprKind::Range { start, end, .. } => collections::range_value(cx, value, start, end, expected),
     ExprKind::Block(body) => block(cx, body, expected),
@@ -1400,7 +1400,63 @@ fn binary(cx: Checker, value: Expr, op: BinaryOp, lhs: Expr, rhs: Expr, expected
   bool_ty
 }
 
-fn cast(cx: Checker, inner: Expr, ty: TypeExpr) -> Type {
+/// `value is Class` and `value as Class`, of a class instance or an interface value
+/// (docs/adr/0120-engine-language-features.md, Q844): whether its class is `Class` or one of its
+/// subclasses, and the instance as one, in an `Option`.
+fn class_test(cx: Checker, value: Expr, inner: Expr, ty: TypeExpr, test: bool, from: Type, to: Type) -> Type {
+  const result = if test { types::of(TypeKind::Bool) } else { types::option(to) };
+  const keyword = if test { "is" } else { "as" };
+
+  if types::is_error(from) || types::is_error(to) || types::is_never(from) {
+    return result;
+  }
+
+  const target = match to.kind {
+    TypeKind::Class(named) => named,
+    // A type parameter, as in `fn get<T>()`: an instance is never a `T` that is not a class.
+    TypeKind::Param(_) => {
+      match from.kind {
+        TypeKind::Class(_) | TypeKind::Interface(_) => {
+          cx.typed.class_tests.insert(value.id, to);
+        }
+        _ => cx.diagnostics.push(Diagnostic::error(codes::INVALID_CAST, inner.span, "`" + keyword + "` tests class instances and interface values, not a `" + types::text(from) + "`")),
+      }
+
+      return result;
+    }
+    _ => {
+      cx.diagnostics.push(
+        Diagnostic::error(codes::INVALID_CAST, ty.span, "`" + keyword + "` tests for a class, and `" + types::text(to) + "` is not one")
+          .with_note("an instance's class is known when the program runs; whether it implements an interface is not tested"),
+      );
+
+      return result;
+    }
+  };
+
+  match from.kind {
+    TypeKind::Class(source) => {
+      if !cx.typed.is_subclass(target.id, source.id) && !cx.typed.is_subclass(source.id, target.id) {
+        cx.diagnostics.push(
+          Diagnostic::error(codes::INVALID_CAST, inner.span.to(ty.span), "a `" + types::text(from) + "` is never a `" + types::text(to) + "`: neither class extends the other"),
+        );
+      }
+    }
+    TypeKind::Interface(_) => {}
+    _ => {
+      cx.diagnostics.push(
+        Diagnostic::error(codes::INVALID_CAST, inner.span, "`" + keyword + "` tests class instances and interface values, not a `" + types::text(from) + "`"),
+      );
+
+      return result;
+    }
+  }
+
+  cx.typed.class_tests.insert(value.id, to);
+  result
+}
+
+fn cast(cx: Checker, value: Expr, inner: Expr, ty: TypeExpr, test: bool) -> Type {
   const to = cx.type_expr(ty);
   // `0 as *const T` is the null pointer: the literal is a `usize`.
   const to_pointer = match to.kind {
@@ -1409,6 +1465,19 @@ fn cast(cx: Checker, inner: Expr, ty: TypeExpr) -> Type {
   };
   const hint = if to_pointer { Some(types::int(IntTy::Usize)) } else { None };
   const from = expr(cx, inner, hint);
+  const object = match from.kind {
+    TypeKind::Class(_) | TypeKind::Interface(_) => true,
+    _ => false,
+  };
+  const to_class = match to.kind {
+    TypeKind::Class(_) | TypeKind::Param(_) => true,
+    _ => false,
+  };
+
+  if test || (object && to_class) {
+    return class_test(cx, value, inner, ty, test, from, to);
+  }
+
   var valid = false;
 
   if types::is_error(from) || types::is_never(from) || types::is_error(to) || types::same_type(from, to) {
@@ -1765,6 +1834,8 @@ fn call(cx: Checker, value: Expr, callee: Expr, args: List<Expr>, expected: Opti
         }
 
         return expr(cx, args[0], expected);
+      } else if name == "mem::into_raw" || name == "mem::from_raw" || name == "mem::borrow_raw" {
+        return ffi::raw_call(cx, value, path, name, args, expected);
       } else if name.starts_with("mem::") {
         return ffi::mem_call(cx, value, path, name, args, expected);
       } else {
