@@ -41,6 +41,7 @@ const STD_NET: String = include_str!("../std/net.sag");
 const STD_PATH: String = include_str!("../std/path.sag");
 const STD_PROCESS: String = include_str!("../std/process.sag");
 const STD_PTR: String = include_str!("../std/ptr.sag");
+const STD_SIMD: String = include_str!("../std/simd.sag");
 const STD_SYNC: String = include_str!("../std/sync.sag");
 const STD_TASK: String = include_str!("../std/task.sag");
 const STD_THREAD: String = include_str!("../std/thread.sag");
@@ -60,6 +61,8 @@ fn std_source(name: String) -> Option<String> {
     Some(STD_ANY)
   } else if name == "reflect" {
     Some(STD_REFLECT)
+  } else if name == "simd" {
+    Some(STD_SIMD)
   } else if name == "collections" {
     Some(STD_COLLECTIONS)
   } else if name == "core" {
@@ -902,7 +905,7 @@ pub class Loader {
     const infos: List<PackageInfo> = new List();
 
     for loaded in self.packages {
-      infos.push(PackageInfo { name: loaded.name, dependencies: loaded.dependencies });
+      infos.push(PackageInfo { name: loaded.name, dependencies: loaded.dependencies, sandboxed: false });
     }
 
     Package { modules: self.modules, prelude: Some(prelude), std: self.std, library: false, packages: infos, target: target }

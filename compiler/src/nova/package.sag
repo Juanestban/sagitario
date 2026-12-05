@@ -1,0 +1,225 @@
+//! `nova package` (docs/adr/0122-callbacks-protected-simd-and-packages.md, Q858): an installable
+//! app of a package, as cargo-apk and cargo-mobile2 make one. For Android, a signed APK whose
+//! `NativeActivity` loads the package's library; for iOS, a signed `.app` around its program.
+//! Nova runs the tools of the platform: aapt, zipalign and apksigner of the Android SDK, keytool
+//! of the JDK, and codesign, security and plutil of macOS.
+
+use pkg::loader::push_path;
+use std::env;
+use std::fs;
+use std::process::Command;
+
+/// What every app needs to know about its package.
+pub struct App {
+  pub name: String;
+  pub version: String;
+  /// The directory the build wrote to, `target/<target>/<profile>`.
+  pub dir: String;
+  /// `--sign <identity>`: the identity codesign signs a `.app` for devices with.
+  pub sign: Option<String>;
+  /// `--profile <file>`: the provisioning profile of a `.app` for devices.
+  pub profile: Option<String>;
+}
+
+/// The identifier of the app: `org.sagitario.<name>`, a name of Java's packages.
+pub fn identifier(name: String) -> String {
+  "org.sagitario." + name.replace("-", "_")
+}
+
+/// Runs `program` with `args`, in `dir` when given; its stderr is the error.
+fn tool(program: String, args: List<String>, dir: Option<String>) -> Result<String, String> {
+  var command = new Command(program).args(args);
+
+  if let Some(found) = dir {
+    command = command.current_dir(found);
+  }
+
+  match command.output() {
+    Ok(output) => {
+      if output.status.success() {
+        Ok(output.stdout)
+      } else {
+        Err(`\`${program} ${args.join(" ")}\` failed:\n${output.stderr}${output.stdout}`)
+      }
+    }
+    Err(error) => Err(`cannot run \`${program}\`: ${error.message()}`),
+  }
+}
+
+/// The numbers of a version such as `34.0.0` or `android-34`, to compare them.
+fn version_numbers(text: String) -> List<u32> {
+  const numbers: List<u32> = new List();
+
+  for part in text.replace("android-", "").split(".") {
+    numbers.push(part.parse_u32().unwrap_or(0));
+  }
+
+  numbers
+}
+
+fn newer(a: List<u32>, b: List<u32>) -> bool {
+  for index in 0..a.len() {
+    const other = b.get(index).unwrap_or(0);
+
+    if a[index] != other {
+      return a[index] > other;
+    }
+  }
+
+  false
+}
+
+/// The newest entry of `dir`, such as the newest build tools.
+fn newest(dir: String) -> Result<String, String> {
+  var best: Option<String> = None;
+
+  for name in fs::read_dir(dir).unwrap_or(new List()) {
+    const better = match best {
+      Some(found) => newer(version_numbers(name), version_numbers(found)),
+      None => true,
+    };
+
+    if better {
+      best = Some(name);
+    }
+  }
+
+  match best {
+    Some(name) => Ok(push_path(dir, name)),
+    None => Err(`\`${dir}\` is empty: install them with the SDK Manager of Android Studio`),
+  }
+}
+
+/// The directory of Android's ABI of a target.
+pub fn android_abi(target: String) -> String {
+  if target.starts_with("aarch64") {
+    "arm64-v8a"
+  } else if target.starts_with("armv7") {
+    "armeabi-v7a"
+  } else {
+    "x86_64"
+  }
+}
+
+/// The text of `AndroidManifest.xml`: a `NativeActivity` that loads `lib<name>.so`, whose
+/// `ANativeActivity_onCreate` starts the app.
+pub fn android_manifest(app: App) -> String {
+  List::from([
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${identifier(app.name)}" android:versionCode="1" android:versionName="${app.version}">`,
+    "  <uses-sdk android:minSdkVersion=\"24\" android:targetSdkVersion=\"34\"/>",
+    `  <application android:label="${app.name}" android:hasCode="false">`,
+    "    <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:configChanges=\"orientation|screenSize|keyboardHidden\">",
+    `      <meta-data android:name="android.app.lib_name" android:value="${app.name}"/>`,
+    "      <intent-filter>",
+    "        <action android:name=\"android.intent.action.MAIN\"/>",
+    "        <category android:name=\"android.intent.category.LAUNCHER\"/>",
+    "      </intent-filter>",
+    "    </activity>",
+    "  </application>",
+    "</manifest>",
+    "",
+  ]).join("\n")
+}
+
+/// The signed APK of the library `lib<name>.so` that the build wrote for `target`.
+pub fn android(app: App, target: String) -> Result<String, String> {
+  const sdk = match env::variable("ANDROID_HOME").or(env::variable("ANDROID_SDK_ROOT")) {
+    Some(found) if fs::is_dir(found) => found,
+    _ => return Err("`nova package` for Android needs the Android SDK: set ANDROID_HOME to it"),
+  };
+  const tools = newest(push_path(sdk, "build-tools"))?;
+  const platform = newest(push_path(sdk, "platforms"))?;
+  const library = push_path(app.dir, "lib" + app.name + ".so");
+
+  if !fs::is_file(library) {
+    return Err(`the build wrote no \`${library}\``);
+  }
+
+  const staging = push_path(app.dir, "apk");
+  const lib_dir = push_path(push_path(staging, "lib"), android_abi(target));
+
+  fs::create_dir_all(lib_dir).map_err((error) => error.message())?;
+  fs::copy(library, push_path(lib_dir, "lib" + app.name + ".so")).map_err((error) => error.message())?;
+
+  const manifest = push_path(staging, "AndroidManifest.xml");
+  const unaligned = push_path(staging, "unaligned.apk");
+  const aligned = push_path(staging, "aligned.apk");
+  const apk = push_path(app.dir, app.name + ".apk");
+
+  fs::write(manifest, android_manifest(app)).map_err((error) => error.message())?;
+  tool(push_path(tools, "aapt"), List::from(["package", "-f", "-M", manifest, "-I", push_path(platform, "android.jar"), "-F", unaligned]), None)?;
+  tool(push_path(tools, "aapt"), List::from(["add", unaligned, "lib/" + android_abi(target) + "/lib" + app.name + ".so"]), Some(staging))?;
+  tool(push_path(tools, "zipalign"), List::from(["-f", "-p", "4", unaligned, aligned]), None)?;
+
+  // Android Studio's key for debugging, created as it creates it.
+  const home = env::home_dir().unwrap_or(".");
+  const keystore = push_path(push_path(home, ".android"), "debug.keystore");
+
+  if !fs::is_file(keystore) {
+    fs::create_dir_all(push_path(home, ".android")).map_err((error) => error.message())?;
+    tool("keytool", List::from([
+      "-genkeypair", "-keystore", keystore, "-storepass", "android", "-alias", "androiddebugkey", "-keypass", "android", "-keyalg", "RSA", "-validity", "10000",
+      "-dname", "CN=Android Debug,O=Android,C=US",
+    ]), None)?;
+  }
+
+  tool(push_path(tools, "apksigner"), List::from(["sign", "--ks", keystore, "--ks-pass", "pass:android", "--out", apk, aligned]), None)?;
+
+  Ok(apk)
+}
+
+/// The text of `Info.plist`.
+pub fn info_plist(app: App, simulator: bool) -> String {
+  const platform = if simulator { "iPhoneSimulator" } else { "iPhoneOS" };
+
+  List::from([
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+    "<plist version=\"1.0\">",
+    "<dict>",
+    `  <key>CFBundleIdentifier</key><string>${identifier(app.name)}</string>`,
+    `  <key>CFBundleExecutable</key><string>${app.name}</string>`,
+    `  <key>CFBundleName</key><string>${app.name}</string>`,
+    "  <key>CFBundlePackageType</key><string>APPL</string>",
+    `  <key>CFBundleShortVersionString</key><string>${app.version}</string>`,
+    `  <key>CFBundleVersion</key><string>${app.version}</string>`,
+    `  <key>CFBundleSupportedPlatforms</key><array><string>${platform}</string></array>`,
+    "  <key>LSRequiresIPhoneOS</key><true/>",
+    "  <key>MinimumOSVersion</key><string>13.0</string>",
+    "  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>",
+    "  <key>UILaunchScreen</key><dict/>",
+    "</dict>",
+    "</plist>",
+    "",
+  ]).join("\n")
+}
+
+/// Signs the `.app` the build wrote its program into: ad hoc for the simulator, with `--sign`
+/// and the entitlements of `--profile` for devices.
+pub fn ios(app: App, bundle: String, simulator: bool) -> Result<String, String> {
+  fs::write(push_path(bundle, "Info.plist"), info_plist(app, simulator)).map_err((error) => error.message())?;
+
+  if simulator {
+    tool("codesign", List::from(["--force", "--sign", "-", bundle]), None)?;
+    return Ok(bundle);
+  }
+
+  const identity = match app.sign {
+    Some(found) => found,
+    None => return Err("a `.app` for iOS devices needs `--sign <identity>` (`security find-identity -v -p codesigning` lists them) and `--profile <file.mobileprovision>`"),
+  };
+  const profile = match app.profile {
+    Some(found) => found,
+    None => return Err("a `.app` for iOS devices needs `--profile <file.mobileprovision>`, from Apple's developer site or Xcode"),
+  };
+  const decoded = push_path(app.dir, "profile.plist");
+  const entitlements = push_path(app.dir, "entitlements.plist");
+
+  fs::copy(profile, push_path(bundle, "embedded.mobileprovision")).map_err((error) => error.message())?;
+  fs::write(decoded, tool("security", List::from(["cms", "-D", "-i", profile]), None)?).map_err((error) => error.message())?;
+  tool("plutil", List::from(["-extract", "Entitlements", "xml1", "-o", entitlements, decoded]), None)?;
+  tool("codesign", List::from(["--force", "--sign", identity, "--entitlements", entitlements, bundle]), None)?;
+
+  Ok(bundle)
+}

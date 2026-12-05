@@ -17,6 +17,7 @@ pub mod nova {
   pub mod codes;
   pub mod files;
   pub mod manifest;
+  pub mod package;
   pub mod toml;
   pub mod update;
 }
@@ -32,6 +33,7 @@ use pkg::nova::build;
 use pkg::nova::codes;
 use pkg::nova::manifest;
 use pkg::nova::manifest::Manifest;
+use pkg::nova::package;
 use pkg::nova::toml;
 use pkg::nova::update;
 use pkg::nova::files::remove_tree;
@@ -59,6 +61,7 @@ fn usage() -> String {
     "  build        Compile the package",
     "  run          Compile and run the package (arguments after `--` go to the program)",
     "  check        Check the package without generating code",
+    "  package      Build an app to install: an APK for Android, a `.app` for iOS (`--target`)",
     "  clean        Remove the `target` directory",
     "  fmt          Format the package's `.sag` files as `sag fmt`; `--check` reports instead",
     "  update self  Update Sagitario (sag and nova) to the latest release",
@@ -77,9 +80,15 @@ fn usage() -> String {
     "  --emit-c                    Also write the generated C next to the executable (build, run)",
     "  --cc <compiler>             C compiler to use; overrides SAG_CC (build, run)",
     "  --bin <name>                Only the program `name` of the package (build, run, check)",
+    "  --sandbox                   Forbid `unsafe`, C, `@export`, `std::fs`, `std::net`... in the",
+    "                              package and its dependencies, as `sandbox = true` (build, run, check)",
+    "  --trust <name>              With a sandbox, leave the dependency `name` unrestricted, such as",
+    "                              the engine that loads the package (build, run, check)",
     "  --target <target>           Compile for another machine, such as `aarch64-linux-android`",
     "                              (build, check), or read a header for (bindgen); `sag targets`",
     "                              lists them",
+    "  --sign <identity>           The identity that signs a `.app` for iOS devices (package)",
+    "  --profile <file>            The provisioning profile of a `.app` for iOS devices (package)",
     "  --diagnostic-format <fmt>   `human` (default) or `short`: one line per diagnostic",
     "  --check                     Only say whether there is a newer release (update self)",
     "  --version <X.Y.Z>           Install that release instead of the latest (update self)",
@@ -98,6 +107,8 @@ enum Mode {
   Build,
   Run,
   Check,
+  /// `nova package` (docs/adr/0122-callbacks-protected-simd-and-packages.md, Q858).
+  Package,
 }
 
 /// The options of `build`, `run` and `check`.
@@ -115,6 +126,13 @@ class Options {
   pub var target: Option<String>;
   /// `--bin <name>`: one program of the package (docs/adr/0115-libraries-and-binaries.md).
   pub var bin: Option<String>;
+  /// `--sandbox`, and the dependencies `--trust` leaves unrestricted
+  /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  pub var sandbox: bool;
+  pub var trust: List<String>;
+  /// `--sign` and `--profile` of `nova package` for iOS devices.
+  pub var sign: Option<String>;
+  pub var profile: Option<String>;
 
   pub fn new(self) {
     self.release = false;
@@ -126,6 +144,10 @@ class Options {
     self.program_args = new List();
     self.target = None;
     self.bin = None;
+    self.sandbox = false;
+    self.trust = new List();
+    self.sign = None;
+    self.profile = None;
   }
 }
 
@@ -189,6 +211,8 @@ fn parse_args(args: List<String>) -> Result<Request, String> {
     Ok(Request::Compile(Mode::Run, parse_options(args, command)?))
   } else if command == "check" {
     Ok(Request::Compile(Mode::Check, parse_options(args, command)?))
+  } else if command == "package" {
+    Ok(Request::Compile(Mode::Package, parse_options(args, command)?))
   } else if command == "clean" {
     match args.get(1) {
       None => Ok(Request::Clean),
@@ -449,6 +473,16 @@ fn parse_options(args: List<String>, command: String) -> Result<Options, String>
       };
     } else if flag == "--bin" {
       options.bin = Some(flag_value(flag, inline, args, index)?);
+    } else if (flag == "--sign" || flag == "--profile") && command != "package" {
+      return Err(`\`${flag}\` is only accepted by \`nova package\``);
+    } else if flag == "--sign" {
+      options.sign = Some(flag_value(flag, inline, args, index)?);
+    } else if flag == "--profile" {
+      options.profile = Some(flag_value(flag, inline, args, index)?);
+    } else if flag == "--sandbox" {
+      options.sandbox = true;
+    } else if flag == "--trust" {
+      options.trust.push(flag_value(flag, inline, args, index)?);
     } else if flag == "--emit-c" {
       options.emit_c = true;
     } else if flag == "--cc" {
@@ -1044,6 +1078,15 @@ fn compile(options: Options, mode: Mode) -> i32 {
     ios = name.contains("-apple-ios");
   }
 
+  const android = match options.target {
+    Some(found) => found.contains("-android"),
+    None => false,
+  };
+
+  if mode == Mode::Package && !ios && !android {
+    return fail("`nova package` builds apps for Android and iOS: choose one with `--target`, such as `--target aarch64-linux-android` or `--target aarch64-apple-ios`");
+  }
+
   const name = package.manifest.name;
   const version = package.manifest.version;
   const all_names: List<String> = new List();
@@ -1067,9 +1110,11 @@ fn compile(options: Options, mode: Mode) -> i32 {
 
       return fail(`\`${name}\` has no program \`${wanted}\`\nnote: ${known}`);
     }
-  } else if mode == Mode::Run {
+  } else if mode == Mode::Run || (mode == Mode::Package && ios) {
+    const used = if mode == Mode::Run { "`nova run` runs" } else { "an app for iOS starts" };
+
     if package.bins.is_empty() {
-      return fail(`\`${name}\` is a library, which cannot run; \`nova run\` runs packages with \`src/main.sag\``);
+      return fail(`\`${name}\` is a library, which cannot run; ${used} packages with \`src/main.sag\``);
     }
 
     if package.bins.len() > 1 {
@@ -1083,7 +1128,17 @@ fn compile(options: Options, mode: Mode) -> i32 {
     }
   }
 
-  if ios {
+  // The `NativeActivity` of an APK loads the package's library, whose `ANativeActivity_onCreate`
+  // starts the app.
+  if mode == Mode::Package && android {
+    if package.lib_root.is_none() {
+      return fail(`an APK loads a library: make \`${name}\` a library, with \`src/lib.sag\`, that exports \`ANativeActivity_onCreate\``);
+    }
+
+    bins.clear();
+  }
+
+  if ios && mode != Mode::Package {
     if package.lib_root.is_none() {
       return fail(`iOS runs no standalone programs: make \`${name}\` a library, with \`src/lib.sag\`, and add it to an Xcode project`);
     }
@@ -1118,6 +1173,37 @@ fn compile(options: Options, mode: Mode) -> i32 {
     if !uses.is_empty() {
       common.push("--dependency-uses");
       common.push(`${index - 1}=` + uses.join(","));
+    }
+  }
+
+  // A sandboxed package and its dependencies, but those `--trust` names
+  // (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  const sandboxed = options.sandbox || package.manifest.sandbox;
+
+  for trusted in options.trust {
+    var found = false;
+
+    for index in 1..packages.len() {
+      found = found || packages[index].manifest.name == trusted;
+    }
+
+    if !sandboxed {
+      return fail("`--trust` only applies to a sandbox: add `--sandbox`, or `sandbox = true` to `[package]`");
+    }
+
+    if !found {
+      return fail(`\`--trust\` names \`${trusted}\`, which is not a dependency of \`${package.manifest.name}\``);
+    }
+  }
+
+  if sandboxed {
+    common.push("--sandbox");
+
+    for index in 1..packages.len() {
+      if !options.trust.contains(packages[index].manifest.name) {
+        common.push("--dependency-sandbox");
+        common.push(`${index - 1}`);
+      }
     }
   }
 
@@ -1266,6 +1352,11 @@ fn compile(options: Options, mode: Mode) -> i32 {
       program_args.push(`${index}=OUT_DIR=` + out_dir);
     }
 
+    if sandboxed {
+      program_args.push("--dependency-sandbox");
+      program_args.push(`${index}`);
+    }
+
     program_uses.push(`${index}`);
   }
 
@@ -1302,7 +1393,7 @@ fn compile(options: Options, mode: Mode) -> i32 {
   const command = match mode {
     Mode::Check => "check",
     Mode::Run => "run",
-    Mode::Build => "build",
+    Mode::Build | Mode::Package => "build",
   };
 
   // The library is checked first, so its errors are not reported again through each program. It
@@ -1311,7 +1402,7 @@ fn compile(options: Options, mode: Mode) -> i32 {
     Some(spec) => spec.outputs,
     None => false,
   };
-  const build_lib = mode == Mode::Build && options.bin.is_none() && (package.bins.is_empty() || lib_outputs || ios);
+  const build_lib = (mode == Mode::Build && options.bin.is_none() && (package.bins.is_empty() || lib_outputs || ios)) || (mode == Mode::Package && android);
   const check_lib = mode == Mode::Check && options.bin.is_none();
 
   if mode != Mode::Check {
@@ -1362,12 +1453,16 @@ fn compile(options: Options, mode: Mode) -> i32 {
         None => !ios,
       };
 
-      if static_lib {
-        args.push("--static");
-      }
-
-      if dynamic_lib {
+      if mode == Mode::Package {
         args.push("--dynamic");
+      } else {
+        if static_lib {
+          args.push("--static");
+        }
+
+        if dynamic_lib {
+          args.push("--dynamic");
+        }
       }
 
       const code = build_library(sag, args, options.format, profile);
@@ -1376,6 +1471,18 @@ fn compile(options: Options, mode: Mode) -> i32 {
         return code;
       }
     }
+  }
+
+  const app = package::App { name: name, version: version, dir: target_dir, sign: options.sign, profile: options.profile };
+
+  if mode == Mode::Package && android {
+    return match package::android(app, options.target.unwrap_or("")) {
+      Ok(apk) => {
+        eprintln!(`Packaged ${apk}`);
+        0
+      }
+      Err(message) => fail(message),
+    };
   }
 
   const extension = if options.target.is_some() || !windows() { "" } else { ".exe" };
@@ -1396,7 +1503,19 @@ fn compile(options: Options, mode: Mode) -> i32 {
       continue;
     }
 
-    const executable = push_path(target_dir, bin.name + extension);
+    var executable = push_path(target_dir, bin.name + extension);
+
+    // The program of an app for iOS goes inside its `.app`.
+    if mode == Mode::Package {
+      const bundle = push_path(target_dir, name + ".app");
+
+      if let Err(error) = fs::create_dir_all(bundle) {
+        return fail(`cannot create \`${bundle}\`: ${error.message()}`);
+      }
+
+      executable = push_path(bundle, name);
+      args.push("--ios-app");
+    }
 
     args.extend(codegen.iter());
     args.push("--output");
@@ -1415,6 +1534,18 @@ fn compile(options: Options, mode: Mode) -> i32 {
 
     if code != 0 {
       return code;
+    }
+
+    if mode == Mode::Package {
+      const simulator = options.target.unwrap_or("").ends_with("-sim") || options.target.unwrap_or("").starts_with("x86_64");
+
+      return match package::ios(app, push_path(target_dir, name + ".app"), simulator) {
+        Ok(bundle) => {
+          eprintln!(`Packaged ${bundle}`);
+          0
+        }
+        Err(message) => fail(message),
+      };
     }
 
     eprintln!(`Finished ${profile} build: ${executable}`);

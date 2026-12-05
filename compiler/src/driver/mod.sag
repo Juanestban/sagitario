@@ -79,6 +79,11 @@ pub class CompileOptions {
   pub var dependencies: List<DependencySpec>;
   /// Indices in `dependencies` of the input's own dependencies.
   pub var direct_dependencies: List<usize>;
+  /// The sandboxed packages: 0 for the input's, `i + 1` for dependency `i`
+  /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  pub var sandboxed: List<usize>;
+  /// `--ios-app`: a program for iOS inside a `.app` of `nova package`.
+  pub var ios_app: bool;
   /// The variables `env!` reads in each package before the environment: Nova's `OUT_DIR` for the
   /// package of each build script (docs/adr/0103-build-scripts-and-binding-generation.md, Q728).
   pub var package_env: List<PackageEnv>;
@@ -109,6 +114,8 @@ pub class CompileOptions {
     self.name = "";
     self.dependencies = new List();
     self.direct_dependencies = new List();
+    self.sandboxed = new List();
+    self.ios_app = false;
     self.package_env = new List();
     self.link = new Link();
     self.out_dir = None;
@@ -551,6 +558,13 @@ fn load_package(options: CompileOptions) -> Result<Loaded, i32> {
   var package = loader.package(prelude);
 
   package.library = options.library;
+
+  for index in options.sandboxed {
+    var info = package.packages[index];
+
+    info.sandboxed = true;
+    package.packages[index] = info;
+  }
 
   Ok(Loaded { package: package, sources: sources, diagnostics: diagnostics })
 }
@@ -1036,7 +1050,7 @@ fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, 
   if let Some(name) = options.target {
     const target = targets::find(name)?;
 
-    if target.platform == Platform::Ios {
+    if target.platform == Platform::Ios && !options.ios_app {
       eprintln!(`error: iOS runs no standalone programs; build a library for \`${target.name}\` with Nova and add it to an Xcode project`);
       return Err(EXIT_FAILURE);
     }

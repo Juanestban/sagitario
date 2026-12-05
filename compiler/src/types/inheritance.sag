@@ -177,7 +177,11 @@ pub fn check_members(cx: Checker) {
           Diagnostic::error(codes::INVALID_OVERRIDE, name.span, "cannot override `" + name.name + "`: it is private to `" + owner + "`")
             .with_label(inherited_decl.name.span, "declared `prv` here"),
         );
-      } else if types::is_private(fn_decl.visibility) {
+      } else if types::is_protected(inherited_decl.visibility) && !types::is_protected(fn_decl.visibility) {
+        cx.diagnostics.push(
+          Diagnostic::error(codes::INVALID_OVERRIDE, name.span, "an `override` must be `pro`, like the method it overrides").with_help("write `pro override fn`"),
+        );
+      } else if !types::is_protected(inherited_decl.visibility) && (types::is_private(fn_decl.visibility) || types::is_protected(fn_decl.visibility)) {
         cx.diagnostics.push(
           Diagnostic::error(codes::INVALID_OVERRIDE, name.span, "an `override` must be `pub`, like the method it overrides").with_help("write `pub override fn`"),
         );
@@ -579,6 +583,11 @@ pub fn zod_call(cx: Checker, value: Expr, receiver: Expr, method: Ident, args: L
       cx.diagnostics.push(
         Diagnostic::error(codes::INVALID_OVERRIDE, method.span, "`" + method.name + "` is abstract in `" + types::text(parent_ty) + "`: there is no implementation to call")
           .with_label(decl.name.span, "declared `abstract` here"),
+      );
+    } else if types::is_protected(decl.visibility) && !types::reaches_protected(cx, cx.resolution.owner(target)) {
+      cx.diagnostics.push(
+        Diagnostic::error(codes::PRIVATE_MEMBER, method.span, "the method `" + method.name + "` of `" + types::text(parent_ty) + "` is `pro`: only its class and their subclasses call it")
+          .with_label(decl.name.span, "declared `pro` here"),
       );
     } else if types::is_private(decl.visibility) && !own {
       cx.diagnostics.push(

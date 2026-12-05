@@ -1,0 +1,56 @@
+// `pro` members of classes (docs/adr/0122-callbacks-protected-simd-and-packages.md): fields,
+// methods and the initializer that the class and its subclasses use, as C#'s `protected`; `pro`
+// stays an ordinary name elsewhere.
+// expect-stdout: [mover] x 0.75
+// expect-stdout: [mover] x 1.5
+// expect-stdout: 3 1.5
+abstract class Component {
+  pro var enabled: bool;
+  pub const name: String;
+
+  pro fn new(self, name: String) {
+    self.enabled = true;
+    self.name = name;
+  }
+
+  pro fn log(self, text: String) {
+    println!(`[${self.name}] ${text}`);
+  }
+
+  pro abstract fn on_update(self, dt: f32);
+
+  pub fn update(self, dt: f32) {
+    if self.enabled {
+      self.on_update(dt);
+    }
+  }
+}
+
+class Mover extends Component {
+  pub var x: f32;
+
+  pub fn new(self) {
+    zod.new("mover");
+    self.x = 0.0;
+  }
+
+  pro override fn on_update(self, dt: f32) {
+    self.x += dt;
+    self.log(`x ${self.x}`);
+
+    if self.x > 1.0 {
+      self.enabled = false;
+    }
+  }
+}
+
+fn main() {
+  const pro = 3;
+  const mover = new Mover();
+
+  for _ in 0..4 {
+    mover.update(0.75);
+  }
+
+  println!(`${pro} ${mover.x}`);
+}

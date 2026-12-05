@@ -152,7 +152,7 @@ fn parse_compile_options(args: List<String>, mode: Mode) -> Result<CompileOption
       options.cc = Some(flag_value(flag, inline, args, index)?);
     } else if flag == "--target" {
       options.target = Some(flag_value(flag, inline, args, index)?);
-    } else if flag == "--output" || flag == "--out-dir" || flag == "--library" || flag == "--name" || flag.starts_with("--link-") || flag.starts_with("--dependency") || flag == "--env" || flag == "--uses" || flag == "--static" || flag == "--dynamic" {
+    } else if flag == "--output" || flag == "--out-dir" || flag == "--library" || flag == "--name" || flag.starts_with("--link-") || flag.starts_with("--dependency") || flag == "--env" || flag == "--uses" || flag == "--static" || flag == "--dynamic" || flag == "--sandbox" || flag == "--ios-app" {
       // Hidden: how Nova passes a package to the compiler (docs/adr/0060-driver-parity-for-nova.md).
       package_option(options, mode, flag, inline, args, index)?;
     } else if flag == "--seed-host" {
@@ -273,10 +273,24 @@ fn assignment(text: String, flag: String) -> Result<List<String>, String> {
 /// - `--env <name>=<value>`, `--dependency-env <index>=<name>=<value>`: a variable `env!` reads in
 ///   the files of the input's package, or of a dependency, before the environment;
 /// - `--link-lib <name>`, `--link-search <dir>`, `--link-source <file>`, `--link-framework <name>`,
-///   `--link-arg <arg>`: what `[link]` and build scripts add.
+///   `--link-arg <arg>`: what `[link]` and build scripts add;
+/// - `--sandbox`, `--dependency-sandbox <index>`: the input's package, or a dependency, is
+///   sandboxed (docs/adr/0122-callbacks-protected-simd-and-packages.md);
+/// - `--ios-app`: a program for iOS, which `nova package` puts in a `.app` (Q858).
 fn package_option(options: CompileOptions, mode: Mode, flag: String, inline: Option<String>, args: List<String>, index: Position) -> Result<(), String> {
   if flag == "--library" {
     options.library = true;
+    return Ok(());
+  }
+
+  if flag == "--sandbox" {
+    options.sandboxed.push(0);
+    return Ok(());
+  }
+
+  if flag == "--ios-app" {
+    require_codegen(mode, flag)?;
+    options.ios_app = true;
     return Ok(());
   }
 
@@ -347,6 +361,14 @@ fn package_option(options: CompileOptions, mode: Mode, flag: String, inline: Opt
     options.package_env.push(PackageEnv { package: target + 1, name: variable[0], value: variable[1] });
   } else if flag == "--uses" {
     options.direct_dependencies = indices(value, flag)?;
+  } else if flag == "--dependency-sandbox" {
+    for target in indices(value, flag)? {
+      if target >= options.dependencies.len() {
+        return Err(`\`${flag}\` names the dependency ${target}, which \`--dependency\` has not given`);
+      }
+
+      options.sandboxed.push(target + 1);
+    }
   } else if flag == "--link-lib" {
     options.link.libraries.push(value);
   } else if flag == "--link-search" {

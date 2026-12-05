@@ -959,6 +959,8 @@ pub fn resolve(package: Package, diagnostics: Diagnostics) -> Resolution {
   const resolution = new Resolution();
   const module_ids = modules::build_tree(resolution, package);
 
+  modules::check_sandbox(package, diagnostics);
+
   for source in 0..package.modules.len() {
     declare_items(resolution, source, module_of(module_ids, source), package.modules[source], diagnostics);
   }

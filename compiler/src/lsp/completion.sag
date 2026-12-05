@@ -37,7 +37,7 @@ const CONSTANT: i64 = 21;
 const STRUCT: i64 = 22;
 const TYPE_PARAMETER: i64 = 25;
 
-const KEYWORDS: String = "abstract as async await break class const continue else enum extends extern false fn for if impl in interface is let loop match mod new override pkg prv pub return self Self static struct super true union unsafe use var weak where while zod";
+const KEYWORDS: String = "abstract as async await break class const continue else enum extends extern false fn for if impl in interface is let loop match mod new override pkg prv pro pub return self Self static struct super true union unsafe use var weak where while zod";
 
 const BUILTINS: String = "panic assert assert_eq assert_ne unreachable todo";
 
@@ -59,7 +59,7 @@ const OPTION_METHODS: String = "is_some is_none unwrap expect unwrap_or map and_
 const RESULT_METHODS: String = "is_ok is_err unwrap expect unwrap_or unwrap_err map map_err and_then unwrap_or_else expect_err ok err and or or_else map_or map_or_else is_ok_and is_err_and iter unwrap_or_default";
 const BUILDER_METHODS: String = "append append_char len is_empty clear to_string insert truncate pop capacity reserve";
 /// The attributes (docs/spec/01-lexical.md#attributes-f1), with what they are written as.
-const ATTRIBUTES: String = "cfg decorator default export link_name repr thread_local";
+const ATTRIBUTES: String = "any_thread cfg decorator default export link_name repr thread_local";
 /// The representations of `@repr(...)`: `C` for structs, unions and enums, an integer type for
 /// enums.
 const REPRESENTATIONS: String = "C i8 i16 i32 i64 isize u8 u16 u32 u64 usize";
@@ -373,6 +373,8 @@ fn attributes(items: Items) {
       items.add_snippet(name, KEYWORD, "@export(\"symbol\"): the C symbol of an `extern \"C\"` function", "export(\"${1:symbol}\")");
     } else if name == "link_name" {
       items.add_snippet(name, KEYWORD, "@link_name(\"symbol\"): the C symbol of a function or global of an `extern \"C\"` block, when it is not its name", "link_name(\"${1:symbol}\")");
+    } else if name == "any_thread" {
+      items.add_snippet(name, KEYWORD, "@any_thread on an `extern \"C\"` function C may call from threads of its own: the reference counts of the program become atomic", "any_thread");
     } else if name == "decorator" {
       items.add_snippet(name, KEYWORD, "@decorator on a function taking a `reflect::Class`, `reflect::Field` or `reflect::Method` first: a decorator of classes, fields or methods, which the program calls before `main`", "decorator");
     } else if name == "default" {

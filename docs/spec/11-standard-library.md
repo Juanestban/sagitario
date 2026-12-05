@@ -27,6 +27,7 @@ functions it uses.
 | `std::mem` | Sizes and alignments of types, zeroed values for C, and class instances as C pointers | G1, Luna |
 | `std::path` | Joining paths and taking them apart | F3 |
 | `std::process` | `exit`, running programs | F3 |
+| `std::simd` | Vectors of lanes, `f32x4`, `i32x8`..., with operators lane by lane | Luna |
 | `std::sync` | `Mutex`, atomic values and channels, shared between threads | F4 |
 | `std::task` | Tasks of `async fn`, `sleep`, `block_on` and `run_until_stalled` ([`async` and `await`](12-async.md#stdtask)) | F8, Luna |
 | `std::thread` | Threads | F4 |
@@ -536,6 +537,36 @@ Rationale: [ADR-0121](../adr/0121-decorators-and-cpp-sources.md), Q850.
 | `set<T>(field: Field, instance, value: T) -> bool` | Changes a `var` field the same way; whether it did |
 
 - Only decorators receive these descriptions: the program cannot build them.
+
+## `std::simd`
+
+Rationale: [ADR-0122](../adr/0122-callbacks-protected-simd-and-packages.md), Q856. Vectors of
+lanes for math and skinning, as Rust's `std::simd`:
+
+```sag
+use std::simd::f32x4;
+
+const a = f32x4::from_array([1.0, 2.0, 3.0, 4.0]);
+var b = a * 2.0 + f32x4::splat(1.0);
+
+b[0] = 10.0;
+println!("{:?} {}", b.to_array(), b.sum()); // [10, 5, 7, 9] 31
+```
+
+The types are `f32x4`, `f32x8`, `f64x2`, `f64x4`, `i32x4`, `i32x8`, `u32x4` and `u32x8`.
+
+| Item | |
+|---|---|
+| `T::splat(value)`, `T::from_array(lanes)`, `to_array()`, `T::LANES` | Building a vector, its lanes as an array, their number |
+| `+`, `-`, `*`, `/` between vectors; `*` by a scalar; unary `-` (floats and `i32`) | Lane by lane |
+| `v[i]`, `v[i] = x` | One lane; an index out of range panics |
+| `sum()` | The lanes added together, from the first |
+| `min(other)`, `max(other)`, `abs()` (floats and `i32`), `sqrt()` (floats) | Lane by lane, as the methods of the lane type |
+
+- `+`, `-`, `*`, unary `-` and `abs()` on integer lanes wrap in every build, as Rust's; `/` is
+  that of the lane type (dividing by zero panics).
+- The vectors are structs of a fixed array of lanes, and their operators loops over the lanes:
+  strict C11, which C compilers turn into SIMD instructions in release builds on every target.
 
 ## `std::net`
 

@@ -24,6 +24,9 @@ pub class Manifest {
   /// `[[bin]]`, in order.
   pub var bins: List<BinSpec>;
   pub var link: LinkSpec;
+  /// `sandbox = true`: the package builds sandboxed, as with `nova build --sandbox`
+  /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  pub var sandbox: bool;
   /// The `[package]` header, which errors about the package as a whole point to.
   pub var span: Span;
 
@@ -37,6 +40,7 @@ pub class Manifest {
     self.library = None;
     self.bins = new List();
     self.link = new LinkSpec();
+    self.sandbox = false;
     self.span = span;
   }
 }
@@ -98,7 +102,7 @@ pub struct DependencySpec {
 /// Keys of other kinds of dependencies, which a later version of Nova provides.
 const FUTURE_DEPENDENCY_KEYS: String = "version git branch tag rev";
 
-const PACKAGE_KEYS: String = "name version description authors license";
+const PACKAGE_KEYS: String = "name version description authors license sandbox";
 
 /// The tables of `Nova.toml`.
 const TABLES: String = "package dependencies lib bin link";
@@ -223,6 +227,13 @@ pub fn read(document: Document) -> Result<Manifest, Diagnostic> {
   manifest.library = library;
   manifest.bins = bins;
   manifest.link = link;
+
+  if let Some(entry) = toml::find(found.entries, "sandbox") {
+    manifest.sandbox = match entry.value.kind {
+      ValueKind::Boolean(value) => value,
+      _ => return Err(wrong_type(entry.value.span, "`sandbox`", "a boolean", entry.value.kind)),
+    };
+  }
 
   Ok(manifest)
 }

@@ -1,0 +1,12 @@
+// `@any_thread` marks the `extern "C"` functions C may call from threads of its own
+// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+@any_thread //~ ERROR E0105
+fn plain() {}
+
+@any_thread(main) //~ ERROR E0105
+extern "C" fn callback() {}
+
+fn main() {
+  plain();
+  callback();
+}

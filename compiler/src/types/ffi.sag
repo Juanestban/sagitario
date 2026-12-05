@@ -820,6 +820,25 @@ pub fn check_unsafe_call(cx: Checker, span: Span, function: u32) {
 
 /// `unsafe { ... }`
 pub fn unsafe_block(cx: Checker, value: Expr, body: Block, expected: Option<Type>) -> Type {
+  // Sandboxed code has no `unsafe` (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  for index in 0..cx.package.modules.len() {
+    const module = cx.package.modules[index];
+
+    if module.file == value.span.file && !cx.package.std.contains(index) && cx.package.prelude != Some(index) {
+      if let Some(info) = cx.package.packages.get(module.package) {
+        if info.sandboxed {
+          const keyword = Span::new(value.span.file, value.span.start, value.span.start + 6);
+
+          cx.diagnostics.push(
+            Diagnostic::error(codes::SANDBOX_VIOLATION, keyword, "sandboxed code cannot use `unsafe` blocks")
+              .with_help("the program that loads the package gives it safe functions for what it needs")
+              .with_note("the package is sandboxed: `sandbox = true` in `Nova.toml`, or `nova build --sandbox`"),
+          );
+        }
+      }
+    }
+  }
+
   cx.unsafe_blocks.push(false);
 
   const ty = exprs::block(cx, body, expected);

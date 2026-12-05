@@ -1,0 +1,85 @@
+// An `extern "C" fn` marked `@any_thread` runs on a thread C starts, with atomic reference
+// counts (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+// expect-stdout: main
+// expect-stdout: from a thread of C
+// expect-stdout: done
+use std::ffi::c_void;
+
+@cfg(unix)
+extern "C" {
+  fn pthread_create(
+    thread: *mut u64,
+    attributes: *const c_void,
+    start: extern "C" fn(*mut c_void) -> *mut c_void,
+    arg: *mut c_void,
+  ) -> i32;
+  fn pthread_join(thread: u64, result: *mut *mut c_void) -> i32;
+}
+
+@cfg(windows)
+extern "C" {
+  fn CreateThread(
+    attributes: *mut c_void,
+    stack: usize,
+    start: extern "C" fn(*mut c_void) -> u32,
+    arg: *mut c_void,
+    flags: u32,
+    id: *mut u32,
+  ) -> *mut c_void;
+  fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+  fn CloseHandle(handle: *mut c_void) -> i32;
+}
+
+/// The work C runs on a thread of its own.
+fn work() -> String {
+  const words: List<String> = List::from(["from", "a", "thread", "of", "C"]);
+
+  words.join(" ")
+}
+
+@cfg(unix)
+@any_thread
+extern "C" fn worker(_arg: *mut c_void) -> *mut c_void {
+  println!("{}", work());
+  0usize as *mut c_void
+}
+
+@cfg(windows)
+@any_thread
+extern "C" fn worker(_arg: *mut c_void) -> u32 {
+  println!("{}", work());
+  0
+}
+
+@cfg(unix)
+fn run_on_a_thread_of_c() {
+  var thread = 0u64;
+
+  unsafe {
+    pthread_create(&raw mut thread, 0usize as *const c_void, worker, 0usize as *mut c_void);
+    pthread_join(thread, 0usize as *mut *mut c_void);
+  }
+}
+
+@cfg(windows)
+fn run_on_a_thread_of_c() {
+  unsafe {
+    const handle = CreateThread(
+      0usize as *mut c_void,
+      0,
+      worker,
+      0usize as *mut c_void,
+      0,
+      0usize as *mut u32,
+    );
+
+    WaitForSingleObject(handle, 4294967295);
+    CloseHandle(handle);
+  }
+}
+
+fn main() {
+  println!("main");
+  run_on_a_thread_of_c();
+  println!("done");
+}

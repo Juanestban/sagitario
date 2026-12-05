@@ -36,6 +36,8 @@ pub fn tests() -> List<Test> {
     support::test("links_c_sources_and_libraries_into_programs", links_c_sources_and_libraries),
     support::test("links_objective_c_frameworks_and_linker_arguments", links_objective_c_and_frameworks),
     support::test("compiles_cpp_sources", compiles_cpp_sources),
+    support::test("sandboxes_packages_but_trusted_dependencies", sandboxes_packages_but_trusted_dependencies),
+    support::test("packages_apps", packages_apps),
     support::test("runs_build_scripts_before_their_packages", runs_build_scripts),
     support::test("runs_build_scripts_again_only_when_needed", reruns_build_scripts),
     support::test("the_language_server_sees_packages_as_nova_builds_them", language_server_sees_packages),
@@ -930,6 +932,81 @@ fn compiles_cpp_sources(cx: Context) -> Result<(), String> {
   const run = nova(cx, app, List::from(["run"]))?;
 
   support::expect_equal(`nova run (stderr: ${run.stderr})`, run.stdout, "10 10 -8 7\n")
+}
+
+/// A sandboxed game, `mod`, using an engine it trusts, which calls C, and a library it does not
+/// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+fn sandboxes_packages_but_trusted_dependencies(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+  const engine = path::join(temp, "engine");
+  const helper = path::join(temp, "helper");
+  const game = path::join(temp, "game");
+
+  package(engine, manifest("engine", no_pairs()), List::from([
+    pair("lib.sag", "extern \"C\" {\n  fn abs(value: i32) -> i32;\n}\n\npub fn health(value: i32) -> i32 {\n  unsafe { abs(value) }\n}\n"),
+  ]))?;
+  package(helper, manifest("helper", no_pairs()), List::from([pair("lib.sag", "pub fn twice(value: i32) -> i32 {\n  value * 2\n}\n")]))?;
+  package(game, manifest("game", List::from([pair("engine", "../engine"), pair("helper", "../helper")])), List::from([
+    pair("main.sag", "fn main() {\n  println!(\"{}\", helper::twice(engine::health(-21)));\n}\n"),
+  ]))?;
+
+  const run = nova_ok(cx, game, List::from(["run", "--sandbox", "--trust", "engine"]))?;
+
+  support::expect_equal("nova run --sandbox", run.stdout, "42\n")?;
+
+  // Untrusted, the engine's `unsafe` and C are errors, as the game's own.
+  const denied = nova_fails(cx, game, List::from(["check", "--sandbox"]), 1)?;
+
+  expect_contains("nova check --sandbox", denied.stderr, "error[E0213]: sandboxed code cannot declare C functions")?;
+  expect_contains("nova check --sandbox", denied.stderr, "error[E0213]: sandboxed code cannot use `unsafe` blocks")?;
+
+  package(game, `[package]\nname = "game"\nversion = "0.1.0"\nsandbox = true\n\n[dependencies]\nengine = { path = "../engine" }\nhelper = { path = "../helper" }\n`, List::from([
+    pair("main.sag", "use std::fs;\n\nfn main() {\n  println!(\"{}\", fs::exists(\"x\"));\n}\n"),
+  ]))?;
+
+  const manifest_denied = nova_fails(cx, game, List::from(["check", "--trust", "engine"]), 1)?;
+
+  expect_contains("nova check with `sandbox = true`", manifest_denied.stderr, "error[E0213]: sandboxed code cannot use `std::fs`")?;
+
+  const unknown = nova_fails(cx, game, List::from(["check", "--trust", "physics"]), 1)?;
+
+  expect_contains("nova check --trust physics", unknown.stderr, "`--trust` names `physics`, which is not a dependency of `game`")
+}
+
+/// `nova package` (docs/adr/0122-callbacks-protected-simd-and-packages.md, Q858): its errors, and
+/// on macOS a signed `.app` for the simulator. APKs need the Android SDK, which CI lacks.
+fn packages_apps(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+  const game = path::join(temp, "game");
+
+  package(game, manifest("game", no_pairs()), List::from([pair("main.sag", "fn main() {\n  println!(\"started\");\n}\n")]))?;
+
+  const host = nova_fails(cx, game, List::from(["package"]), 1)?;
+
+  expect_contains("nova package", host.stderr, "`nova package` builds apps for Android and iOS")?;
+
+  const apk = nova_fails(cx, game, List::from(["package", "--target", "aarch64-linux-android"]), 1)?;
+
+  expect_contains("nova package --target aarch64-linux-android", apk.stderr, "an APK loads a library")?;
+
+  const device = nova(cx, game, List::from(["package", "--target", "aarch64-apple-ios"]))?;
+
+  if !macos() {
+    expect_exit("nova package --target aarch64-apple-ios", device, 1)?;
+    return expect_contains("nova package --target aarch64-apple-ios", device.stderr, "only be built on macOS");
+  }
+
+  expect_exit("nova package --target aarch64-apple-ios", device, 1)?;
+  expect_contains("nova package --target aarch64-apple-ios", device.stderr, "needs `--sign <identity>`")?;
+  nova_ok(cx, game, List::from(["package", "--target", "aarch64-apple-ios-sim"]))?;
+
+  const bundle = under(game, List::from(["target", "aarch64-apple-ios-sim", "debug", "game.app"]));
+  const plist = read(path::join(bundle, "Info.plist"))?;
+
+  expect_contains("Info.plist", plist, "<key>CFBundleIdentifier</key><string>org.sagitario.game</string>")?;
+  expect_contains("Info.plist", plist, "<string>iPhoneSimulator</string>")?;
+  expect(fs::is_file(path::join(bundle, "game")), "no program in the `.app`")?;
+  expect_success("codesign --verify", support::run(new Command("codesign").args(List::from(["--verify", bundle])))?)
 }
 
 /// `app`, which uses `geo`, each with a build script that writes Sagitario to its `OUT_DIR`; gives

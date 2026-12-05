@@ -1227,6 +1227,11 @@ void sag_static_local_end(int *stage, void (*release)(void));
 /* ---- Program lifecycle ----------------------------------------------------------------- */
 
 void sag_rt_init(int argc, char **argv);
+/* At the start of an `extern "C" fn` of a program whose counts are not atomic: panics when C
+ * calls it from a thread the program did not start, unless it is marked `@any_thread`
+ * (docs/adr/0122-callbacks-protected-simd-and-packages.md). A library without `main` checks
+ * nothing. */
+void sag_callback_enter(const char *name);
 /* Flushes output and returns the exit code of a normal exit. If the environment variable
  * SAG_LEAK_CHECK is set and ARC objects are still alive, reports them and returns 102. */
 int sag_rt_finish(void);

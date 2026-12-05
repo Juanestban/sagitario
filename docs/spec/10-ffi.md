@@ -134,9 +134,23 @@ unsafe { qsort(numbers.as_mut_ptr() as *mut c_void, numbers.len(), 4, by_value);
   a program have the same name, the first in the order of its modules is the C type of that name,
   and a callback taking the others may still be reported. Integers written as `i32` or `u8` are
   C's `int32_t` and `uint8_t`.
-- C may call an `extern "C" fn` of the program through a pointer, also on a thread of its own: a
-  program that uses one as a value counts references atomically, as programs using
-  `std::thread` do. A panic inside it ends the process with exit code 101; it never unwinds into C.
+- C may call an `extern "C" fn` of the program through a pointer. A panic inside it ends the
+  process with exit code 101; it never unwinds into C.
+- `@any_thread` before an `extern "C" fn` says C may call it on a thread of its own, as audio
+  libraries call theirs ([ADR-0122](../adr/0122-callbacks-protected-simd-and-packages.md), Q852
+  and Q853). A program that uses one as a value counts references atomically, as programs using
+  `std::thread` do. The other `extern "C" fn`s of a program with plain counts check that they run
+  on the thread of `main`, and panic otherwise:
+
+  ```sag
+  @any_thread
+  extern "C" fn stream(buffer: *mut f32, frames: i32) { ... }   // the audio thread
+
+  extern "C" fn frame() { ... }                                   // sokol's main thread
+  ```
+
+  `@any_thread` elsewhere, or with arguments, is an error (`E0105`). A library without `main`
+  checks nothing.
 
 ## `unsafe fn`
 

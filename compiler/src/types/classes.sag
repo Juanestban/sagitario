@@ -41,7 +41,7 @@ pub fn class_defs(cx: Checker) {
       const ty = cx.type_expr(field.ty);
       const is_weak = field.is_weak && check_weak_field(cx, field, ty);
 
-      fields.push(FieldDef { name: field.name.name, ty: ty, public: !types::is_private(field.visibility), mutable: types::is_var(field), is_weak: is_weak, span: field.span });
+      fields.push(FieldDef { name: field.name.name, ty: ty, public: !types::is_private(field.visibility) && !types::is_protected(field.visibility), protected: types::is_protected(field.visibility), mutable: types::is_var(field), is_weak: is_weak, span: field.span });
     }
 
     const initializer = cx.resolution.initializer(cx.package, id);
@@ -241,7 +241,12 @@ pub fn new_instance(cx: Checker, value: Expr, path: Path, id: u32, args: List<Ex
         _ => false,
       };
 
-      if types::is_private(decl.visibility) && !own && !types::std_uses_prelude_member(cx, function) {
+      if types::is_protected(decl.visibility) && !types::reaches_protected(cx, Some(TypeItem::Class(id))) {
+        cx.diagnostics.push(
+          Diagnostic::error(codes::PRIVATE_MEMBER, path.span, "the initializer of `" + name + "` is `pro`: only `" + name + "` and its subclasses use it")
+            .with_label(decl.name.span, "declared `pro` here"),
+        );
+      } else if types::is_private(decl.visibility) && !own && !types::std_uses_prelude_member(cx, function) {
         cx.diagnostics.push(
           Diagnostic::error(codes::PRIVATE_MEMBER, path.span, "the initializer of `" + name + "` is private")
             .with_label(decl.name.span, "declared `prv` here")
@@ -310,12 +315,21 @@ pub fn class_field(cx: Checker, id: u32, base_ty: Type, name: Ident) -> Type {
     _ => false,
   };
 
-  if !found.field.public && !own {
+  const reached = own || (found.field.protected && types::reaches_protected(cx, Some(TypeItem::Class(found.class_id))));
+
+  if !found.field.public && !reached {
     const owner = cx.resolution.type_name(cx.package, TypeItem::Class(found.class_id));
 
-    cx.diagnostics.push(
-      Diagnostic::error(codes::PRIVATE_MEMBER, name.span, "the field `" + field_name + "` of `" + owner + "` is private").with_label(found.field.span, "declared `prv` here"),
-    );
+    if found.field.protected {
+      cx.diagnostics.push(
+        Diagnostic::error(codes::PRIVATE_MEMBER, name.span, "the field `" + field_name + "` of `" + owner + "` is `pro`: only `" + owner + "` and its subclasses reach it")
+          .with_label(found.field.span, "declared `pro` here"),
+      );
+    } else {
+      cx.diagnostics.push(
+        Diagnostic::error(codes::PRIVATE_MEMBER, name.span, "the field `" + field_name + "` of `" + owner + "` is private").with_label(found.field.span, "declared `prv` here"),
+      );
+    }
   }
 
   // The field's type with the type arguments of the class declaring it.

@@ -833,6 +833,8 @@ pub struct FieldDef {
   pub name: String;
   pub ty: Type;
   pub public: bool;
+  /// `pro`: visible in its class and the subclasses, which `public` is not.
+  pub protected: bool;
   /// Whether the field can change after construction: struct fields and `var` class fields.
   pub mutable: bool;
   /// A `weak` class field.
@@ -1534,7 +1536,7 @@ pub class Checker {
           );
         }
 
-        fields.push(FieldDef { name: field.name.name, ty: self.type_expr(field.ty), public: !is_private(field.visibility), mutable: true, is_weak: false, span: field.span });
+        fields.push(FieldDef { name: field.name.name, ty: self.type_expr(field.ty), public: !is_private(field.visibility), protected: false, mutable: true, is_weak: false, span: field.span });
       }
 
       self.typed.structs.push(StructDef { name: decl.name.name, fields: fields, is_union: decl.is_union });
@@ -2124,6 +2126,25 @@ pub class Checker {
     self.error(codes::WRONG_TYPE_ARGUMENTS, span, message);
 
     false
+  }
+}
+
+pub fn is_protected(visibility: Visibility) -> bool {
+  match visibility {
+    Visibility::Protected => true,
+    _ => false,
+  }
+}
+
+/// Whether the class `current` is `declaring` or one of its subclasses, which reach its `pro`
+/// members (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+pub fn reaches_protected(cx: Checker, declaring: Option<TypeItem>) -> bool {
+  match cx.owner {
+    Some(TypeItem::Class(current)) => match declaring {
+      Some(TypeItem::Class(id)) => current == id || cx.typed.is_subclass(current, id),
+      _ => false,
+    },
+    _ => false,
   }
 }
 

@@ -1318,3 +1318,76 @@ fn pattern_paths(pattern: Pattern, out: List<Path>) {
     }
   }
 }
+
+/// The modules of `std` that reach outside the program, which sandboxed code cannot name.
+const SANDBOX_DENIED: String = "env ffi fs net process thread";
+
+/// Reports what the modules of sandboxed packages cannot do: `unsafe` functions, C functions,
+/// `@export` and the modules of `SANDBOX_DENIED`; `ffi::unsafe_block` reports `unsafe` blocks
+/// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+pub fn check_sandbox(package: Package, diagnostics: Diagnostics) {
+  for index in 0..package.modules.len() {
+    const module = package.modules[index];
+    const sandboxed = match package.packages.get(module.package) {
+      Some(info) => info.sandboxed,
+      None => false,
+    };
+
+    if !sandboxed || package.std.contains(index) || package.prelude == Some(index) {
+      continue;
+    }
+
+    for import in flat_imports(module) {
+      const names = names_of(import.segments);
+
+      if names.len() == 1 && names[0] == "std" {
+        sandbox_error(diagnostics, import.span, "sandboxed code cannot import `std` itself", "import the modules it uses, such as `use std::collections;`");
+      } else {
+        sandbox_path(diagnostics, names, import.span);
+      }
+    }
+
+    for path in item_paths(module) {
+      sandbox_path(diagnostics, names_of(path.segments), path.span);
+    }
+
+    for item in module.items {
+      match item {
+        Item::Fn(decl) => sandbox_fn(diagnostics, decl),
+        Item::Struct(decl) => sandbox_fns(diagnostics, decl.functions),
+        Item::Class(decl) => sandbox_fns(diagnostics, decl.functions),
+        Item::Enum(decl) => sandbox_fns(diagnostics, decl.functions),
+        Item::Interface(decl) => sandbox_fns(diagnostics, decl.functions),
+        Item::Impl(block) => sandbox_fns(diagnostics, block.functions),
+        Item::Extern(block) => sandbox_error(diagnostics, block.span, "sandboxed code cannot declare C functions", "the program that loads it gives it the functions it may call"),
+        _ => {}
+      }
+    }
+  }
+}
+
+fn sandbox_error(diagnostics: Diagnostics, span: Span, message: String, help: String) {
+  diagnostics.push(
+    Diagnostic::error(codes::SANDBOX_VIOLATION, span, message).with_help(help).with_note("the package is sandboxed: `sandbox = true` in `Nova.toml`, or `nova build --sandbox`"),
+  );
+}
+
+fn sandbox_path(diagnostics: Diagnostics, names: List<String>, span: Span) {
+  if names.len() >= 2 && names[0] == "std" && SANDBOX_DENIED.split(" ").contains(names[1]) {
+    sandbox_error(diagnostics, span, "sandboxed code cannot use `std::" + names[1] + "`", "it reaches outside the program; the program that loads the package gives it what it may use");
+  }
+}
+
+fn sandbox_fns(diagnostics: Diagnostics, functions: List<FnDecl>) {
+  for decl in functions {
+    sandbox_fn(diagnostics, decl);
+  }
+}
+
+fn sandbox_fn(diagnostics: Diagnostics, decl: FnDecl) {
+  if decl.is_unsafe {
+    sandbox_error(diagnostics, decl.name.span, "sandboxed code cannot declare `unsafe` functions", "remove `unsafe`");
+  } else if decl.extern_c || decl.export.is_some() {
+    sandbox_error(diagnostics, decl.name.span, "sandboxed code cannot declare functions C calls", "remove `extern \"C\"` and `@export`");
+  }
+}

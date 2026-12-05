@@ -45,7 +45,7 @@ fn main() { ... }
   `expect-*`, `sag-flags`, `args`, `stdin` and `env` annotations are read from `main.sag`, and `//~` annotations
   from every file of the program (each one matched against its own file).
 - `// sag-flags: --release` passes extra options to `sag run` (e.g. to test release-mode
-  wrapping).
+  wrapping), or to `sag check` in `compile-fail` tests (e.g. `--sandbox`).
 - `// sanitize: thread` runs the case with `--sanitize=thread` instead of `--sanitize`:
   ThreadSanitizer on Linux and macOS, ASan and UBSan elsewhere
   ([ADR-0045](adr/0045-threads-and-send.md)).

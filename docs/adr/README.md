@@ -51,7 +51,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0040](0040-nova-package-manager.md) | Nova, the package manager | Accepted |
 | [0041](0041-dependencies-by-path.md) | Dependencies by path | Accepted |
 | [0042](0042-library-outputs-and-linking-c.md) | Library outputs and linking C | Accepted (refined by 0044) |
-| [0043](0043-cross-compilation.md) | Cross-compilation to Android and iOS | Accepted |
+| [0043](0043-cross-compilation.md) | Cross-compilation to Android and iOS | Accepted (Q154 superseded in part by 0122) |
 | [0044](0044-c-toolchains.md) | C toolchains: MSVC `cl` best-effort, no `zig cc`, and the F3 acceptance program | Accepted (refined by 0067) |
 | [0045](0045-threads-and-send.md) | Threads and `Send` | Accepted (refined by 0046, 0047, 0048; Q175 superseded by 0110) |
 | [0046](0046-mutex-and-atomics.md) | `std::sync`: `Mutex` and atomics | Accepted |
@@ -86,7 +86,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0075](0075-f8-acceptance.md) | The acceptance of F8 | Accepted |
 | [0076](0076-std-math-and-methods-of-numbers.md) | `std::math` and the methods of numbers | Accepted (refined by 0077, 0080) |
 | [0077](0077-std-math-powers-and-logarithms.md) | Powers, roots and logarithms in `std::math` | Accepted |
-| [0078](0078-ffi-without-c-shims.md) | A complete FFI: C libraries without C shims | Accepted |
+| [0078](0078-ffi-without-c-shims.md) | A complete FFI: C libraries without C shims | Accepted (Q475 superseded in part by 0122) |
 | [0079](0079-references-and-borrowing.md) | References and borrowing in parameters | Accepted |
 | [0080](0080-std-math-trigonometry.md) | Trigonometry in `std::math` | Accepted |
 | [0081](0081-operator-overloading.md) | Operator overloading through interfaces | Accepted (refined by 0094) |
@@ -129,6 +129,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0119](0119-linking-for-apple-and-raw-arguments.md) | Objective-C sources, frameworks, linker arguments and arrays of arrays in C layouts | Accepted |
 | [0120](0120-engine-language-features.md) | Instances as C pointers, packed and aligned layouts, `is` and `as`, `TypeId`, and running tasks per frame | Accepted |
 | [0121](0121-decorators-and-cpp-sources.md) | Decorators, `std::reflect`, and C++ sources in Nova | Accepted |
+| [0122](0122-callbacks-protected-simd-and-packages.md) | Callbacks on the main thread, `pro` members, `std::simd`, sandboxed packages and `nova package` | Accepted |
 
 ## Template
 

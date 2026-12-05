@@ -1,0 +1,1214 @@
+//! `std::simd`: vectors of lanes for math and skinning, as Rust's `std::simd`
+//! (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+//!
+//! Each type is a fixed array of lanes whose operators work lane by lane. They are plain C11,
+//! loops over the lanes that C compilers turn into SIMD instructions in release builds, so they
+//! compile on every target:
+//!
+//! ```sag
+//! use std::simd::f32x4;
+//!
+//! const a = f32x4::from_array([1.0, 2.0, 3.0, 4.0]);
+//! const b = a * 2.0 + f32x4::splat(1.0);
+//! println!("{}", b.sum());
+//! ```
+//!
+//! The arithmetic of integer lanes wraps, as Rust's; dividing a lane by zero panics.
+
+/// 4 lanes of `f32`.
+pub struct f32x4 {
+  prv lanes: [f32; 4];
+
+  /// The number of lanes.
+  pub const LANES: usize = 4;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: f32) -> f32x4 {
+    f32x4 { lanes: [value; 4] }
+  }
+
+  pub fn from_array(lanes: [f32; 4]) -> f32x4 {
+    f32x4 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [f32; 4] {
+    self.lanes
+  }
+
+  /// The lanes added together from the first.
+  pub fn sum(self) -> f32 {
+    var total: f32 = 0.0;
+
+    for lane in self.lanes {
+      total = total + lane;
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: f32x4) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    f32x4 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: f32x4) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    f32x4 { lanes: lanes }
+  }
+
+  /// The absolute value of each lane.
+  pub fn abs(self) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].abs();
+    }
+
+    f32x4 { lanes: lanes }
+  }
+
+  /// The square root of each lane.
+  pub fn sqrt(self) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].sqrt();
+    }
+
+    f32x4 { lanes: lanes }
+  }
+}
+
+impl Add<f32x4, f32x4> for f32x4 {
+  fn add(self, other: f32x4) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] + other.lanes[i];
+    }
+
+    f32x4 { lanes: lanes }
+  }
+}
+
+impl Sub<f32x4, f32x4> for f32x4 {
+  fn sub(self, other: f32x4) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] - other.lanes[i];
+    }
+
+    f32x4 { lanes: lanes }
+  }
+}
+
+impl Mul<f32x4, f32x4> for f32x4 {
+  fn mul(self, other: f32x4) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] * other.lanes[i];
+    }
+
+    f32x4 { lanes: lanes }
+  }
+}
+
+impl Div<f32x4, f32x4> for f32x4 {
+  fn div(self, other: f32x4) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    f32x4 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<f32, f32x4> for f32x4 {
+  fn mul(self, other: f32) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] * other;
+    }
+
+    f32x4 { lanes: lanes }
+  }
+}
+
+impl Neg<f32x4> for f32x4 {
+  fn neg(self) -> f32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = -self.lanes[i];
+    }
+
+    f32x4 { lanes: lanes }
+  }
+}
+
+impl Index<usize, f32> for f32x4 {
+  fn index(self, index: usize) -> f32 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, f32> for f32x4 {
+  fn index_set(self, index: usize, value: f32) {
+    self.lanes[index] = value;
+  }
+}
+
+/// 8 lanes of `f32`.
+pub struct f32x8 {
+  prv lanes: [f32; 8];
+
+  /// The number of lanes.
+  pub const LANES: usize = 8;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: f32) -> f32x8 {
+    f32x8 { lanes: [value; 8] }
+  }
+
+  pub fn from_array(lanes: [f32; 8]) -> f32x8 {
+    f32x8 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [f32; 8] {
+    self.lanes
+  }
+
+  /// The lanes added together from the first.
+  pub fn sum(self) -> f32 {
+    var total: f32 = 0.0;
+
+    for lane in self.lanes {
+      total = total + lane;
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: f32x8) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    f32x8 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: f32x8) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    f32x8 { lanes: lanes }
+  }
+
+  /// The absolute value of each lane.
+  pub fn abs(self) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].abs();
+    }
+
+    f32x8 { lanes: lanes }
+  }
+
+  /// The square root of each lane.
+  pub fn sqrt(self) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].sqrt();
+    }
+
+    f32x8 { lanes: lanes }
+  }
+}
+
+impl Add<f32x8, f32x8> for f32x8 {
+  fn add(self, other: f32x8) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i] + other.lanes[i];
+    }
+
+    f32x8 { lanes: lanes }
+  }
+}
+
+impl Sub<f32x8, f32x8> for f32x8 {
+  fn sub(self, other: f32x8) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i] - other.lanes[i];
+    }
+
+    f32x8 { lanes: lanes }
+  }
+}
+
+impl Mul<f32x8, f32x8> for f32x8 {
+  fn mul(self, other: f32x8) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i] * other.lanes[i];
+    }
+
+    f32x8 { lanes: lanes }
+  }
+}
+
+impl Div<f32x8, f32x8> for f32x8 {
+  fn div(self, other: f32x8) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    f32x8 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<f32, f32x8> for f32x8 {
+  fn mul(self, other: f32) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i] * other;
+    }
+
+    f32x8 { lanes: lanes }
+  }
+}
+
+impl Neg<f32x8> for f32x8 {
+  fn neg(self) -> f32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = -self.lanes[i];
+    }
+
+    f32x8 { lanes: lanes }
+  }
+}
+
+impl Index<usize, f32> for f32x8 {
+  fn index(self, index: usize) -> f32 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, f32> for f32x8 {
+  fn index_set(self, index: usize, value: f32) {
+    self.lanes[index] = value;
+  }
+}
+
+/// 2 lanes of `f64`.
+pub struct f64x2 {
+  prv lanes: [f64; 2];
+
+  /// The number of lanes.
+  pub const LANES: usize = 2;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: f64) -> f64x2 {
+    f64x2 { lanes: [value; 2] }
+  }
+
+  pub fn from_array(lanes: [f64; 2]) -> f64x2 {
+    f64x2 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [f64; 2] {
+    self.lanes
+  }
+
+  /// The lanes added together from the first.
+  pub fn sum(self) -> f64 {
+    var total: f64 = 0.0;
+
+    for lane in self.lanes {
+      total = total + lane;
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: f64x2) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    f64x2 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: f64x2) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    f64x2 { lanes: lanes }
+  }
+
+  /// The absolute value of each lane.
+  pub fn abs(self) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i].abs();
+    }
+
+    f64x2 { lanes: lanes }
+  }
+
+  /// The square root of each lane.
+  pub fn sqrt(self) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i].sqrt();
+    }
+
+    f64x2 { lanes: lanes }
+  }
+}
+
+impl Add<f64x2, f64x2> for f64x2 {
+  fn add(self, other: f64x2) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i] + other.lanes[i];
+    }
+
+    f64x2 { lanes: lanes }
+  }
+}
+
+impl Sub<f64x2, f64x2> for f64x2 {
+  fn sub(self, other: f64x2) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i] - other.lanes[i];
+    }
+
+    f64x2 { lanes: lanes }
+  }
+}
+
+impl Mul<f64x2, f64x2> for f64x2 {
+  fn mul(self, other: f64x2) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i] * other.lanes[i];
+    }
+
+    f64x2 { lanes: lanes }
+  }
+}
+
+impl Div<f64x2, f64x2> for f64x2 {
+  fn div(self, other: f64x2) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    f64x2 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<f64, f64x2> for f64x2 {
+  fn mul(self, other: f64) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = self.lanes[i] * other;
+    }
+
+    f64x2 { lanes: lanes }
+  }
+}
+
+impl Neg<f64x2> for f64x2 {
+  fn neg(self) -> f64x2 {
+    var lanes = self.lanes;
+
+    for i in 0usize..2 {
+      lanes[i] = -self.lanes[i];
+    }
+
+    f64x2 { lanes: lanes }
+  }
+}
+
+impl Index<usize, f64> for f64x2 {
+  fn index(self, index: usize) -> f64 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, f64> for f64x2 {
+  fn index_set(self, index: usize, value: f64) {
+    self.lanes[index] = value;
+  }
+}
+
+/// 4 lanes of `f64`.
+pub struct f64x4 {
+  prv lanes: [f64; 4];
+
+  /// The number of lanes.
+  pub const LANES: usize = 4;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: f64) -> f64x4 {
+    f64x4 { lanes: [value; 4] }
+  }
+
+  pub fn from_array(lanes: [f64; 4]) -> f64x4 {
+    f64x4 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [f64; 4] {
+    self.lanes
+  }
+
+  /// The lanes added together from the first.
+  pub fn sum(self) -> f64 {
+    var total: f64 = 0.0;
+
+    for lane in self.lanes {
+      total = total + lane;
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: f64x4) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    f64x4 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: f64x4) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    f64x4 { lanes: lanes }
+  }
+
+  /// The absolute value of each lane.
+  pub fn abs(self) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].abs();
+    }
+
+    f64x4 { lanes: lanes }
+  }
+
+  /// The square root of each lane.
+  pub fn sqrt(self) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].sqrt();
+    }
+
+    f64x4 { lanes: lanes }
+  }
+}
+
+impl Add<f64x4, f64x4> for f64x4 {
+  fn add(self, other: f64x4) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] + other.lanes[i];
+    }
+
+    f64x4 { lanes: lanes }
+  }
+}
+
+impl Sub<f64x4, f64x4> for f64x4 {
+  fn sub(self, other: f64x4) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] - other.lanes[i];
+    }
+
+    f64x4 { lanes: lanes }
+  }
+}
+
+impl Mul<f64x4, f64x4> for f64x4 {
+  fn mul(self, other: f64x4) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] * other.lanes[i];
+    }
+
+    f64x4 { lanes: lanes }
+  }
+}
+
+impl Div<f64x4, f64x4> for f64x4 {
+  fn div(self, other: f64x4) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    f64x4 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<f64, f64x4> for f64x4 {
+  fn mul(self, other: f64) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] * other;
+    }
+
+    f64x4 { lanes: lanes }
+  }
+}
+
+impl Neg<f64x4> for f64x4 {
+  fn neg(self) -> f64x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = -self.lanes[i];
+    }
+
+    f64x4 { lanes: lanes }
+  }
+}
+
+impl Index<usize, f64> for f64x4 {
+  fn index(self, index: usize) -> f64 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, f64> for f64x4 {
+  fn index_set(self, index: usize, value: f64) {
+    self.lanes[index] = value;
+  }
+}
+
+/// 4 lanes of `i32`.
+pub struct i32x4 {
+  prv lanes: [i32; 4];
+
+  /// The number of lanes.
+  pub const LANES: usize = 4;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: i32) -> i32x4 {
+    i32x4 { lanes: [value; 4] }
+  }
+
+  pub fn from_array(lanes: [i32; 4]) -> i32x4 {
+    i32x4 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [i32; 4] {
+    self.lanes
+  }
+
+  /// The lanes added together, wrapping.
+  pub fn sum(self) -> i32 {
+    var total: i32 = 0;
+
+    for lane in self.lanes {
+      total = total.wrapping_add(lane);
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: i32x4) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    i32x4 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: i32x4) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    i32x4 { lanes: lanes }
+  }
+
+  /// The absolute value of each lane, wrapping.
+  pub fn abs(self) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = if self.lanes[i] < 0 { self.lanes[i].wrapping_neg() } else { self.lanes[i] };
+    }
+
+    i32x4 { lanes: lanes }
+  }
+}
+
+impl Add<i32x4, i32x4> for i32x4 {
+  fn add(self, other: i32x4) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_add(other.lanes[i]);
+    }
+
+    i32x4 { lanes: lanes }
+  }
+}
+
+impl Sub<i32x4, i32x4> for i32x4 {
+  fn sub(self, other: i32x4) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_sub(other.lanes[i]);
+    }
+
+    i32x4 { lanes: lanes }
+  }
+}
+
+impl Mul<i32x4, i32x4> for i32x4 {
+  fn mul(self, other: i32x4) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_mul(other.lanes[i]);
+    }
+
+    i32x4 { lanes: lanes }
+  }
+}
+
+impl Div<i32x4, i32x4> for i32x4 {
+  fn div(self, other: i32x4) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    i32x4 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<i32, i32x4> for i32x4 {
+  fn mul(self, other: i32) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_mul(other);
+    }
+
+    i32x4 { lanes: lanes }
+  }
+}
+
+impl Neg<i32x4> for i32x4 {
+  fn neg(self) -> i32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_neg();
+    }
+
+    i32x4 { lanes: lanes }
+  }
+}
+
+impl Index<usize, i32> for i32x4 {
+  fn index(self, index: usize) -> i32 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, i32> for i32x4 {
+  fn index_set(self, index: usize, value: i32) {
+    self.lanes[index] = value;
+  }
+}
+
+/// 8 lanes of `i32`.
+pub struct i32x8 {
+  prv lanes: [i32; 8];
+
+  /// The number of lanes.
+  pub const LANES: usize = 8;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: i32) -> i32x8 {
+    i32x8 { lanes: [value; 8] }
+  }
+
+  pub fn from_array(lanes: [i32; 8]) -> i32x8 {
+    i32x8 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [i32; 8] {
+    self.lanes
+  }
+
+  /// The lanes added together, wrapping.
+  pub fn sum(self) -> i32 {
+    var total: i32 = 0;
+
+    for lane in self.lanes {
+      total = total.wrapping_add(lane);
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: i32x8) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    i32x8 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: i32x8) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    i32x8 { lanes: lanes }
+  }
+
+  /// The absolute value of each lane, wrapping.
+  pub fn abs(self) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = if self.lanes[i] < 0 { self.lanes[i].wrapping_neg() } else { self.lanes[i] };
+    }
+
+    i32x8 { lanes: lanes }
+  }
+}
+
+impl Add<i32x8, i32x8> for i32x8 {
+  fn add(self, other: i32x8) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_add(other.lanes[i]);
+    }
+
+    i32x8 { lanes: lanes }
+  }
+}
+
+impl Sub<i32x8, i32x8> for i32x8 {
+  fn sub(self, other: i32x8) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_sub(other.lanes[i]);
+    }
+
+    i32x8 { lanes: lanes }
+  }
+}
+
+impl Mul<i32x8, i32x8> for i32x8 {
+  fn mul(self, other: i32x8) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_mul(other.lanes[i]);
+    }
+
+    i32x8 { lanes: lanes }
+  }
+}
+
+impl Div<i32x8, i32x8> for i32x8 {
+  fn div(self, other: i32x8) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    i32x8 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<i32, i32x8> for i32x8 {
+  fn mul(self, other: i32) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_mul(other);
+    }
+
+    i32x8 { lanes: lanes }
+  }
+}
+
+impl Neg<i32x8> for i32x8 {
+  fn neg(self) -> i32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_neg();
+    }
+
+    i32x8 { lanes: lanes }
+  }
+}
+
+impl Index<usize, i32> for i32x8 {
+  fn index(self, index: usize) -> i32 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, i32> for i32x8 {
+  fn index_set(self, index: usize, value: i32) {
+    self.lanes[index] = value;
+  }
+}
+
+/// 4 lanes of `u32`.
+pub struct u32x4 {
+  prv lanes: [u32; 4];
+
+  /// The number of lanes.
+  pub const LANES: usize = 4;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: u32) -> u32x4 {
+    u32x4 { lanes: [value; 4] }
+  }
+
+  pub fn from_array(lanes: [u32; 4]) -> u32x4 {
+    u32x4 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [u32; 4] {
+    self.lanes
+  }
+
+  /// The lanes added together, wrapping.
+  pub fn sum(self) -> u32 {
+    var total: u32 = 0;
+
+    for lane in self.lanes {
+      total = total.wrapping_add(lane);
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: u32x4) -> u32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    u32x4 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: u32x4) -> u32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    u32x4 { lanes: lanes }
+  }
+}
+
+impl Add<u32x4, u32x4> for u32x4 {
+  fn add(self, other: u32x4) -> u32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_add(other.lanes[i]);
+    }
+
+    u32x4 { lanes: lanes }
+  }
+}
+
+impl Sub<u32x4, u32x4> for u32x4 {
+  fn sub(self, other: u32x4) -> u32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_sub(other.lanes[i]);
+    }
+
+    u32x4 { lanes: lanes }
+  }
+}
+
+impl Mul<u32x4, u32x4> for u32x4 {
+  fn mul(self, other: u32x4) -> u32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_mul(other.lanes[i]);
+    }
+
+    u32x4 { lanes: lanes }
+  }
+}
+
+impl Div<u32x4, u32x4> for u32x4 {
+  fn div(self, other: u32x4) -> u32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    u32x4 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<u32, u32x4> for u32x4 {
+  fn mul(self, other: u32) -> u32x4 {
+    var lanes = self.lanes;
+
+    for i in 0usize..4 {
+      lanes[i] = self.lanes[i].wrapping_mul(other);
+    }
+
+    u32x4 { lanes: lanes }
+  }
+}
+
+impl Index<usize, u32> for u32x4 {
+  fn index(self, index: usize) -> u32 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, u32> for u32x4 {
+  fn index_set(self, index: usize, value: u32) {
+    self.lanes[index] = value;
+  }
+}
+
+/// 8 lanes of `u32`.
+pub struct u32x8 {
+  prv lanes: [u32; 8];
+
+  /// The number of lanes.
+  pub const LANES: usize = 8;
+
+  /// Every lane set to `value`.
+  pub fn splat(value: u32) -> u32x8 {
+    u32x8 { lanes: [value; 8] }
+  }
+
+  pub fn from_array(lanes: [u32; 8]) -> u32x8 {
+    u32x8 { lanes: lanes }
+  }
+
+  pub fn to_array(self) -> [u32; 8] {
+    self.lanes
+  }
+
+  /// The lanes added together, wrapping.
+  pub fn sum(self) -> u32 {
+    var total: u32 = 0;
+
+    for lane in self.lanes {
+      total = total.wrapping_add(lane);
+    }
+
+    total
+  }
+
+  /// The smaller value of each pair of lanes.
+  pub fn min(self, other: u32x8) -> u32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].min(other.lanes[i]);
+    }
+
+    u32x8 { lanes: lanes }
+  }
+
+  /// The larger value of each pair of lanes.
+  pub fn max(self, other: u32x8) -> u32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].max(other.lanes[i]);
+    }
+
+    u32x8 { lanes: lanes }
+  }
+}
+
+impl Add<u32x8, u32x8> for u32x8 {
+  fn add(self, other: u32x8) -> u32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_add(other.lanes[i]);
+    }
+
+    u32x8 { lanes: lanes }
+  }
+}
+
+impl Sub<u32x8, u32x8> for u32x8 {
+  fn sub(self, other: u32x8) -> u32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_sub(other.lanes[i]);
+    }
+
+    u32x8 { lanes: lanes }
+  }
+}
+
+impl Mul<u32x8, u32x8> for u32x8 {
+  fn mul(self, other: u32x8) -> u32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_mul(other.lanes[i]);
+    }
+
+    u32x8 { lanes: lanes }
+  }
+}
+
+impl Div<u32x8, u32x8> for u32x8 {
+  fn div(self, other: u32x8) -> u32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i] / other.lanes[i];
+    }
+
+    u32x8 { lanes: lanes }
+  }
+}
+
+/// Every lane multiplied by `other`.
+impl Mul<u32, u32x8> for u32x8 {
+  fn mul(self, other: u32) -> u32x8 {
+    var lanes = self.lanes;
+
+    for i in 0usize..8 {
+      lanes[i] = self.lanes[i].wrapping_mul(other);
+    }
+
+    u32x8 { lanes: lanes }
+  }
+}
+
+impl Index<usize, u32> for u32x8 {
+  fn index(self, index: usize) -> u32 {
+    self.lanes[index]
+  }
+}
+
+impl IndexMut<usize, u32> for u32x8 {
+  fn index_set(self, index: usize, value: u32) {
+    self.lanes[index] = value;
+  }
+}

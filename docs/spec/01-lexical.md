@@ -36,7 +36,9 @@ while     zod
 the name of one, and is an ordinary name elsewhere. `type` is one too: it declares a
 [type alias](02-types.md#type-aliases) only before the name of one. So is `is`: after an
 expression it [tests the class of an instance](04-classes.md#testing-the-class-of-an-instance)
-(`component is Rigidbody`), and elsewhere it is an ordinary name.
+(`component is Rigidbody`), and elsewhere it is an ordinary name. And `pro`: before a member of a
+class it makes it [visible to subclasses](04-classes.md#visibility-of-members), and elsewhere it
+is an ordinary name.
 
 `include`, `include_str`, `include_bytes`, `concat` and `env` are the names of the
 [built-in macros](09-modules.md#built-in-macros-s4) when `!(` follows them (`include_str!("file")`),
@@ -82,7 +84,8 @@ struct Timespec { pub tv_sec: i64; pub tv_nsec: i64; }
 - The attributes below are the compiler's. Any other name, or a path (`@editor::property`), is a
   [decorator](04-classes.md#decorators): a function of the program marked `@decorator`
   ([ADR-0121](../adr/0121-decorators-and-cpp-sources.md)). Several attributes are separated by spaces or lines.
-- Attributes: `@cfg(condition)` on items ([conditional compilation](09-modules.md#conditional-compilation-s1));
+- Attributes: `@any_thread` on `extern "C"` functions C calls from threads of its own
+  ([function pointers](10-ffi.md#function-pointers)); `@cfg(condition)` on items ([conditional compilation](09-modules.md#conditional-compilation-s1));
   `@default` on structs, enums and the variants of enums ([defaults](05-interfaces-generics.md#defaults));
   `@export("symbol")` on `extern "C"` functions; `@link_name("symbol")` on the functions and
   globals of `extern "C"` blocks; `@repr(C)` on structs and unions, and `@repr(C)` or an

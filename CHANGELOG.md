@@ -15,6 +15,15 @@ The sources say 1.1.0.
 
 ### Added
 
+- `pro` members of classes, as C#'s `protected`: visible in the class and its subclasses
+  ([ADR-0122](docs/adr/0122-callbacks-protected-simd-and-packages.md)).
+- `@any_thread` on an `extern "C" fn` that C calls from threads of its own; only those make the
+  reference counts atomic, and the other callbacks check that they run on the thread of `main`.
+- `std::simd`: `f32x4`, `f32x8`, `f64x2`, `f64x4`, `i32x4`, `i32x8`, `u32x4` and `u32x8`, with
+  operators lane by lane, as Rust's.
+- Sandboxed packages: `sandbox = true` in `[package]` or `nova build --sandbox`, with `--trust`
+  for the engine, forbid `unsafe`, C and the modules of `std` that leave the program (`E0213`).
+- `nova package --target <target>`: a signed APK for Android, or a signed `.app` for iOS.
 - Decorators, as TypeScript's: a function marked `@decorator` receives a `reflect::Class`,
   `reflect::Field` or `reflect::Method` and the arguments of `@name(...)`, before `main`;
   `std::reflect::get` and `set` read and write the decorated fields
@@ -92,6 +101,10 @@ The sources say 1.1.0.
 
 ### Changed
 
+- Using an `extern "C" fn` as a value no longer makes the reference counts atomic unless it is
+  marked `@any_thread`: sokol's callbacks keep plain counts, about twice as fast in a frame, and
+  a callback that C calls from another thread panics with a message that names the attribute
+  ([ADR-0122](docs/adr/0122-callbacks-protected-simd-and-packages.md)).
 - **Breaking:** the prelude functions `print`, `println` and `eprintln` are now the macros
   `print!`, `println!` and `eprintln!`: `println(text)` is `println!("{}", text)`, and
   `println(f"...")` is `println!(f"...")` or `println!("...")`. The old calls are an error whose help

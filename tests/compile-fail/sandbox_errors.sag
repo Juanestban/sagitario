@@ -1,0 +1,38 @@
+// What sandboxed code cannot do (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+// sag-flags: --sandbox
+use std::fs; //~ ERROR E0213
+use std::time::Duration;
+use std::{env, io}; //~ ERROR E0213
+use std as root; //~ ERROR E0213
+
+extern "C" { //~ ERROR E0213
+  fn abs(value: i32) -> i32;
+}
+
+extern "C" fn callback() {} //~ ERROR E0213
+
+@export("entry")
+extern "C" fn exported() {} //~ ERROR E0213
+
+unsafe fn raw() {} //~ ERROR E0213
+
+struct Point {
+  pub x: f32;
+
+  pub unsafe fn raw(self) {} //~ ERROR E0213
+}
+
+fn main() {
+  const scores: Map<String, i32> = new Map();
+
+  scores.insert("a", Duration::from_secs(1).as_secs() as i32);
+  println!("{}", root::time::Duration::from_secs(2).as_secs());
+  io::stdout().flush();
+
+  unsafe { //~ ERROR E0213
+    raw();
+  }
+
+  println!("{} {}", fs::exists("x"), env::args().len());
+  std::process::exit(0); //~ ERROR E0213
+}

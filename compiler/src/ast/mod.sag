@@ -21,6 +21,9 @@ pub enum Visibility {
   Public,
   /// `prv`: a member visible only inside its struct, enum or class.
   Private,
+  /// `pro`: a member of a class visible inside it and its subclasses, as C#'s `protected`
+  /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  Protected,
   /// `pub(pkg)`: visible in the whole package, as Rust's `pub(crate)`
   /// (docs/adr/0111-modules-as-rust.md, Q792).
   Package,
@@ -77,6 +80,9 @@ pub struct PackageInfo {
   pub name: String;
   /// Indices in `Package::packages` of the packages it depends on directly.
   pub dependencies: List<usize>;
+  /// Code downloaded with a game, which cannot reach the machine outside the program: no
+  /// `unsafe`, C or files (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  pub sandboxed: bool;
 }
 
 /// One source file.
@@ -446,6 +452,9 @@ pub struct FnDecl {
   pub body: Block;
   /// `@decorator fn`: a function decorating classes, fields or methods (ADR-0121).
   pub decorator: bool;
+  /// `@any_thread extern "C" fn`: C may call it from threads of its own, which makes the
+  /// reference counts of the program atomic (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  pub any_thread: bool;
   pub span: Span;
 }
 

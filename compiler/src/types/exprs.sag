@@ -2271,7 +2271,12 @@ fn method_call(cx: Checker, value: Expr, receiver: Expr, method: Ident, args: Li
         None => function_owner.is_none(),
       };
 
-      if types::is_private(decl.visibility) && !own && !types::std_uses_prelude_member(cx, function) {
+      if types::is_protected(decl.visibility) && !types::reaches_protected(cx, function_owner) {
+        cx.diagnostics.push(
+          Diagnostic::error(codes::PRIVATE_MEMBER, method.span, "the method `" + name + "` of `" + shown + "` is `pro`: only its class and their subclasses call it")
+            .with_label(decl.name.span, "declared `pro` here"),
+        );
+      } else if types::is_private(decl.visibility) && !own && !types::std_uses_prelude_member(cx, function) {
         cx.diagnostics.push(
           Diagnostic::error(codes::PRIVATE_MEMBER, method.span, "the method `" + name + "` of `" + shown + "` is private").with_label(decl.name.span, "declared `prv` here"),
         );

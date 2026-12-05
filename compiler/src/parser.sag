@@ -64,7 +64,7 @@ pub const MACROS: String = "include include_str include_bytes concat env";
 
 /// The attributes of the compiler. Any other name is a decorator, a function of the program
 /// (docs/adr/0121-decorators-and-cpp-sources.md).
-pub const ATTRIBUTES: String = "cfg decorator default deprecated export link_name macro_export repr test thread_local";
+pub const ATTRIBUTES: String = "any_thread cfg decorator default deprecated export link_name macro_export repr test thread_local";
 
 /// An attribute as written; `Parser::apply_attributes` checks it against its item.
 struct Attribute {
@@ -127,6 +127,8 @@ struct Applied {
   pub default: Option<Span>;
   /// `@decorator` on a function.
   pub decorator: Option<Span>;
+  /// `@any_thread` on an `extern "C" fn` (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  pub any_thread: bool;
   /// The decorators of a class or of a member (ADR-0121).
   pub decorators: List<Attribute>;
 }
@@ -2482,6 +2484,7 @@ class Parser {
       return_type: Some(ty),
       body: body,
       decorator: false,
+      any_thread: false,
       span: start.to(end),
     };
 
@@ -2657,7 +2660,7 @@ class Parser {
   /// Checks the attributes of an item: `@export("symbol")` on an `extern "C" fn`, `@repr(C)` on
   /// a struct. Errors are reported and the attribute is ignored.
   prv fn apply_attributes(self, attributes: List<Attribute>, target: AttributeTarget) -> Applied {
-    var applied = Applied { export: None, link_name: None, repr_c: false, packed: false, align: 0, repr: None, thread_local: None, default: None, decorator: None, decorators: new List() };
+    var applied = Applied { export: None, link_name: None, repr_c: false, packed: false, align: 0, repr: None, thread_local: None, default: None, decorator: None, any_thread: false, decorators: new List() };
     const seen: List<String> = new List();
 
     for attribute in attributes {
@@ -2789,6 +2792,14 @@ class Parser {
         }
       } else if name == "default" {
         self.attribute_error(attribute.span, "`@default` applies to structs, enums and the variants of enums", Some("implement `Default` for other types: `impl Default for Name { fn default() -> Name { ... } }`"));
+      } else if name == "any_thread" {
+        if !extern_fn {
+          self.attribute_error(attribute.span, "`@any_thread` applies to `extern \"C\"` functions", Some("only a function C calls may run on a thread of C's"));
+        } else if attribute.args.is_empty() {
+          applied.any_thread = true;
+        } else {
+          self.attribute_error(attribute.span, "`@any_thread` takes no arguments", None);
+        }
       } else if name == "decorator" {
         const is_fn = match target {
           AttributeTarget::Fn => true,
@@ -2820,7 +2831,7 @@ class Parser {
         self.attribute_error(
           attribute.span,
           "unknown attribute `@" + name + "`",
-          Some("the attributes are `@cfg(condition)`, `@decorator`, `@default`, `@export(\"symbol\")`, `@link_name(\"symbol\")`, `@repr(C)` and `@thread_local`"),
+          Some("the attributes are `@any_thread`, `@cfg(condition)`, `@decorator`, `@default`, `@export(\"symbol\")`, `@link_name(\"symbol\")`, `@repr(C)` and `@thread_local`"),
         );
       }
     }
@@ -2892,7 +2903,10 @@ class Parser {
 
       decl.extern_c = true;
       decl.is_unsafe = is_unsafe;
-      decl.export = self.apply_attributes(attributes, AttributeTarget::ExternFn).export;
+      const applied = self.apply_attributes(attributes, AttributeTarget::ExternFn);
+
+      decl.export = applied.export;
+      decl.any_thread = applied.any_thread;
 
       return Ok(Item::Fn(decl));
     }
@@ -2978,6 +2992,7 @@ class Parser {
       return_type: Some(ty),
       body: Block { stmts: new List(), tail: None, span: span },
       decorator: false,
+      any_thread: false,
       span: span,
     };
 
@@ -3167,6 +3182,7 @@ class Parser {
       const member = self.member();
 
       self.reject_member_decorators();
+      self.reject_protected(member);
 
       match member {
         Ok(Member::Const(decl)) => consts.push(decl),
@@ -3346,6 +3362,8 @@ class Parser {
       const before = self.pos;
       const member = self.member();
 
+      self.check_class_protected(member);
+
       // Read after the whole class, which they describe.
       for attribute in self.member_decorators {
         match member {
@@ -3455,6 +3473,7 @@ class Parser {
       const member = self.member();
 
       self.reject_member_decorators();
+      self.reject_protected(member);
 
       match member {
         Ok(Member::Fn(function)) => {
@@ -3651,6 +3670,9 @@ class Parser {
     } else if self.at_keyword("prv") {
       self.advance();
       visibility = Visibility::Private;
+    } else if self.at_protected() {
+      self.advance();
+      visibility = Visibility::Protected;
     } else {
       self.diagnostics.push(
         Diagnostic::error(codes::MISSING_VISIBILITY, start, "members must be declared `pub` or `prv`")
@@ -3756,6 +3778,67 @@ class Parser {
     }
   }
 
+  /// `pro`, a contextual keyword before the declaration of a member: an ordinary name elsewhere
+  /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  prv fn at_protected(self) -> bool {
+    if let TokenKind::Ident(name) = self.kind() {
+      if name == "pro" {
+        const next = self.nth_kind(1);
+
+        for word in List::from(["var", "const", "fn", "abstract", "override", "async", "unsafe", "weak"]) {
+          if is_keyword(next, word) {
+            return true;
+          }
+        }
+
+        // A field of a struct, `pro x: f32;`, which is an error.
+        return is_ident(next) && is_punct(self.nth_kind(2), ":");
+      }
+    }
+
+    false
+  }
+
+  /// `pro` applies to the fields, methods and initializer of a class, which its subclasses use;
+  /// not to its static functions and constants.
+  prv fn check_class_protected(self, member: Result<Member, ()>) {
+    const span = match member {
+      Ok(Member::Fn(function)) => match function.visibility {
+        Visibility::Protected if function.self_param.is_none() && function.name.name != "new" => Some(function.name.span),
+        _ => None,
+      },
+      Ok(Member::Const(decl)) => match decl.visibility {
+        Visibility::Protected => Some(decl.name.span),
+        _ => None,
+      },
+      _ => None,
+    };
+
+    if let Some(found) = span {
+      self.diagnostics.push(
+        Diagnostic::error(codes::UNEXPECTED_TOKEN, found, "only fields, methods and the initializer of a class can be `pro`").with_help("write `pub` or `prv`"),
+      );
+    }
+  }
+
+  /// `pro` on a member of a struct or an enum, which have no subclasses.
+  prv fn reject_protected(self, member: Result<Member, ()>) {
+    const found = match member {
+      Ok(Member::Field(field)) => Some((field.visibility, field.span)),
+      Ok(Member::Fn(function)) => Some((function.visibility, function.span)),
+      Ok(Member::Const(decl)) => Some((decl.visibility, decl.span)),
+      Err(_) => None,
+    };
+
+    if let Some((visibility, span)) = found {
+      if let Visibility::Protected = visibility {
+        self.diagnostics.push(
+          Diagnostic::error(codes::UNEXPECTED_TOKEN, span, "only the members of classes can be `pro`").with_help("structs and enums have no subclasses: write `pub` or `prv`"),
+        );
+      }
+    }
+  }
+
   /// Decorators on a member of a struct or an enum, which take none.
   prv fn reject_member_decorators(self) {
     for attribute in self.member_decorators {
@@ -3801,6 +3884,7 @@ class Parser {
       return_type: None,
       body: Block { stmts: new List(), tail: Some(call), span: span },
       decorator: false,
+      any_thread: false,
       span: span,
     }
   }
@@ -3958,6 +4042,7 @@ class Parser {
       span: start.to(block_body.span),
       body: block_body,
       decorator: false,
+      any_thread: false,
     })
   }
 

@@ -57,6 +57,7 @@ Programs use libraries through [dependencies](#dependencies), and C uses them th
 | `nova build` | Compiles each program of the package into `target/debug/<program>`, and the library's [outputs](#library-outputs) when the package has no programs or `[lib] outputs` asks for them |
 | `nova run [-- args]` | Compiles and runs the program with `args`; Nova exits with the program's exit code. A package with several programs needs `--bin <name>` |
 | `nova check` | Checks the library, then each program, without generating code |
+| `nova package --target <target>` | Builds an app to install: a signed APK for Android, a signed `.app` for iOS ([apps](#apps)) |
 | `nova clean` | Removes `target/`, the outputs of [build scripts](#build-scripts) with it |
 | `nova fmt` | Formats the `.sag` files of the package as `sag fmt`, with its `sagitariofmt.toml` ([the formatter](fmt.md)); `--check` reports instead of writing |
 | `nova update self` | Updates Sagitario (`sag` and `nova`) to the latest release ([updating](#updating)) |
@@ -74,7 +75,10 @@ Nova uses the nearest `Nova.toml` above.
 | `--sanitize=thread` | build, run | ThreadSanitizer instead, where the C compiler has it (Linux, macOS) |
 | `--emit-c` | build, run | Also writes the generated C next to the executable or the library |
 | `--cc <compiler>` | build, run | The C compiler; overrides `SAG_CC` |
-| `--target <target>` | build, check | Compiles for another machine ([targets](#targets)) |
+| `--target <target>` | build, check, package | Compiles for another machine ([targets](#targets)) |
+| `--sandbox` | build, run, check | Sandboxes the package and its dependencies ([sandboxed packages](#sandboxed-packages)) |
+| `--trust <name>` | build, run, check | With a sandbox, leaves the dependency `name` unrestricted |
+| `--sign <identity>`, `--profile <file>` | package | The identity and provisioning profile of a `.app` for iOS devices |
 | `--diagnostic-format <fmt>` | build, run, check | `human` (default) or `short` |
 
 Exit codes: 0 on success, 1 when the package has errors or a command fails, 2 for invalid
@@ -111,6 +115,7 @@ license = "MIT OR Apache-2.0"        # optional
 | `version` | Required. A [Semantic Versioning](https://semver.org) version: `MAJOR.MINOR.PATCH`, optionally followed by `-pre.release` and `+build` |
 | `description`, `license` | Optional strings |
 | `authors` | An optional array of strings |
+| `sandbox` | An optional boolean: `true` sandboxes the package as `--sandbox` ([sandboxed packages](#sandboxed-packages)) |
 
 `[dependencies]` lists the package's [dependencies](#dependencies), `[lib]` and `[[bin]]` describe
 its [library and programs](#lib-and-bin), and `[link]` adds [C libraries and sources](#linking-c).
@@ -432,13 +437,51 @@ nova check --target armv7-linux-androideabi
   (Android 7.0). A library's `.so` is what an app loads with JNI; programs run with `adb shell`.
 - **iOS** needs macOS with Xcode, found through `xcrun`; the minimum version is iOS 13.0. iOS runs
   no standalone programs, so only libraries build, and only the static one unless
-  `[lib] outputs` asks for the dynamic one too.
+  `[lib] outputs` asks for the dynamic one too; `nova package` puts the program in a
+  [`.app`](#apps).
 - The sizes of `isize`, `usize`, `c_long` and the sign of `c_char` follow the target
   ([FFI](spec/10-ffi.md#stdffi)): a literal that fits on one target may not fit on another.
 - Programs built for a target cannot run on this machine (`nova run --target` is an error), and
   `--sanitize` only works for this machine. Running on a device or an emulator is not
   automated yet.
 - Other targets, such as Linux from Windows, are not supported yet.
+
+## Apps
+
+Rationale: [ADR-0122](adr/0122-callbacks-protected-simd-and-packages.md), Q858. `nova package`
+builds an app to install, as cargo-apk and cargo-mobile2 do for Rust:
+
+```sh
+nova package --target aarch64-linux-android   # target/aarch64-linux-android/debug/<name>.apk
+nova package --target aarch64-apple-ios-sim   # target/aarch64-apple-ios-sim/debug/<name>.app
+nova package --target aarch64-apple-ios --sign "Apple Development: ..." --profile game.mobileprovision
+```
+
+- **Android**: the package's library, built as `lib<name>.so`, in an APK whose `NativeActivity`
+  loads it: the library exports `ANativeActivity_onCreate`, as `sokol_app.h` does. Nova needs the
+  Android SDK (`ANDROID_HOME` or `ANDROID_SDK_ROOT`), and uses its newest build tools (aapt,
+  zipalign, apksigner) and platform. It signs with Android Studio's debug key,
+  `~/.android/debug.keystore`, which it creates with the JDK's `keytool` when missing.
+- **iOS**: the package's program in `<name>.app`, with an `Info.plist` (iOS 13.0, iPhone and iPad).
+  For the simulator it is signed ad hoc, and `xcrun simctl install` installs it. For devices,
+  `--sign` names the identity (`security find-identity -v -p codesigning`) and `--profile` the
+  provisioning profile, whose entitlements it is signed with.
+- The identifier of the app is `org.sagitario.<name>`.
+
+## Sandboxed packages
+
+Rationale: [ADR-0122](adr/0122-callbacks-protected-simd-and-packages.md), Q857. Code downloaded
+with a game, as s&box's, builds sandboxed: with `sandbox = true` in `[package]`, or `--sandbox`.
+The engine that loads it is trusted with `--trust`:
+
+```sh
+nova build --sandbox --trust luna
+```
+
+The package and its other dependencies cannot use `unsafe` blocks, declare `unsafe` functions, C
+functions, `extern "C" fn` or `@export`, import `std` itself, or name `std::env`, `std::ffi`,
+`std::fs`, `std::net`, `std::process` and `std::thread`: each is an error `E0213` when compiling.
+What the game needs from the machine, the engine gives it through safe functions.
 
 ## Errors
 

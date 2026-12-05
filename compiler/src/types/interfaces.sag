@@ -42,7 +42,7 @@ pub fn interface_defs(cx: Checker) {
         cx.error(codes::INVALID_WEAK, field.name.span, "only class fields can be `weak`");
       }
 
-      fields.push(FieldDef { name: field.name.name, ty: cx.type_expr(field.ty), public: true, mutable: types::is_var(field), is_weak: false, span: field.span });
+      fields.push(FieldDef { name: field.name.name, ty: cx.type_expr(field.ty), public: true, protected: false, mutable: types::is_var(field), is_weak: false, span: field.span });
     }
 
     const methods = cx.resolution.interfaces[index].functions;
@@ -817,7 +817,7 @@ fn check_fields(cx: Checker, item: TypeItem, interface_ref: NamedRef) {
               None => own.field.ty,
             };
 
-            found = Some(FieldDef { name: own.field.name, ty: ty, public: own.field.public, mutable: own.field.mutable, is_weak: own.field.is_weak, span: own.field.span });
+            found = Some(FieldDef { name: own.field.name, ty: ty, public: own.field.public, protected: own.field.protected, mutable: own.field.mutable, is_weak: own.field.is_weak, span: own.field.span });
           }
         }
       }
@@ -976,7 +976,7 @@ fn check_methods(cx: Checker, item: TypeItem, interface_ref: NamedRef, own: bool
     };
     const same_generics = cx.generic_count(ParamOwner::Fn(method)) == own_args.len();
 
-    if types::is_private(implementation.visibility) {
+    if types::is_private(implementation.visibility) || types::is_protected(implementation.visibility) {
       cx.error(codes::INVALID_IMPL, implementation.name.span, "`" + name + "` must be `pub` to implement `" + interface_name + "`");
     } else if implementation.is_unsafe {
       cx.diagnostics.push(

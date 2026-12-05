@@ -172,7 +172,9 @@ Nova compiles C11 only. It needs to compile `.cpp` sources with the C++ compiler
 one, and link the C++ library. Box2D 3, miniaudio, the stb libraries, cgltf and fontstash are C,
 and work today.
 
-**R10. The cost of atomic reference counts.** Using an `extern "C" fn` as a value makes the whole
+**R10. The cost of atomic reference counts. Done** (ADR-0122, Q852 and Q853: atomic counts were
+about 2× slower on 20000 instances; only `@any_thread` callbacks make them atomic, and the others
+check that they run on the main thread). Using an `extern "C" fn` as a value makes the whole
 program count references atomically, since C might call it from another thread. Every sokol program
 does this for its callbacks. Atomic counts are slower than plain ones in the hot code of a frame.
 First measure it on a sample with many class instances. If the cost matters, make it narrower, for
@@ -196,7 +198,8 @@ restarts it, which takes about a second.
 **R12. The web target. Out of scope.** sokol runs in browsers through Emscripten (WebGL2 or
 WebGPU), but Luna does not target the web: no `wasm32` target is planned for it.
 
-**R13. Smaller needs, by the order the engine will meet them.**
+**R13. Smaller needs, by the order the engine will meet them. Done** (ADR-0122: `pro`, `std::simd`,
+`nova package` for an APK or a `.app`, and sandboxed packages).
 - `protected` members for the base classes of the engine (deferred since the MVP).
 - SIMD types for math and skinning.
 - Packaging Android (APK with a `NativeActivity`, which `sokol_app.h` uses) and iOS (an Xcode

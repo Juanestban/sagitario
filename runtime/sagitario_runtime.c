@@ -2225,7 +2225,25 @@ extern int _setmode(int fd, int mode);
 #define SAG_O_BINARY 0x8000
 #endif
 
+/* Set on the thread running `main`, and whether a `main` runs at all. */
+static _Thread_local bool sag_on_main_thread = false;
+static bool sag_has_main_thread = false;
+
+void sag_callback_enter(const char *name) {
+  if (sag_has_main_thread && !sag_on_main_thread) {
+    char message[512];
+
+    snprintf(message, sizeof message,
+             "the `extern \"C\" fn` `%s` was called from a thread the program did not start; mark it "
+             "`@any_thread` if C calls it from threads of its own",
+             name);
+    sag_panic(message);
+  }
+}
+
 void sag_rt_init(int argc, char **argv) {
+  sag_on_main_thread = true;
+  sag_has_main_thread = true;
 #ifdef _WIN32
   _setmode(0, SAG_O_BINARY);
   _setmode(1, SAG_O_BINARY);

@@ -1,0 +1,62 @@
+// Who reaches `pro` members (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+interface Named {
+  fn name(self) -> String;
+}
+
+class Base {
+  pro var health: i32;
+
+  pro fn new(self) {
+    self.health = 10;
+  }
+
+  pro fn heal(self) {
+    self.health += 1;
+  }
+
+  pub fn hit(self) {
+    self.health -= 1;
+  }
+}
+
+class Label impl Named {
+  pub fn new(self) {}
+
+  pro fn name(self) -> String { //~ ERROR E0329
+    "label"
+  }
+}
+
+class Player extends Base {
+  pub fn new(self) {
+    zod.new();
+    self.health = 20;
+    self.heal();
+  }
+
+  pub override fn heal(self) { //~ ERROR E0327
+    self.health += 2;
+  }
+
+  pro override fn hit(self) { //~ ERROR E0327
+    self.health -= 2;
+  }
+}
+
+class Other {
+  pub fn new(self) {}
+
+  pub fn peek(self, base: Base) -> i32 {
+    base.heal(); //~ ERROR E0205
+    base.health //~ ERROR E0205
+  }
+}
+
+fn main() {
+  const player = new Player();
+  const other = new Other();
+
+  println!("{}", new Label().name()); //~ ERROR E0205
+  println!("{}", player.health); //~ ERROR E0205
+  println!("{}", other.peek(new Base())); //~ ERROR E0205
+}

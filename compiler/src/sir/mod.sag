@@ -72,6 +72,13 @@ pub struct Program {
   /// The fields whose `reflect::Field` the program builds, each with the C functions reading and
   /// writing it.
   pub accessors: List<Accessor>;
+  /// The `extern "C" fn`s marked `@any_thread`, which C may call from threads of its own: taking
+  /// one as a value makes the reference counts atomic
+  /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
+  pub any_thread: List<u32>;
+  /// The program's other `extern "C" fn`s, which check that C calls them on the program's thread
+  /// when its counts are not atomic.
+  pub thread_checks: List<u32>;
 }
 
 /// A decorated field of class instance `class_id`, at `index` among its fields: the C functions
@@ -1201,10 +1208,22 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
 
   // In the order their classes are declared, as TypeScript runs decorators when it loads a module.
   const decorators: List<u32> = new List();
+  const any_thread: List<u32> = new List();
+  const thread_checks: List<u32> = new List();
 
   for index in 0..resolution.functions.len() {
-    if resolution.is_decorator_call(index as u32) {
-      decorators.push(index as u32);
+    const id = index as u32;
+
+    if resolution.is_decorator_call(id) {
+      decorators.push(id);
+    }
+
+    if let Some(decl) = resolution.fn_decl(package, id) {
+      if decl.extern_c && decl.any_thread {
+        any_thread.push(id);
+      } else if decl.extern_c && !resolution.is_std_source(resolution.functions[index].module) {
+        thread_checks.push(id);
+      }
     }
   }
 
@@ -1240,6 +1259,8 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
     binary_heap_class: typed.prelude.binary_heap,
     decorators: decorators,
     accessors: registry.accessors,
+    any_thread: any_thread,
+    thread_checks: thread_checks,
   })
 }
 

@@ -1,0 +1,22 @@
+// `std::simd` (docs/adr/0122-callbacks-protected-simd-and-packages.md): operators lane by lane,
+// scalars, indexing, `splat`, `sum`, `min`, `max`, `abs`, `sqrt`, and integer lanes that wrap.
+// expect-stdout: [10, 5, 7, 9] 31 4
+// expect-stdout: [2.5, 2.5, 3, 4]
+// expect-stdout: [1.5, 2]
+// expect-stdout: -2147483648 48
+// expect-stdout: [4294967295, 0, 1, 2]
+use std::simd::{f32x4, f64x2, i32x8, u32x4};
+
+fn main() {
+  const a = f32x4::from_array([1.0, 2.0, 3.0, 4.0]);
+  var b = a * 2.0 + f32x4::splat(1.0);
+
+  b[0] = 10.0;
+  println!("{:?} {} {}", b.to_array(), b.sum(), f32x4::LANES);
+  println!("{:?}", (-a).abs().max(f32x4::splat(2.5)).to_array());
+  println!("{:?}", (f64x2::from_array([9.0, 16.0]).sqrt() / f64x2::splat(2.0)).to_array());
+
+  const big = i32x8::splat(2147483647) + i32x8::splat(1);
+  println!("{} {}", big[7], (i32x8::splat(-3) * 2).abs().sum());
+  println!("{:?}", (u32x4::from_array([1, 2, 3, 4]) - u32x4::splat(2)).to_array());
+}

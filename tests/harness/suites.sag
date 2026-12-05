@@ -372,7 +372,12 @@ fn run_case(cx: Context, suite: String, case: Case) -> Result<(), String> {
     return Err("compile-fail tests need at least one `//~ ERROR` or `//~ WARN` annotation");
   }
 
-  const ran = support::run(cx.sag_command(List::from(["check", "--diagnostic-format", "short", file])).env("SAG_LEAK_CHECK", "1"))?;
+  const check_args = List::from(["check", "--diagnostic-format", "short"]);
+
+  check_args.extend(expectations.flags.iter());
+  check_args.push(file);
+
+  const ran = support::run(cx.sag_command(check_args).env("SAG_LEAK_CHECK", "1"))?;
   // A file with only warnings compiles.
   const has_errors = expectations.diagnostics.iter().any((found) => found.contains(": E"));
 

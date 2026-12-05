@@ -37,10 +37,16 @@ const dog = new Dog("Rex");
 ## Visibility of members
 
 - Every class member (field, [constant](03-memory.md#constants-of-types) or method) **must**
-  declare `pub` or `prv`.
+  declare `pub`, `prv` or `pro`.
 - `pub`: visible wherever the class is visible.
 - `prv`: visible only inside the declaring class. Subclasses cannot access it.
-- There is no `protected` level in the MVP (open for reconsideration later).
+- `pro` ([ADR-0122](../adr/0122-callbacks-protected-simd-and-packages.md), Q854 and Q855), as
+  C#'s `protected`: visible inside the declaring class and its subclasses, at any depth, and
+  nowhere else (`E0205`). Fields, methods and the initializer can be `pro`; static functions and
+  constants cannot, nor members of structs and enums (`E0100`). A `pro` initializer builds
+  instances only through `zod.new(...)` in subclasses. An `override` keeps the visibility of the
+  method it overrides, `pro` or `pub` (`E0327`), and a `pro` method cannot implement an interface
+  (`E0329`). `pro` is a keyword only before a member: elsewhere it is an ordinary name.
 
 ## Construction
 
