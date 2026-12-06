@@ -77,6 +77,12 @@ pub fn generate(program: Program) -> GeneratedC {
     threads = true;
   }
 
+  // A plugin and the program loading it share their objects, which any of their threads may
+  // reach (docs/adr/0123-plugins.md).
+  if program.plugin || program.plugin_host {
+    threads = true;
+  }
+
   // The others run on the program's thread, which they check while the counts are plain.
   if !threads {
     generator.thread_checks = program.thread_checks;
@@ -114,12 +120,13 @@ pub fn generate(program: Program) -> GeneratedC {
 
   generator.out = new StringBuilder();
   generator.list_support();
-  generator.class_support(order);
   generator.field_accessors(program);
+  generator.class_support(order, program);
   generator.debug_closure(program);
   generator.interface_support(program);
   generator.closure_support(program);
   generator.statics(program);
+  generator.shared_statics(program);
   generator.debug_support(program);
 
   for index in 0..program.functions.len() {
@@ -635,6 +642,11 @@ class Generator {
       }
     }
 
+    // The `Option`s the accessors of fields write, which may be no function's local.
+    for accessor in program.accessors {
+      self.visit_type(types::of(TypeKind::Option(accessor.ty)), done, order);
+    }
+
     for decl in program.externs {
       for ty in decl.params {
         self.visit_type(ty, done, order);
@@ -909,7 +921,52 @@ class Generator {
   }
 
   /// The vtables, then the functions that create and destroy instances.
-  pub fn class_support(self, order: List<Aggregate>) {
+  pub fn class_support(self, order: List<Aggregate>, program: Program) {
+    // The descriptors, declared first since a parent may come after its subclass.
+    for aggregate in order {
+      if let Aggregate::Class(index) = aggregate {
+        self.out.append(`static const sag_class sag_class_c${index};\n`);
+      }
+    }
+
+    for aggregate in order {
+      if let Aggregate::Class(index) = aggregate {
+        if let Some(instance) = self.classes.get(index) {
+          const parent = match instance.parent {
+            Some(parent_index) => `&sag_class_c${parent_index}`,
+            None => "NULL",
+          };
+
+          // Its own fields, by their order in the class, for `reflect::fields`.
+          const fields: List<String> = new List();
+
+          if program.all_fields {
+            for position in 0..instance.fields.len() {
+              for accessor_index in 0..program.accessors.len() {
+                const accessor = program.accessors[accessor_index];
+
+                if accessor.class_id == index && accessor.index == position {
+                  const access = `sag_field_get_${accessor_index}, sag_field_set_${accessor_index}`;
+
+                  fields.push("{ " + c_string_literal(accessor.name) + `, ${instance.type_id}u, ${accessor.hash}u, ` + c_string_literal(accessor.type_name) + `, ${accessor.writable}, ` + access + " }");
+                  break;
+                }
+              }
+            }
+          }
+
+          var listed = "0, NULL";
+
+          if !fields.is_empty() {
+            self.out.append(`static const sag_field_info sag_fields_c${index}[] = { ` + fields.join(", ") + " };\n");
+            listed = `${fields.len()}, sag_fields_c${index}`;
+          }
+
+          self.out.append(`static const sag_class sag_class_c${index} = { ${instance.type_id}u, ${parent}, ` + c_string_literal(instance.display_name) + `, ${listed} };\n`);
+        }
+      }
+    }
+
     for aggregate in order {
       if let Aggregate::Class(index) = aggregate {
         const methods: List<String> = new List();
@@ -1014,7 +1071,7 @@ class Generator {
 
           self.out.append(`static sag_dyn sag_todyn_${index}(` + value_ty + " value) {\n");
           self.out.append(`  sag_b${box_index} *box = sag_object_alloc(sizeof(sag_b${box_index}));\n  box->value = value;\n` + retain);
-          self.out.append(`  sag_object_init((sag_object *)box, sag_drop_b${box_index}, NULL);\n`);
+          self.out.append(`  sag_object_init((sag_object *)box, sag_drop_b${box_index}, NULL, NULL);\n`);
           self.out.append(`  return (sag_dyn){(sag_object *)box, &sag_it_${index}};\n}\n`);
         }
         None => {
@@ -1275,7 +1332,7 @@ class Generator {
     self.out.append(`static sag_object *sag_new_c${index}(void) {\n`);
     self.out.append("  " + name + " *value = sag_object_alloc(sizeof(" + name + "));\n");
     self.out.append("  *value = (" + name + "){0};\n");
-    self.out.append("  sag_object_init((sag_object *)value, " + destroy + ", " + vtable + ");\n");
+    self.out.append("  sag_object_init((sag_object *)value, " + destroy + ", " + vtable + `, &sag_class_c${index});\n`);
     self.out.append("  return (sag_object *)value;\n}\n");
   }
 
@@ -1290,29 +1347,13 @@ class Generator {
       TypeKind::Class(named) => self.class_index(named),
       _ => return "false",
     };
-    const tests: List<String> = new List();
 
-    for index in 0..self.classes.len() {
-      var current: Option<usize> = Some(index);
-
-      while let Some(found) = current {
-        if found == target {
-          const instance = self.classes[index];
-          const destroy = if instance.user_drop.is_some() { `sag_destroy_c${index}` } else { `sag_drop_c${index}` };
-
-          tests.push(object + "->drop == " + destroy);
-          break;
-        }
-
-        current = match self.classes.get(found) {
-          Some(instance) => instance.parent,
-          None => None,
-        };
-      }
+    match self.classes.get(target) {
+      Some(instance) => `sag_class_is(${object}, ${instance.type_id}u)`,
+      None => "false",
     }
-
-    if tests.is_empty() { "false" } else { "(" + tests.join(" || ") + ")" }
   }
+
 
   /// The C functions of `reflect::get` and `reflect::set` for each decorated field
   /// (docs/adr/0121-decorators-and-cpp-sources.md): `NULL`, an instance of another class, a type
@@ -2372,8 +2413,21 @@ class Generator {
     body.push("  sag_debug_end(sb, sag_n > 0, indent, pretty, false, \"]\");");
   }
 
-  /// The C `main`, which calls the program's `main`; a library has none.
+  /// The C `main`, which calls the program's `main`; a library has none. A plugin has
+  /// `sag_plugin_start`, which the program loading it calls to run its decorators
+  /// (docs/adr/0123-plugins.md).
   pub fn entry_point(self, program: Program) {
+    if program.plugin {
+      self.out.append("void sag_plugin_start(void);\nvoid sag_plugin_start(void) {\n");
+
+      for decorator in program.decorators {
+        self.out.append("  " + fn_name(decorator) + "();\n");
+      }
+
+      self.out.append("}\n");
+      return;
+    }
+
     const entry_id = match program.entry {
       Some(found) => found,
       None => return,
@@ -2455,12 +2509,40 @@ class Generator {
   /// computing its value on the first use (docs/adr/0083-global-state.md, Q527); a value the
   /// compiler computed is the start of the storage. The values are released at exit for the leak
   /// check only (Q532).
+  /// The functions a plugin host exports for the statics its plugins share
+  /// (docs/adr/0123-plugins.md).
+  pub fn shared_statics(self, program: Program) {
+    if !program.plugin_host {
+      return;
+    }
+
+    for index in 0..program.statics.len() {
+      const def = program.statics[index];
+
+      if let Some(shared) = def.shared {
+        const ty = self.c_type(def.ty);
+
+        self.out.append(ty + " *" + shared + "(const char *file, int line);\n");
+        self.out.append(ty + " *" + shared + "(const char *file, int line) {\n  return " + static_getter(index as u32) + "(file, line);\n}\n\n");
+      }
+    }
+  }
+
   pub fn statics(self, program: Program) {
     for index in 0..program.statics.len() {
       const def = program.statics[index];
       const ty = self.c_type(def.ty);
       const value = `sag_static_value_${index}`;
       const head = "static " + ty + " *" + static_getter(index as u32) + "(const char *file, int line) {\n";
+
+      // A plugin uses the statics of the program that loads it (docs/adr/0123-plugins.md).
+      if let Some(shared) = def.shared {
+        if program.plugin {
+          self.out.append(ty + " *" + shared + "(const char *file, int line);\n");
+          self.out.append(head + "  return " + shared + "(file, line);\n}\n\n");
+          continue;
+        }
+      }
       const managed = self.layouts.is_managed(def.ty);
       // One storage per thread (Q529).
       const storage = if def.thread_local { "static _Thread_local " } else { "static " };
@@ -3658,7 +3740,7 @@ class Generator {
           index += 1;
         }
 
-        self.line(`sag_object_init((sag_object *)sag_closure, sag_drop_env${env_index}, NULL);`);
+        self.line(`sag_object_init((sag_object *)sag_closure, sag_drop_env${env_index}, NULL, NULL);`);
         self.line(dest + " = (sag_fnval){(sag_method)" + fn_name(function) + ", (sag_object *)sag_closure};");
         self.indent -= 1;
         self.line("}");

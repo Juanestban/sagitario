@@ -262,6 +262,10 @@ static void sag_fn_815(sag_object *l0);
 
 static void sag_elem_release_0(void *element) { sag_fnval_release((*(sag_fnval *)element)); }
 
+static const sag_class sag_class_c0;
+static const sag_class sag_class_c1;
+static const sag_class sag_class_c0 = { 11959244961980096162u, NULL, "Task<()>", 0, NULL };
+static const sag_class sag_class_c1 = { 12948476136731747080u, NULL, "Task<String>", 0, NULL };
 static void sag_drop_c0(sag_object *object) {
   sag_c0 *value = (sag_c0 *)object;
   sag_object_release(value->f1);
@@ -269,7 +273,7 @@ static void sag_drop_c0(sag_object *object) {
 static sag_object *sag_new_c0(void) {
   sag_c0 *value = sag_object_alloc(sizeof(sag_c0));
   *value = (sag_c0){0};
-  sag_object_init((sag_object *)value, sag_drop_c0, NULL);
+  sag_object_init((sag_object *)value, sag_drop_c0, NULL, &sag_class_c0);
   return (sag_object *)value;
 }
 static void sag_drop_c1(sag_object *object) {
@@ -280,7 +284,7 @@ static void sag_drop_c1(sag_object *object) {
 static sag_object *sag_new_c1(void) {
   sag_c1 *value = sag_object_alloc(sizeof(sag_c1));
   *value = (sag_c1){0};
-  sag_object_init((sag_object *)value, sag_drop_c1, NULL);
+  sag_object_init((sag_object *)value, sag_drop_c1, NULL, &sag_class_c1);
   return (sag_object *)value;
 }
 
@@ -375,7 +379,7 @@ static sag_object * sag_fn_0(sag_string l0, uint32_t l1) {
     sag_closure->c1 = l0;
     sag_string_retain(sag_closure->c1);
     sag_closure->c2 = l1;
-    sag_object_init((sag_object *)sag_closure, sag_drop_env0, NULL);
+    sag_object_init((sag_object *)sag_closure, sag_drop_env0, NULL, NULL);
     l3 = (sag_fnval){(sag_method)sag_fn_775, (sag_object *)sag_closure};
   }
   ((void (*)(sag_object *))(l3.fn))(l3.env);
@@ -395,7 +399,7 @@ static sag_object * sag_fn_1(void) {
     *sag_closure = (sag_env1){0};
     sag_closure->c0 = l0;
     sag_object_retain(sag_closure->c0);
-    sag_object_init((sag_object *)sag_closure, sag_drop_env1, NULL);
+    sag_object_init((sag_object *)sag_closure, sag_drop_env1, NULL, NULL);
     l1 = (sag_fnval){(sag_method)sag_fn_783, (sag_object *)sag_closure};
   }
   ((void (*)(sag_object *))(l1.fn))(l1.env);
@@ -543,7 +547,7 @@ static sag_object * sag_fn_777(sag_s0 l0) {
     sag_env2 *sag_closure = sag_object_alloc(sizeof(sag_env2));
     sag_closure->c0 = l1;
     sag_object_retain(sag_closure->c0);
-    sag_object_init((sag_object *)sag_closure, sag_drop_env2, NULL);
+    sag_object_init((sag_object *)sag_closure, sag_drop_env2, NULL, NULL);
     l5 = (sag_fnval){(sag_method)sag_fn_815, (sag_object *)sag_closure};
   }
   sag_task_timer(l4, l5);

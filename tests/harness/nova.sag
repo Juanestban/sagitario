@@ -38,6 +38,7 @@ pub fn tests() -> List<Test> {
     support::test("compiles_cpp_sources", compiles_cpp_sources),
     support::test("sandboxes_packages_but_trusted_dependencies", sandboxes_packages_but_trusted_dependencies),
     support::test("packages_apps", packages_apps),
+    support::test("loads_plugins_sharing_the_runtime", loads_plugins_sharing_the_runtime),
     support::test("runs_build_scripts_before_their_packages", runs_build_scripts),
     support::test("runs_build_scripts_again_only_when_needed", reruns_build_scripts),
     support::test("the_language_server_sees_packages_as_nova_builds_them", language_server_sees_packages),
@@ -1007,6 +1008,33 @@ fn packages_apps(cx: Context) -> Result<(), String> {
   expect_contains("Info.plist", plist, "<string>iPhoneSimulator</string>")?;
   expect(fs::is_file(path::join(bundle, "game")), "no program in the `.app`")?;
   expect_success("codesign --verify", support::run(new Command("codesign").args(List::from(["--verify", bundle])))?)
+}
+
+/// A game built as a plugin of `luna`, which a program of `luna` loads: the instances it creates
+/// are `luna`'s classes for `is`, `as` and their methods, and the statics and the runtime are the
+/// program's (docs/adr/0123-plugins.md).
+fn loads_plugins_sharing_the_runtime(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+  const luna = path::join(temp, "luna");
+  const game = path::join(temp, "game");
+  const host = path::join(temp, "host");
+
+  package(luna, manifest("luna", no_pairs()), List::from([pair("lib.sag", "use std::any::TypeId;\n\n/// A component of the engine, which games extend.\npub abstract class Component {\n  pub const name: String;\n\n  pub fn new(self, name: String) {\n    self.name = name;\n  }\n\n  pub abstract fn update(self) -> i32;\n}\n\npub class Sprite extends Component {\n  pub fn new(self, name: String) {\n    zod.new(name);\n  }\n\n  pub override fn update(self) -> i32 {\n    0\n  }\n}\n\npub class Camera extends Component {\n  pub fn new(self) {\n    zod.new(\"camera\");\n  }\n\n  pub override fn update(self) -> i32 {\n    0\n  }\n}\n\nstatic var CREATED: i32 = 0;\n\n/// Counts what games create, in a static the engine shares with its plugins.\npub fn created() -> i32 {\n  unsafe {\n    CREATED += 1;\n    CREATED\n  }\n}\n\npub fn sprite_id() -> u64 {\n  TypeId::of<Sprite>().hash()\n}\n")]))?;
+  package(game, manifest("game", List::from([pair("luna", "../luna")])) + "\n[lib]\noutputs = [\"plugin\"]\n", List::from([pair("lib.sag", "use luna::Sprite;\nuse std::env;\nuse std::ffi::c_void;\nuse std::mem;\n\nclass Hero extends Sprite {\n  pub var health: i32;\n\n  pub fn new(self) {\n    zod.new(\"hero\");\n    self.health = 10;\n  }\n\n  pub override fn update(self) -> i32 {\n    self.health -= 1;\n    self.health\n  }\n}\n\n@export(\"game_create\")\nextern \"C\" fn create() -> *mut c_void {\n  luna::created();\n  mem::into_raw(new Hero())\n}\n\n@export(\"game_sprite_id\")\nextern \"C\" fn sprite_id() -> u64 {\n  luna::sprite_id()\n}\n\n@export(\"game_arguments\")\nextern \"C\" fn arguments() -> usize {\n  env::args().len()\n}\n")]))?;
+  package(host, `[package]\nname = "host"\nversion = "0.1.0"\nplugin-host = true\n\n[dependencies]\nluna = { path = "../luna" }\n`, List::from([pair("main.sag", "use luna::{Camera, Component, Sprite};\nuse std::env;\nuse std::ffi::{Library, c_void};\nuse std::mem;\nuse std::reflect;\n\nfn main() {\n  const game = Library::open(env::args()[1]).unwrap();\n\n  unsafe {\n    const start = game.symbol(\"sag_plugin_start\").unwrap() as unsafe extern \"C\" fn();\n    const create = game.symbol(\"game_create\").unwrap() as unsafe extern \"C\" fn() -> *mut c_void;\n    const sprite_id = game.symbol(\"game_sprite_id\").unwrap() as unsafe extern \"C\" fn() -> u64;\n    const arguments = game.symbol(\"game_arguments\").unwrap() as unsafe extern \"C\" fn() -> usize;\n\n    start();\n\n    const component: Component = mem::from_raw(create());\n\n    println!(\"{} {} {}\", component is Sprite, component is Camera, component.name);\n    println!(\"{} {}\", component.update(), (component as Sprite).unwrap().update());\n    println!(\"{} {} {}\", luna::created(), sprite_id() == luna::sprite_id(), arguments());\n\n    const names: List<String> = new List();\n\n    for field in reflect::fields(component) {\n      names.push(field.name() + \":\" + field.type_name());\n    }\n\n    println!(\"{} {}\", reflect::class_of(component).name(), names.join(\" \"));\n  }\n}\n")]))?;
+
+  if support::windows() {
+    const refused = nova_fails(cx, game, List::from(["build"]), 1)?;
+
+    return expect_contains("nova build", refused.stderr, "plugins are not supported on Windows yet");
+  }
+
+  nova_ok(cx, game, List::from(["build"]))?;
+
+  const library = under(game, List::from(["target", "debug", if macos() { "libgame.dylib" } else { "libgame.so" }]));
+  const run = nova_ok(cx, host, List::from(["run", "--", library]))?;
+
+  support::expect_equal("nova run", run.stdout, "true false hero\n9 8\n2 true 2\nHero name:String health:i32\n")
 }
 
 /// `app`, which uses `geo`, each with a build script that writes Sagitario to its `OUT_DIR`; gives

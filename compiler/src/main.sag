@@ -152,7 +152,7 @@ fn parse_compile_options(args: List<String>, mode: Mode) -> Result<CompileOption
       options.cc = Some(flag_value(flag, inline, args, index)?);
     } else if flag == "--target" {
       options.target = Some(flag_value(flag, inline, args, index)?);
-    } else if flag == "--output" || flag == "--out-dir" || flag == "--library" || flag == "--name" || flag.starts_with("--link-") || flag.starts_with("--dependency") || flag == "--env" || flag == "--uses" || flag == "--static" || flag == "--dynamic" || flag == "--sandbox" || flag == "--ios-app" {
+    } else if flag == "--output" || flag == "--out-dir" || flag == "--library" || flag == "--name" || flag.starts_with("--link-") || flag.starts_with("--dependency") || flag == "--env" || flag == "--uses" || flag == "--static" || flag == "--dynamic" || flag == "--sandbox" || flag == "--ios-app" || flag == "--plugin" || flag == "--plugin-host" {
       // Hidden: how Nova passes a package to the compiler (docs/adr/0060-driver-parity-for-nova.md).
       package_option(options, mode, flag, inline, args, index)?;
     } else if flag == "--seed-host" {
@@ -276,7 +276,9 @@ fn assignment(text: String, flag: String) -> Result<List<String>, String> {
 ///   `--link-arg <arg>`: what `[link]` and build scripts add;
 /// - `--sandbox`, `--dependency-sandbox <index>`: the input's package, or a dependency, is
 ///   sandboxed (docs/adr/0122-callbacks-protected-simd-and-packages.md);
-/// - `--ios-app`: a program for iOS, which `nova package` puts in a `.app` (Q858).
+/// - `--ios-app`: a program for iOS, which `nova package` puts in a `.app` (Q858);
+/// - `--plugin`, `--plugin-host`: a library built as a plugin, and a program that loads plugins
+///   (docs/adr/0123-plugins.md).
 fn package_option(options: CompileOptions, mode: Mode, flag: String, inline: Option<String>, args: List<String>, index: Position) -> Result<(), String> {
   if flag == "--library" {
     options.library = true;
@@ -285,6 +287,19 @@ fn package_option(options: CompileOptions, mode: Mode, flag: String, inline: Opt
 
   if flag == "--sandbox" {
     options.sandboxed.push(0);
+    return Ok(());
+  }
+
+  if flag == "--plugin" || flag == "--plugin-host" {
+    require_codegen(mode, flag)?;
+
+    if flag == "--plugin" {
+      options.plugin = true;
+      options.library = true;
+    } else {
+      options.plugin_host = true;
+    }
+
     return Ok(());
   }
 

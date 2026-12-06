@@ -54,6 +54,9 @@ const STD_UNICODE: String = include_str!("../std/unicode.sag");
 /// (docs/adr/0110-the-core-in-sagitario.md).
 const CORE_STD: String = "env time core";
 
+/// Every module of `std` written in Sagitario.
+const ALL_STD: String = "env time core any collections ffi fs hash hint io math mem net path process ptr reflect simd sync sys task thread unicode";
+
 /// The source of the standard library module `std::name` written in Sagitario.
 fn std_source(name: String) -> Option<String> {
   // Change this and use match for improve the design
@@ -531,6 +534,9 @@ pub class Loader {
   prv var reloaded: bool;
   /// Loading for the language server (`Parser::editor`).
   pub var editor: bool;
+  /// Every module of `std`, for a plugin host: its plugins use its statics
+  /// (docs/adr/0123-plugins.md).
+  pub var all_std: bool;
 
   /// A loader for the program whose root module is `entry`, without dependencies until
   /// `add_dependency`.
@@ -547,6 +553,7 @@ pub class Loader {
     self.start_diagnostics = 0;
     self.reloaded = false;
     self.editor = false;
+    self.all_std = false;
   }
 
   /// Adds a package the input depends on, directly or not: package `index + 1` for dependency
@@ -690,7 +697,9 @@ pub class Loader {
     const attempted_std = new Map<String, bool>();
     var index = 0usize;
 
-    for name in CORE_STD.split(" ") {
+    const first = if self.all_std { ALL_STD } else { CORE_STD };
+
+    for name in first.split(" ") {
       attempted_std.insert(name, true);
 
       if let Some(text) = std_source(name) {
@@ -908,6 +917,6 @@ pub class Loader {
       infos.push(PackageInfo { name: loaded.name, dependencies: loaded.dependencies, sandboxed: false });
     }
 
-    Package { modules: self.modules, prelude: Some(prelude), std: self.std, library: false, packages: infos, target: target }
+    Package { name: "", modules: self.modules, prelude: Some(prelude), std: self.std, library: false, plugin: false, packages: infos, target: target }
   }
 }

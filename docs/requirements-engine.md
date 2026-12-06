@@ -182,7 +182,9 @@ example by declaring that a callback runs on the main thread only.
 
 ### P2
 
-**R11. Hot reload of game code.** s&box recompiles C# when a file is saved, and keeps the scene.
+**R11. Hot reload of game code. Done in Sagitario** (ADR-0123: plugins sharing the runtime,
+`TypeId` and classes across binaries, `reflect::fields`; the reload loop itself is Luna's).
+s&box recompiles C# when a file is saved, and keeps the scene.
 For Luna, the game's packages must build as a dynamic library that the engine loads and unloads
 (`std::ffi::Library` exists), sharing Sagitario values across the boundary. Today each binary has
 its own copy of the runtime, so classes, `String` and `List` cannot cross. Needed:

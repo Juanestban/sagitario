@@ -1,0 +1,63 @@
+// `reflect::class_of` and `reflect::fields` (docs/adr/0123-plugins.md): the class of an instance
+// when the program runs, and its fields, inherited ones first, which carry its state to another.
+// expect-stdout: Player true
+// expect-stdout: id: i32 true
+// expect-stdout: owner: Option<Base> false
+// expect-stdout: speed: f32 true
+// expect-stdout: name: String false
+// expect-stdout: tags: List<String> true
+// expect-stdout: 7 ["a", "b"]
+use std::reflect;
+
+class Base {
+  pub var id: i32;
+  pub weak var owner: Option<Base>;
+
+  pub fn new(self) {
+    self.id = 1;
+    self.owner = None;
+  }
+}
+
+class Player extends Base {
+  pub var speed: f32;
+  pub const name: String;
+  pub var tags: List<String>;
+
+  pub fn new(self) {
+    zod.new();
+    self.speed = 2.5;
+    self.name = "ada";
+    self.tags = List::from(["a"]);
+  }
+}
+
+fn main() {
+  const old = new Player();
+  const fresh = new Player();
+  const base: Base = old;
+
+  old.speed = 7.0;
+  old.tags.push("b");
+
+  const described = reflect::class_of(base);
+
+  println!("{} {}", described.name(), described.type_id().equals(std::any::TypeId::of<Player>()));
+
+  for field in reflect::fields(base) {
+    println!("{}: {} {}", field.name(), field.type_name(), field.is_mutable());
+  }
+
+  // Carries the state of one instance to another, as a reload does.
+  for field in reflect::fields(old) {
+    if field.type_name() == "f32" {
+      const value: Option<f32> = reflect::get(field, old);
+      reflect::set(field, fresh, value.unwrap());
+    } else if field.type_name() == "List<String>" {
+      const value: Option<List<String>> = reflect::get(field, old);
+      reflect::set(field, fresh, value.unwrap());
+    }
+  }
+
+  println!("{} {:?}", fresh.speed, fresh.tags);
+}

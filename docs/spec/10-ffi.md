@@ -309,6 +309,38 @@ const get_proc = unsafe { found as unsafe extern "C" fn(*mut c_void, *const c_ch
   ends. Linking a program with `[link]` remains the way for libraries it always needs.
 - `Library` is written in Sagitario (`compiler/std/ffi.sag`) on functions of the runtime.
 
+### Plugins
+
+Rationale: [ADR-0123](../adr/0123-plugins.md), Q861. A plugin is a Sagitario library that a
+Sagitario program loads with `Library` and shares its values with, as a game an engine reloads
+while it runs:
+
+```sag
+const game = Library::open("target/debug/libgame.dylib")?;
+
+unsafe {
+  const start = game.symbol("sag_plugin_start").unwrap() as unsafe extern "C" fn();
+  const create = game.symbol("game_create").unwrap() as unsafe extern "C" fn() -> *mut c_void;
+
+  start();                                           // its decorators
+  const component: Component = mem::from_raw(create());
+}
+```
+
+- The plugin is built with `[lib] outputs = ["plugin"]` in its `Nova.toml` (`sag build --plugin`),
+  and the program with `plugin-host = true` in `[package]` (`--plugin-host`). The plugin has no
+  runtime of its own: its strings, lists and instances are the program's, and it uses the
+  program's statics of the standard library and of its dependencies, which must be the
+  program's dependencies too. Its own package keeps its statics.
+- The instances a plugin creates are of the program's classes for `is`, `as` and calls of their
+  methods, and `TypeId`s agree; `reflect::fields` carries their state to the instances of a new
+  version of the plugin.
+- A plugin and its program count references atomically. A plugin exports `sag_plugin_start`,
+  which runs its decorators; the program calls it after loading it.
+- A plugin is never unloaded: to reload one, the program loads the new version from another
+  path, so the values created by the old one stay valid.
+- Plugins are not supported on Windows yet.
+
 ## Opaque types
 
 Rationale: [ADR-0103](../adr/0103-build-scripts-and-binding-generation.md) (Q721).

@@ -138,6 +138,9 @@ const moving = base is Rigidbody;   // bool
   other (`body is Sprite`) is an error (`E0305`).
 - `is` and `as` have the same precedence, higher than the arithmetic operators: `a is B && c` is
   `(a is B) && c`.
+- Every instance knows its class when the program runs: `is` and `as` compare the `TypeId`s of
+  its class and of its parents, so an instance a [plugin](10-ffi.md#plugins) created is of the
+  classes of the program that loaded it ([ADR-0123](../adr/0123-plugins.md), Q860).
 
 ## Decorators
 

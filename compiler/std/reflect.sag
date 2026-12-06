@@ -10,9 +10,41 @@
 //! const speed: Option<f32> = reflect::get(field, player);
 //! reflect::set(field, player, 2.5);
 //! ```
+//!
+//! `class_of` and `fields`, also from the compiler, describe the class of any instance when the
+//! program runs, and all its fields, to carry the state of an instance to another, as a game does
+//! when it reloads a plugin (docs/adr/0123-plugins.md):
+//!
+//! ```sag
+//! for field in reflect::fields(component) {
+//!   println!("{}: {}", field.name(), field.type_name());
+//! }
+//! ```
 
 use std::any::TypeId;
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void, string_from_c};
+
+// The descriptions of classes the compiler writes (docs/adr/0123-plugins.md).
+extern "C" {
+  fn sag_reflect_class_id(object: *mut c_void) -> u64;
+  fn sag_reflect_class_name(object: *mut c_void) -> *const c_void;
+  fn sag_reflect_field_count(object: *mut c_void) -> usize;
+  fn sag_reflect_field_name(object: *mut c_void, index: usize) -> *const c_void;
+  fn sag_reflect_field_owner(object: *mut c_void, index: usize) -> u64;
+  fn sag_reflect_field_type(object: *mut c_void, index: usize) -> u64;
+  fn sag_reflect_field_type_name(object: *mut c_void, index: usize) -> *const c_void;
+  fn sag_reflect_field_writable(object: *mut c_void, index: usize) -> bool;
+  fn sag_reflect_field_getter(object: *mut c_void, index: usize) -> unsafe extern "C" fn(*mut c_void, u64, *mut c_void) -> bool;
+  fn sag_reflect_field_setter(object: *mut c_void, index: usize) -> unsafe extern "C" fn(*mut c_void, u64, *mut c_void) -> bool;
+}
+
+/// The `TypeId` whose `hash()` is `hash`: a `TypeId` is a `u64`, which the descriptions of
+/// classes hold.
+fn type_id_of(hash: u64) -> TypeId {
+  var value = hash;
+
+  unsafe { *(&raw mut value as *mut TypeId) }
+}
 
 /// A class with a decorator.
 pub struct Class {
@@ -26,6 +58,11 @@ pub struct Class {
 
   pub fn type_id(self) -> TypeId {
     self.class_id
+  }
+
+  /// `reflect::class_of(instance)`, after the compiler made the instance a pointer.
+  prv fn of(instance: *mut c_void) -> Class {
+    unsafe { Class { class_name: string_from_c(sag_reflect_class_name(instance) as *const c_char), class_id: type_id_of(sag_reflect_class_id(instance)) } }
   }
 }
 
@@ -64,6 +101,27 @@ pub struct Field {
   /// Whether the field is `var`: `reflect::set` changes only those.
   pub fn is_mutable(self) -> bool {
     self.writable
+  }
+
+  /// `reflect::fields(instance)`, after the compiler made the instance a pointer.
+  prv fn all(instance: *mut c_void) -> List<Field> {
+    const fields: List<Field> = new List();
+
+    unsafe {
+      for index in 0..sag_reflect_field_count(instance) {
+        fields.push(Field {
+          field_name: string_from_c(sag_reflect_field_name(instance, index) as *const c_char),
+          owner_id: type_id_of(sag_reflect_field_owner(instance, index)),
+          value_id: type_id_of(sag_reflect_field_type(instance, index)),
+          value_type: string_from_c(sag_reflect_field_type_name(instance, index) as *const c_char),
+          writable: sag_reflect_field_writable(instance, index),
+          getter: sag_reflect_field_getter(instance, index),
+          setter: sag_reflect_field_setter(instance, index),
+        });
+      }
+    }
+
+    fields
   }
 
   /// `reflect::get<T>(field, instance)`, after the compiler made the instance a pointer.

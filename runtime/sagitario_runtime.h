@@ -218,6 +218,32 @@ void sag_builder_reserve(sag_builder builder, size_t additional);
 /* An entry of a vtable: a method, converted back to its own type before it is called. */
 typedef void (*sag_method)(void);
 
+/* What an instance knows of its class: its `TypeId`, made of its name so that every binary
+ * agrees on it, its parent and its name. `is` and `as` walk the parents, also for instances
+ * created by a plugin (docs/adr/0123-plugins.md). */
+/* A field of a class for `reflect::fields`: its name, the `TypeId`s of its class and of its
+ * type, the name of its type, and the functions reading and writing it (docs/adr/0123-plugins.md). */
+typedef bool (*sag_field_access)(void *instance, uint64_t type, void *value);
+
+typedef struct sag_field_info {
+  const char *name;
+  uint64_t owner;
+  uint64_t type;
+  const char *type_name;
+  bool writable;
+  sag_field_access get;
+  sag_field_access set;
+} sag_field_info;
+
+typedef struct sag_class {
+  uint64_t id;
+  const struct sag_class *parent;
+  const char *name;
+  /* Its own fields, when the program reflects them: inherited ones are its parent's. */
+  size_t field_count;
+  const sag_field_info *fields;
+} sag_class;
+
 /* The header every class instance starts with. `strong` counts the references to the object;
  * when it reaches zero, `drop` releases the object's fields. `weak` counts the weak references,
  * plus one held by all the strong ones together; the memory is freed when it reaches zero.
@@ -228,12 +254,28 @@ typedef struct sag_object {
   sag_count weak;
   void (*drop)(struct sag_object *object);
   const sag_method *vtable;
+  /* NULL for the objects that are not class instances: lists, closures, boxes. */
+  const sag_class *class_info;
 } sag_object;
 
 /* Allocates `size` bytes for an object; panics when out of memory. */
 void *sag_object_alloc(size_t size);
 /* Gives a new object one reference, its drop function and its vtable. */
-void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable);
+void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable, const sag_class *class_info);
+/* Whether `object`, an instance, is of the class whose `TypeId` is `id` or of a subclass. */
+bool sag_class_is(const sag_object *object, uint64_t id);
+/* `reflect::class_of` and `reflect::fields` of an instance: its class, and its fields, those of
+ * its parents first. */
+uint64_t sag_reflect_class_id(void *object);
+const char *sag_reflect_class_name(void *object);
+size_t sag_reflect_field_count(void *object);
+const char *sag_reflect_field_name(void *object, size_t index);
+uint64_t sag_reflect_field_owner(void *object, size_t index);
+uint64_t sag_reflect_field_type(void *object, size_t index);
+const char *sag_reflect_field_type_name(void *object, size_t index);
+bool sag_reflect_field_writable(void *object, size_t index);
+sag_field_access sag_reflect_field_getter(void *object, size_t index);
+sag_field_access sag_reflect_field_setter(void *object, size_t index);
 /* Both take a pointer to an object (whose first member is its `sag_object`), or NULL. */
 /* Destroys an object whose last strong reference went away (`sag_object_release`). Objects whose
  * last reference goes away while another is being destroyed are destroyed after it, in a loop,

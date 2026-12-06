@@ -24,6 +24,8 @@ pub class Manifest {
   /// `[[bin]]`, in order.
   pub var bins: List<BinSpec>;
   pub var link: LinkSpec;
+  /// `plugin-host = true`: its programs load plugins (docs/adr/0123-plugins.md).
+  pub var plugin_host: bool;
   /// `sandbox = true`: the package builds sandboxed, as with `nova build --sandbox`
   /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
   pub var sandbox: bool;
@@ -41,6 +43,7 @@ pub class Manifest {
     self.bins = new List();
     self.link = new LinkSpec();
     self.sandbox = false;
+    self.plugin_host = false;
     self.span = span;
   }
 }
@@ -53,6 +56,9 @@ pub struct LibrarySpec {
   pub outputs: bool;
   pub static_lib: bool;
   pub dynamic_lib: bool;
+  /// `outputs = ["plugin"]`: a plugin, which a program built with `plugin-host = true` loads
+  /// (docs/adr/0123-plugins.md).
+  pub plugin: bool;
   /// The `[lib]` header.
   pub span: Span;
 }
@@ -102,7 +108,7 @@ pub struct DependencySpec {
 /// Keys of other kinds of dependencies, which a later version of Nova provides.
 const FUTURE_DEPENDENCY_KEYS: String = "version git branch tag rev";
 
-const PACKAGE_KEYS: String = "name version description authors license sandbox";
+const PACKAGE_KEYS: String = "name version description authors license sandbox plugin-host";
 
 /// The tables of `Nova.toml`.
 const TABLES: String = "package dependencies lib bin link";
@@ -228,6 +234,13 @@ pub fn read(document: Document) -> Result<Manifest, Diagnostic> {
   manifest.bins = bins;
   manifest.link = link;
 
+  if let Some(entry) = toml::find(found.entries, "plugin-host") {
+    manifest.plugin_host = match entry.value.kind {
+      ValueKind::Boolean(value) => value,
+      _ => return Err(wrong_type(entry.value.span, "`plugin-host`", "a boolean", entry.value.kind)),
+    };
+  }
+
   if let Some(entry) = toml::find(found.entries, "sandbox") {
     manifest.sandbox = match entry.value.kind {
       ValueKind::Boolean(value) => value,
@@ -344,6 +357,7 @@ fn bin_spec(table: Table) -> Result<BinSpec, Diagnostic> {
 fn library_spec(table: Table) -> Result<LibrarySpec, Diagnostic> {
   var static_lib = true;
   var dynamic_lib = true;
+  var plugin = false;
   var path: Option<Spanned> = None;
   var written = false;
 
@@ -373,8 +387,11 @@ fn library_spec(table: Table) -> Result<LibrarySpec, Diagnostic> {
       } else if output.text == "dynamic" {
         seen = dynamic_lib;
         dynamic_lib = true;
+      } else if output.text == "plugin" {
+        seen = plugin;
+        plugin = true;
       } else {
-        return Err(Diagnostic::error(codes::INVALID_VALUE, output.span, `\`${output.text}\` is not a library output`).with_note("the outputs are `static` and `dynamic`"));
+        return Err(Diagnostic::error(codes::INVALID_VALUE, output.span, `\`${output.text}\` is not a library output`).with_note("the outputs are `static`, `dynamic` and `plugin`"));
       }
 
       if seen {
@@ -385,9 +402,14 @@ fn library_spec(table: Table) -> Result<LibrarySpec, Diagnostic> {
     if outputs.is_empty() {
       return Err(Diagnostic::error(codes::INVALID_VALUE, entry.value.span, "a library needs at least one output").with_help("write `outputs = [\"static\"]`"));
     }
+
+    // Both would be `lib<name>.so`, and a plugin needs the program that loads it.
+    if plugin && outputs.len() > 1 {
+      return Err(Diagnostic::error(codes::INVALID_VALUE, entry.value.span, "a plugin is the only output of its library").with_help("write `outputs = [\"plugin\"]`"));
+    }
   }
 
-  Ok(LibrarySpec { path: path, outputs: written, static_lib: static_lib, dynamic_lib: dynamic_lib, span: table.span })
+  Ok(LibrarySpec { path: path, outputs: written, static_lib: static_lib, dynamic_lib: dynamic_lib, plugin: plugin, span: table.span })
 }
 
 /// Whether `text` is a library name the linker's `-l` takes.

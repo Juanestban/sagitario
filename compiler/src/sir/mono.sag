@@ -188,6 +188,11 @@ pub fn class_instance(lw: Lowering, class_ref: NamedRef) -> usize {
 
   // Reserved first: a class may refer to itself through its fields.
   const created = new ClassInstance(class_ref, fields, weak_fields, field_names);
+  const class_ty = types::of(TypeKind::Class(class_ref));
+
+  created.type_id = pkg::sir::type_hash(lw.resolution, lw.package, class_ty);
+  created.display_name = types::text(class_ty);
+
 
   lw.registry.classes.push(created);
   lw.registry.class_index.insert(key, index);

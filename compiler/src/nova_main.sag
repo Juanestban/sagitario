@@ -1453,7 +1453,14 @@ fn compile(options: Options, mode: Mode) -> i32 {
         None => !ios,
       };
 
-      if mode == Mode::Package {
+      const plugin = match package.manifest.library {
+        Some(spec) => spec.plugin,
+        None => false,
+      };
+
+      if plugin {
+        args.push("--plugin");
+      } else if mode == Mode::Package {
         args.push("--dynamic");
       } else {
         if static_lib {
@@ -1520,6 +1527,10 @@ fn compile(options: Options, mode: Mode) -> i32 {
     args.extend(codegen.iter());
     args.push("--output");
     args.push(executable);
+
+    if package.manifest.plugin_host {
+      args.push("--plugin-host");
+    }
 
     if mode == Mode::Run {
       if !options.program_args.is_empty() {

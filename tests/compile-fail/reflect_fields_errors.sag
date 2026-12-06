@@ -1,0 +1,15 @@
+// `reflect::class_of` and `reflect::fields` take one instance of a class
+// (docs/adr/0123-plugins.md).
+use std::reflect;
+
+struct Point {
+  pub x: f32;
+}
+
+fn main() {
+  const point = Point { x: 1.0 };
+
+  reflect::fields(point); //~ ERROR E0300
+  reflect::class_of(3); //~ ERROR E0300
+  reflect::fields(); //~ ERROR E0301
+}

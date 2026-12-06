@@ -84,6 +84,10 @@ pub class CompileOptions {
   pub var sandboxed: List<usize>;
   /// `--ios-app`: a program for iOS inside a `.app` of `nova package`.
   pub var ios_app: bool;
+  /// `--plugin`: a library built as a plugin; `--plugin-host`: a program that loads plugins
+  /// (docs/adr/0123-plugins.md).
+  pub var plugin: bool;
+  pub var plugin_host: bool;
   /// The variables `env!` reads in each package before the environment: Nova's `OUT_DIR` for the
   /// package of each build script (docs/adr/0103-build-scripts-and-binding-generation.md, Q728).
   pub var package_env: List<PackageEnv>;
@@ -116,6 +120,8 @@ pub class CompileOptions {
     self.direct_dependencies = new List();
     self.sandboxed = new List();
     self.ios_app = false;
+    self.plugin = false;
+    self.plugin_host = false;
     self.package_env = new List();
     self.link = new Link();
     self.out_dir = None;
@@ -469,7 +475,7 @@ fn front_end(options: CompileOptions, generate: bool) -> Result<FrontEnd, i32> {
     library_header = Some(header::generate(options.name, loaded.package, resolution, typed, loaded.sources));
   }
 
-  const program = match sir::lower(loaded.package, resolution, typed, loaded.sources, diagnostics) {
+  var program = match sir::lower(loaded.package, resolution, typed, loaded.sources, diagnostics) {
     Ok(found) => found,
     Err(message) => {
       eprintln!(`internal compiler error: ${message}`);
@@ -482,6 +488,13 @@ fn front_end(options: CompileOptions, generate: bool) -> Result<FrontEnd, i32> {
 
   if !generate {
     return Ok(FrontEnd { c_source: None, header: library_header, exports: exports });
+  }
+
+  program.plugin = options.plugin;
+  program.plugin_host = options.plugin_host;
+
+  if options.plugin {
+    exports.push("sag_plugin_start");
   }
 
   Ok(FrontEnd { c_source: Some(codegen_c::generate(program)), header: library_header, exports: exports })
@@ -538,6 +551,7 @@ fn load_package(options: CompileOptions) -> Result<Loaded, i32> {
   }
 
   loader.set_direct_dependencies(options.direct_dependencies);
+  loader.all_std = options.plugin_host;
 
   for entry in options.package_env {
     loader.set_env(entry.package, entry.name, entry.value);
@@ -558,6 +572,8 @@ fn load_package(options: CompileOptions) -> Result<Loaded, i32> {
   var package = loader.package(prelude);
 
   package.library = options.library;
+  package.name = options.name;
+  package.plugin = options.plugin;
 
   for index in options.sandboxed {
     var info = package.packages[index];
@@ -1042,6 +1058,8 @@ fn compile_to(options: CompileOptions, executable: String) -> Result<CCompiler, 
 
   const compiler = compiler_for(options)?;
 
+  plugin_link_args(options, compiler)?;
+
   if options.target.is_some() && options.sanitize {
     eprintln!("error: `--sanitize` only works when compiling for this machine");
     return Err(EXIT_FAILURE);
@@ -1121,6 +1139,30 @@ fn build_with(compiler: CCompiler, generated: GeneratedC, dir: String, mode: Lis
   toolchain.executable(objects, link, executable)
 }
 
+// ---- Plugins ----------------------------------------------------------------------------------
+
+/// What the linker needs for plugins (docs/adr/0123-plugins.md): a plugin host exports its
+/// runtime and the statics plugins share, and a plugin leaves them for the dynamic linker to find
+/// in the program that loads it.
+fn plugin_link_args(options: CompileOptions, compiler: CCompiler) -> Result<(), i32> {
+  if !options.plugin && !options.plugin_host {
+    return Ok(());
+  }
+
+  if compiler.windows() {
+    eprintln!("error: plugins are not supported on Windows yet: a DLL cannot leave its symbols to the program that loads it");
+    return Err(EXIT_FAILURE);
+  }
+
+  if options.plugin_host {
+    options.link.args.push(if compiler.apple() { "-Wl,-export_dynamic" } else { "-rdynamic" });
+  } else if compiler.apple() {
+    options.link.args.push("-Wl,-undefined,dynamic_lookup");
+  }
+
+  Ok(())
+}
+
 // ---- Libraries --------------------------------------------------------------------------------
 
 /// The static library and the dynamic library (with its import library on Windows) a build of
@@ -1148,8 +1190,8 @@ fn library_files(compiler: CCompiler, options: CompileOptions, dir: String) -> L
   }
 
   LibraryFiles {
-    static_lib: if options.static_lib { Some(push_path(dir, static_name)) } else { None },
-    dynamic_lib: if options.dynamic_lib { Some(dynamic) } else { None },
+    static_lib: if options.static_lib && !options.plugin { Some(push_path(dir, static_name)) } else { None },
+    dynamic_lib: if options.dynamic_lib || options.plugin { Some(dynamic) } else { None },
     import_lib: if options.dynamic_lib { import } else { None },
   }
 }
@@ -1311,6 +1353,9 @@ pub fn build_library(options: CompileOptions) -> Result<List<String>, i32> {
   }
 
   const compiler = compiler_for(options)?;
+
+  plugin_link_args(options, compiler)?;
+
   const out_dir = match options.out_dir {
     Some(found) => found,
     None => path::parent(options.input).unwrap_or(""),
@@ -1345,7 +1390,15 @@ pub fn build_library(options: CompileOptions) -> Result<List<String>, i32> {
 }
 
 fn build_library_in(options: CompileOptions, compiler: CCompiler, generated: GeneratedC, exports: List<String>, files: LibraryFiles, dir: String, written: List<String>) -> Result<(), i32> {
-  const sources = write_generated(generated, dir)?;
+  const sources: List<String> = new List();
+
+  // A plugin uses the runtime of the program that loads it.
+  for source in write_generated(generated, dir)? {
+    if !options.plugin || !source.ends_with("sagitario_runtime.c") {
+      sources.push(source);
+    }
+  }
+
   const mode = compiler.mode(options.release);
   const windows_target = compiler.windows();
 

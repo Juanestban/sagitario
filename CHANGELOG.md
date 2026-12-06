@@ -24,6 +24,10 @@ The sources say 1.1.0.
 - Sandboxed packages: `sandbox = true` in `[package]` or `nova build --sandbox`, with `--trust`
   for the engine, forbid `unsafe`, C and the modules of `std` that leave the program (`E0213`).
 - `nova package --target <target>`: a signed APK for Android, or a signed `.app` for iOS.
+- Plugins: `[lib] outputs = ["plugin"]` builds a library that a program with
+  `plugin-host = true` loads and shares its runtime, statics, classes and `TypeId`s with, for
+  reloading a game while it runs; `reflect::class_of` and `reflect::fields` describe any instance
+  and carry its state ([ADR-0123](docs/adr/0123-plugins.md)).
 - Decorators, as TypeScript's: a function marked `@decorator` receives a `reflect::Class`,
   `reflect::Field` or `reflect::Method` and the arguments of `@name(...)`, before `main`;
   `std::reflect::get` and `set` read and write the decorated fields
@@ -101,6 +105,9 @@ The sources say 1.1.0.
 
 ### Changed
 
+- `TypeId` is made of the names of types with their packages, and `is` and `as` read the class an
+  instance points to: both agree across a program and its plugins. Instances are one pointer
+  larger ([ADR-0123](docs/adr/0123-plugins.md)).
 - Using an `extern "C" fn` as a value no longer makes the reference counts atomic unless it is
   marked `@any_thread`: sokol's callbacks keep plain counts, about twice as fast in a frame, and
   a callback that C calls from another thread panics with a message that names the attribute

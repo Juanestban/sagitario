@@ -127,9 +127,10 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0117](0117-macro-rules.md) | `macro_rules!`, as Rust's | Accepted |
 | [0118](0118-the-formatter.md) | The formatter, `sag fmt`, as rustfmt | Accepted |
 | [0119](0119-linking-for-apple-and-raw-arguments.md) | Objective-C sources, frameworks, linker arguments and arrays of arrays in C layouts | Accepted |
-| [0120](0120-engine-language-features.md) | Instances as C pointers, packed and aligned layouts, `is` and `as`, `TypeId`, and running tasks per frame | Accepted |
+| [0120](0120-engine-language-features.md) | Instances as C pointers, packed and aligned layouts, `is` and `as`, `TypeId`, and running tasks per frame | Accepted (Q844 and Q845 refined by 0123) |
 | [0121](0121-decorators-and-cpp-sources.md) | Decorators, `std::reflect`, and C++ sources in Nova | Accepted |
 | [0122](0122-callbacks-protected-simd-and-packages.md) | Callbacks on the main thread, `pro` members, `std::simd`, sandboxed packages and `nova package` | Accepted |
+| [0123](0123-plugins.md) | Plugins: dynamic libraries sharing the runtime, `TypeId` and classes across binaries, and the reflection of all fields | Accepted |
 
 ## Template
 

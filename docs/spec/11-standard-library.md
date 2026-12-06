@@ -523,6 +523,9 @@ systems.insert(TypeId::of<Physics>(), physics);
 - `TypeId::of<T>()` is the identity of `T` with its type arguments: equal for the same type and
   different for others. `TypeId` implements `Hash`, so it is a key of a `Map`.
 - In a generic function, `TypeId::of<T>()` is the identity of each type argument.
+- It is made of the name of the type with its package and modules (`luna::scene::Component`), so
+  a program and the [plugins](10-ffi.md#plugins) it loads agree on it
+  ([ADR-0123](../adr/0123-plugins.md), Q859).
 
 ## `std::reflect`
 
@@ -533,10 +536,24 @@ Rationale: [ADR-0121](../adr/0121-decorators-and-cpp-sources.md), Q850.
 | `Class` | `name()`, `type_id()` |
 | `Field` | `name()`, `owner()` (the `TypeId` of its class), `type_id()`, `type_name()` (`"f32"`), `is_mutable()` |
 | `Method` | `name()`, `owner()` |
+| `class_of(instance) -> Class` | The class of the instance when the program runs ([ADR-0123](../adr/0123-plugins.md), Q862) |
+| `fields(instance) -> List<Field>` | Every field of the class of the instance, those of its parents first |
 | `get<T>(field: Field, instance) -> Option<T>` | The field of an instance of its class, when `T` is its type |
 | `set<T>(field: Field, instance, value: T) -> bool` | Changes a `var` field the same way; whether it did |
 
-- Only decorators receive these descriptions: the program cannot build them.
+- Decorators receive these descriptions, and `class_of` and `fields` give them for any class
+  instance or interface value (`E0300` otherwise); the program cannot build them otherwise.
+- `fields` carries the state of an instance to another of the same class, as a game does when it
+  reloads a plugin:
+
+  ```sag
+  for field in reflect::fields(old) {
+    if field.type_name() == "f32" {
+      const value: Option<f32> = reflect::get(field, old);
+      reflect::set(field, fresh, value.unwrap());
+    }
+  }
+  ```
 
 ## `std::simd`
 

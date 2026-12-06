@@ -72,6 +72,8 @@ pub struct Program {
   /// The fields whose `reflect::Field` the program builds, each with the C functions reading and
   /// writing it.
   pub accessors: List<Accessor>;
+  /// Whether the descriptions of classes list all their fields (docs/adr/0123-plugins.md).
+  pub all_fields: bool;
   /// The `extern "C" fn`s marked `@any_thread`, which C may call from threads of its own: taking
   /// one as a value makes the reference counts atomic
   /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
@@ -79,6 +81,10 @@ pub struct Program {
   /// The program's other `extern "C" fn`s, which check that C calls them on the program's thread
   /// when its counts are not atomic.
   pub thread_checks: List<u32>;
+  /// `--plugin`: a dynamic library that the program loading it runs with its own runtime and
+  /// statics; `--plugin-host`: a program that loads plugins (docs/adr/0123-plugins.md).
+  pub plugin: bool;
+  pub plugin_host: bool;
 }
 
 /// A decorated field of class instance `class_id`, at `index` among its fields: the C functions
@@ -96,6 +102,9 @@ pub struct Accessor {
   pub writable: bool;
   /// A `weak` field, which `reflect::get` and `reflect::set` do not reach.
   pub is_weak: bool;
+  /// Its name and the name of its type, for `reflect::fields`.
+  pub name: String;
+  pub type_name: String;
 }
 
 /// A `static`: its storage, reached through `sag_static_N(file, line)`, which gives its address.
@@ -117,6 +126,9 @@ pub struct StaticDef {
   pub symbol: String;
   /// Of the standard library, as `ExternDecl::in_std`.
   pub in_std: bool;
+  /// The C function a plugin host exports for a static of the standard library or of a
+  /// dependency, and which a plugin calls instead of keeping its own (docs/adr/0123-plugins.md).
+  pub shared: Option<String>;
 }
 
 /// The function of the FFI unit giving the address of the C global of the static `id`.
@@ -726,18 +738,97 @@ pub fn is_valueless(ty: Type) -> bool {
 }
 
 /// A text that identifies a type the way Rust's equality does: ids and arguments, not names.
-/// The `TypeId` of `ty`: FNV-1a of its identity, so that equal types have equal keys
-/// (docs/adr/0120-engine-language-features.md, Q845).
-pub fn type_hash(ty: Type) -> u64 {
+/// The `TypeId` of `ty`: FNV-1a of its name as every compilation spells it, with its package and
+/// modules, so that a library loaded by the program agrees with it
+/// (docs/adr/0120-engine-language-features.md, Q845; docs/adr/0123-plugins.md).
+pub fn type_hash(resolution: Resolution, package: Package, ty: Type) -> u64 {
+  fnv(stable_key(resolution, package, ty))
+}
+
+/// FNV-1a of `text`.
+fn fnv(text: String) -> u64 {
   var hash = 14695981039346656037u64;
 
-  for byte in type_key(ty).bytes() {
+  for byte in text.bytes() {
     hash = (hash ^ (byte as u64)).wrapping_mul(1099511628211);
   }
 
   hash
 }
 
+/// The package and the modules of the source module `module`, as every compilation names them:
+/// `--name` for the package being compiled, `std` and `prelude` for the standard library.
+fn stable_prefix(package: Package, module: usize) -> List<String> {
+  const parts: List<String> = new List();
+
+  if let Some(found) = package.modules.get(module) {
+    if package.std.contains(module) {
+      parts.push("std");
+    } else if package.prelude == Some(module) {
+      parts.push("prelude");
+    } else if found.package == 0 {
+      parts.push(package.name);
+    } else {
+      parts.push(package.packages[found.package].name);
+    }
+
+    for segment in found.path {
+      parts.push(segment);
+    }
+  }
+
+  parts
+}
+
+/// `luna::scene::Component`: the package, the modules and the name of a type.
+pub fn stable_name(resolution: Resolution, package: Package, item: TypeItem) -> String {
+  const info = match item {
+    TypeItem::Struct(id) => resolution.structs.get(id as usize),
+    TypeItem::Enum(id) => resolution.enums.get(id as usize),
+    TypeItem::Class(id) => resolution.classes.get(id as usize),
+    TypeItem::Interface(id) => resolution.interfaces.get(id as usize),
+  };
+  const parts = match info {
+    Some(found) => stable_prefix(package, found.module),
+    None => new List(),
+  };
+
+  parts.push(resolution.type_name(package, item));
+  parts.join("::")
+}
+
+/// `type_key` with the names of `stable_name` instead of ids.
+fn stable_key(resolution: Resolution, package: Package, ty: Type) -> String {
+  const args = (list: List<Type>) => {
+    const keys: List<String> = new List();
+
+    for arg in list {
+      keys.push(stable_key(resolution, package, arg));
+    }
+
+    "<" + keys.join(",") + ">"
+  };
+
+  match ty.kind {
+    TypeKind::Struct(named) => stable_name(resolution, package, TypeItem::Struct(named.id)) + args(named.args),
+    TypeKind::Enum(named) => stable_name(resolution, package, TypeItem::Enum(named.id)) + args(named.args),
+    TypeKind::Class(named) => stable_name(resolution, package, TypeItem::Class(named.id)) + args(named.args),
+    TypeKind::Interface(named) => stable_name(resolution, package, TypeItem::Interface(named.id)) + args(named.args),
+    TypeKind::Function { params, ret } => "fn" + args(params) + ">" + stable_key(resolution, package, ret),
+    TypeKind::CFn { is_unsafe, params, ret } => (if is_unsafe { "ucfn" } else { "cfn" }) + args(params) + ">" + stable_key(resolution, package, ret),
+    TypeKind::Array { elem, len } => "[" + stable_key(resolution, package, elem) + `;${len}]`,
+    TypeKind::Tuple(elems) => "T" + args(elems),
+    TypeKind::List(elem) => "L(" + stable_key(resolution, package, elem) + ")",
+    TypeKind::Option(value) => "O(" + stable_key(resolution, package, value) + ")",
+    TypeKind::Result { value, error } => "R(" + stable_key(resolution, package, value) + "," + stable_key(resolution, package, error) + ")",
+    TypeKind::Ptr { mutable, pointee } => (if mutable { "*m" } else { "*c" }) + "(" + stable_key(resolution, package, pointee) + ")",
+    TypeKind::Ref { mutable, pointee } => (if mutable { "&m" } else { "&c" }) + "(" + stable_key(resolution, package, pointee) + ")",
+    TypeKind::Slice { mutable, elem } => (if mutable { "&m[" } else { "&c[" }) + stable_key(resolution, package, elem) + "]",
+    _ => type_key(ty),
+  }
+}
+
+/// A text that identifies a type the way Rust's equality does: ids and arguments, not names.
 pub fn type_key(ty: Type) -> String {
   match ty.kind {
     TypeKind::Struct(named) => `s${named.id}` + args_key(named.args),
@@ -788,6 +879,9 @@ pub fn subst_key(subst: Subst) -> String {
 /// A class type with its type arguments, as the program uses it.
 pub class ClassInstance {
   pub var class_ref: NamedRef;
+  /// Its `TypeId`, and its name as written, for `reflect::class_of` (docs/adr/0123-plugins.md).
+  pub var type_id: u64;
+  pub var display_name: String;
   /// The class instance of its parent.
   pub var parent: Option<usize>;
   /// The types of the class's own fields.
@@ -804,6 +898,8 @@ pub class ClassInstance {
 
   pub fn new(self, class_ref: NamedRef, fields: List<Type>, weak_fields: List<bool>, field_names: List<String>) {
     self.class_ref = class_ref;
+    self.type_id = 0;
+    self.display_name = "";
     self.parent = None;
     self.user_drop = None;
     self.field_names = field_names;
@@ -898,6 +994,8 @@ pub class Registry {
   pub var variadic_index: Map<String, usize>;
   /// The fields of `Program::accessors`.
   pub var accessors: List<Accessor>;
+  /// Whether the classes describe all their fields, for `reflect::fields` and plugins.
+  pub var all_fields: bool;
 
   pub fn new(self, first_instance: u32) {
     self.itables = new List();
@@ -922,6 +1020,7 @@ pub class Registry {
     self.variadic_calls = new List();
     self.variadic_index = new Map<String, usize>();
     self.accessors = new List();
+    self.all_fields = false;
   }
 }
 
@@ -1076,7 +1175,13 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
     }
   }
 
-  // Lowering an instance may need more instances.
+  if package.plugin {
+    registry.all_fields = true;
+  }
+
+  // Lowering an instance may need more instances, and describing the fields of the classes more
+  // classes.
+  loop {
   while let Some(index) = registry.pending.pop() {
     const instance = match registry.instances.get(index) {
       Some(instance) => instance,
@@ -1107,6 +1212,11 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
     }
 
     instances[index] = Some(function);
+  }
+
+    if !registry.all_fields || !describe_fields(cx) {
+      break;
+    }
   }
 
   const lambdas = registry.lambdas;
@@ -1200,10 +1310,24 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
       }
     }
 
+    const module = resolution.statics[index].module;
+    const own = match package.modules.get(module) {
+      Some(found) => found.package == 0 && !package.std.contains(module) && package.prelude != Some(module),
+      None => true,
+    };
+    var shared: Option<String> = None;
+
+    if !own && !decl.extern_c {
+      const key = stable_prefix(package, module);
+
+      key.push(decl.name.name);
+      shared = Some(`sag_shared_static_${fnv(key.join("::"))}`);
+    }
+
     statics.push(StaticDef { name: decl.name.name, ty: ty, init: init, mutable: decl.mutable, thread_local: decl.thread_local, value: value, extern_c: decl.extern_c, symbol: match decl.link_name {
       Some(link_name) => link_name.symbol,
       None => decl.name.name,
-    }, in_std: resolution.is_std_source(resolution.statics[index].module) });
+    }, in_std: resolution.is_std_source(module), shared: shared });
   }
 
   // In the order their classes are declared, as TypeScript runs decorators when it loads a module.
@@ -1259,8 +1383,11 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
     binary_heap_class: typed.prelude.binary_heap,
     decorators: decorators,
     accessors: registry.accessors,
+    all_fields: registry.all_fields,
     any_thread: any_thread,
     thread_checks: thread_checks,
+    plugin: false,
+    plugin_host: false,
   })
 }
 
@@ -1295,6 +1422,67 @@ fn main_error_of(entry: u32, cx: Context) -> Option<MainError> {
       Some(MainError { itable: Some(interfaces::itable(lowering, interface_ref, error_ty)), path: new List(), slot: slot })
     }
   }
+}
+
+/// Accessors for every field of every class instance, for `reflect::fields`; whether it added
+/// any (docs/adr/0123-plugins.md).
+fn describe_fields(cx: Context) -> bool {
+  const registry = cx.registry;
+  const described: Map<String, bool> = new Map();
+  var added = false;
+
+  for accessor in registry.accessors {
+    described.insert(`${accessor.class_id}.${accessor.index}`, true);
+  }
+
+  var class_index = 0usize;
+
+  while class_index < registry.classes.len() {
+    const instance = registry.classes[class_index];
+    const class_ref = instance.class_ref;
+    const class_ty = types::of(TypeKind::Class(class_ref));
+    const fields = cx.typed.class_field_types(class_ref);
+    const span = Span::new(0, 0, 0);
+    const lowering = new Lowering(cx, types::unit(), new List(), Subst::empty(), span);
+
+    for index in 0..fields.len() {
+      if described.contains_key(`${class_index}.${index}`) {
+        continue;
+      }
+
+      const field_ty = fields[index];
+
+      mono::register_types(lowering, field_ty);
+      mono::register_types(lowering, types::of(TypeKind::Option(field_ty)));
+
+      const mutable = match cx.typed.class_def(class_ref.id) {
+        Some(def) => match def.fields.get(index) {
+          Some(field) => field.mutable,
+          None => false,
+        },
+        None => false,
+      };
+      const is_weak = instance.weak_fields.get(index).unwrap_or(false);
+
+      registry.accessors.push(Accessor {
+        owner: class_ty,
+        class_id: class_index,
+        index: index,
+        ty: field_ty,
+        hash: type_hash(cx.resolution, cx.package, field_ty),
+        writable: mutable && !is_weak,
+        is_weak: is_weak,
+        name: instance.field_names.get(index).unwrap_or(""),
+        type_name: types::text(field_ty),
+      });
+      described.insert(`${class_index}.${index}`, true);
+      added = true;
+    }
+
+    class_index += 1;
+  }
+
+  added
 }
 
 fn typed_class_name(typed: TypedModule, owner: TypeItem) -> String {
@@ -2960,7 +3148,12 @@ pub class Lowering {
 
   /// The function `name` of `std::reflect::Field`, which reaches its private C functions.
   prv fn reflect_function(self, name: String) -> Option<u32> {
-    const id = match self.resolution.std_type("reflect", "Field") {
+    self.reflect_method("Field", name)
+  }
+
+  /// The function `name` of the struct `owner` of `std::reflect`.
+  prv fn reflect_method(self, owner: String, name: String) -> Option<u32> {
+    const id = match self.resolution.std_type("reflect", owner) {
       Some(TypeItem::Struct(found)) => found,
       _ => return None,
     };
@@ -2996,7 +3189,7 @@ pub class Lowering {
 
     mono::register_types(self, ty);
 
-    const class_hash = self.new_value(parts[1], Rvalue::Aggregate(List::from([int_operand(type_hash(class_ty), false, IntTy::U64)])));
+    const class_hash = self.new_value(parts[1], Rvalue::Aggregate(List::from([int_operand(type_hash(self.resolution, self.package, class_ty), false, IntTy::U64)])));
 
     const name = match member {
       None => return Ok(self.new_value(ty, Rvalue::Aggregate(List::from([Operand::Const(Const::Str(def.name)), class_hash])))),
@@ -3020,12 +3213,14 @@ pub class Lowering {
       class_id: mono::class_instance(self, NamedRef { id: class_id, name: def.name, args: new List() }),
       index: field.index,
       ty: field_ty,
-      hash: type_hash(field_ty),
+      hash: type_hash(self.resolution, self.package, field_ty),
       writable: field.field.mutable && !field.field.is_weak,
       is_weak: field.field.is_weak,
+      name: name,
+      type_name: types::text(field_ty),
     });
 
-    const value_hash = self.new_value(parts[2], Rvalue::Aggregate(List::from([int_operand(type_hash(field_ty), false, IntTy::U64)])));
+    const value_hash = self.new_value(parts[2], Rvalue::Aggregate(List::from([int_operand(type_hash(self.resolution, self.package, field_ty), false, IntTy::U64)])));
     const getter = self.new_value(parts[5], Rvalue::FieldAccessor { index: index, set: false });
     const setter = self.new_value(parts[6], Rvalue::FieldAccessor { index: index, set: true });
     const writable = field.field.mutable && !field.field.is_weak;
@@ -4048,6 +4243,28 @@ pub class Lowering {
           return Ok(self.call(Callee::Fn(mono::instance(self, function, subst)), operands, ty));
         }
 
+        // `Class::of` and `Field::all` read the description of the instance's class
+        // (docs/adr/0123-plugins.md).
+        if name == "reflect::fields" || name == "reflect::class_of" {
+          const fields = name == "reflect::fields";
+          const function = match self.reflect_method(if fields { "Field" } else { "Class" }, if fields { "all" } else { "of" }) {
+            Some(found) => found,
+            None => return Err("`std::reflect` without `Field::all` and `Class::of`"),
+          };
+          const params = match self.typed.sig(function) {
+            Some(sig) => sig.params,
+            None => return Err("`std::reflect` without its signatures"),
+          };
+
+          self.registry.all_fields = true;
+
+          const instance_ty = self.type_of(args[0])?;
+          const instance = self.operand_as(args[0], instance_ty)?;
+          const pointer = self.new_value(params[0], Rvalue::Cast { from: instance_ty, to: params[0], operand: instance });
+
+          return Ok(self.call(Callee::Fn(mono::instance(self, function, Subst::empty())), List::from([pointer]), ty));
+        }
+
         // A class instance as a pointer holding one reference, and back (docs/adr/0120-engine-language-features.md, Q841).
         if name == "mem::into_raw" || name == "mem::from_raw" || name == "mem::borrow_raw" {
           const class_ty = match self.typed.mem_types.get(value.id) {
@@ -4084,7 +4301,7 @@ pub class Lowering {
             None => return Err("`" + name + "` without its type"),
           };
           if name == "mem::type_id" {
-            return Ok(int_operand(type_hash(measured), false, IntTy::U64));
+            return Ok(int_operand(type_hash(self.resolution, self.package, measured), false, IntTy::U64));
           }
 
           mono::register_types(self, measured);

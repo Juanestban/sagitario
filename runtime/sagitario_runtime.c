@@ -1023,12 +1023,94 @@ void *sag_object_alloc(size_t size) {
   return sag_alloc(size);
 }
 
-void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable) {
+void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable, const sag_class *class_info) {
   sag_count_init(&object->strong, 1);
   sag_count_init(&object->weak, 1);
   object->drop = drop;
   object->vtable = vtable;
+  object->class_info = class_info;
   sag_count_inc(&sag_live_objects);
+}
+
+static size_t sag_class_field_count(const sag_class *class_info) {
+  size_t count = 0;
+
+  for (const sag_class *current = class_info; current != NULL; current = current->parent) {
+    count += current->field_count;
+  }
+
+  return count;
+}
+
+/* Field `index` of `class_info`, counting those of its parents first. */
+static const sag_field_info *sag_class_field(const sag_class *class_info, size_t index) {
+  size_t inherited = sag_class_field_count(class_info->parent);
+
+  if (index < inherited) {
+    return sag_class_field(class_info->parent, index);
+  }
+
+  return &class_info->fields[index - inherited];
+}
+
+static const sag_field_info *sag_reflect_field(void *object, size_t index) {
+  const sag_class *class_info = ((sag_object *)object)->class_info;
+
+  if (class_info == NULL || index >= sag_class_field_count(class_info)) {
+    sag_panic("reflect: a field outside the class of the instance");
+  }
+
+  return sag_class_field(class_info, index);
+}
+
+uint64_t sag_reflect_class_id(void *object) {
+  return ((sag_object *)object)->class_info->id;
+}
+
+const char *sag_reflect_class_name(void *object) {
+  return ((sag_object *)object)->class_info->name;
+}
+
+size_t sag_reflect_field_count(void *object) {
+  return sag_class_field_count(((sag_object *)object)->class_info);
+}
+
+const char *sag_reflect_field_name(void *object, size_t index) {
+  return sag_reflect_field(object, index)->name;
+}
+
+uint64_t sag_reflect_field_owner(void *object, size_t index) {
+  return sag_reflect_field(object, index)->owner;
+}
+
+uint64_t sag_reflect_field_type(void *object, size_t index) {
+  return sag_reflect_field(object, index)->type;
+}
+
+const char *sag_reflect_field_type_name(void *object, size_t index) {
+  return sag_reflect_field(object, index)->type_name;
+}
+
+bool sag_reflect_field_writable(void *object, size_t index) {
+  return sag_reflect_field(object, index)->writable;
+}
+
+sag_field_access sag_reflect_field_getter(void *object, size_t index) {
+  return sag_reflect_field(object, index)->get;
+}
+
+sag_field_access sag_reflect_field_setter(void *object, size_t index) {
+  return sag_reflect_field(object, index)->set;
+}
+
+bool sag_class_is(const sag_object *object, uint64_t id) {
+  for (const sag_class *current = object->class_info; current != NULL; current = current->parent) {
+    if (current->id == id) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 
@@ -1155,7 +1237,7 @@ sag_object *sag_list_new(size_t size, void (*release)(void *element)) {
   list->data = NULL;
   list->release = release;
   list->lent = 0;
-  sag_object_init(&list->header, sag_list_drop, NULL);
+  sag_object_init(&list->header, sag_list_drop, NULL, NULL);
   return &list->header;
 }
 
@@ -1926,7 +2008,7 @@ static sag_task_inbox *sag_task_inbox_get(void) {
     sag_panic("failed to create the inbox of the executor");
   }
 #endif
-  sag_object_init(&inbox->header, sag_task_inbox_drop, NULL);
+  sag_object_init(&inbox->header, sag_task_inbox_drop, NULL, NULL);
   sag_inbox = inbox;
   return inbox;
 }
@@ -1975,7 +2057,7 @@ void sag_task_spawn_blocking(sag_fnval body, sag_fnval done) {
   sag_fnval_retain(body);
   sag_fnval_retain(done);
   sag_object_retain(&inbox->header);
-  sag_object_init(&job->header, sag_task_job_drop, NULL);
+  sag_object_init(&job->header, sag_task_job_drop, NULL, NULL);
   sag_fnval run;
   run.fn = (sag_method)sag_task_job_run;
   run.env = &job->header;

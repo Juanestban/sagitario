@@ -116,6 +116,7 @@ license = "MIT OR Apache-2.0"        # optional
 | `description`, `license` | Optional strings |
 | `authors` | An optional array of strings |
 | `sandbox` | An optional boolean: `true` sandboxes the package as `--sandbox` ([sandboxed packages](#sandboxed-packages)) |
+| `plugin-host` | An optional boolean: `true` builds the programs of the package so that they load [plugins](spec/10-ffi.md#plugins) |
 
 `[dependencies]` lists the package's [dependencies](#dependencies), `[lib]` and `[[bin]]` describe
 its [library and programs](#lib-and-bin), and `[link]` adds [C libraries and sources](#linking-c).
@@ -213,7 +214,9 @@ header declaring what they export:
 | Windows (MinGW) | `libgeo.a` | `geo.dll`, with the import library `libgeo.dll.a` |
 
 All of them, and the header `geo.h`, go to `target/debug/` (or `target/release/`).
-`[lib] outputs = ["static"]` (or `["dynamic"]`) builds only one kind.
+`[lib] outputs = ["static"]` (or `["dynamic"]`) builds only one kind. `outputs = ["plugin"]`, alone,
+builds the library as a [plugin](spec/10-ffi.md#plugins) (`libgame.so`, `libgame.dylib`) for a
+program of a package with `plugin-host = true`.
 
 ```sag
 /// The squared distance between two points.

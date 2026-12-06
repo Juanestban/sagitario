@@ -856,6 +856,8 @@ mem|from_raw|fn from_raw<T>(pointer: *mut c_void) -> T|The instance `into_raw` g
 mem|borrow_raw|fn borrow_raw<T>(pointer: *mut c_void) -> T|The instance `into_raw` gave, with a new reference, leaving the pointer's. Needs `unsafe`.
 reflect|get|fn get<T>(field: Field, instance: C) -> Option<T>|The value of the field a decorator received, when `instance` is of its class and `T` its type.
 reflect|set|fn set<T>(field: Field, instance: C, value: T) -> bool|Changes a `var` field a decorator received; `false` when `instance` is not of its class or `T` not its type.
+reflect|class_of|fn class_of(instance: C) -> Class|The class of the instance when the program runs, also one a plugin created.
+reflect|fields|fn fields(instance: C) -> List<Field>|Every field of the instance's class, inherited ones first, to read and write with `get` and `set`.
 CString|new|fn new(text: String) -> Result<CString, String>|A NUL-terminated copy of `text` for C, or an error if it holds a NUL byte.
 Atomic|new|fn new(value: T) -> Atomic<T>|An atomic `bool` or integer, the type of a `const` field of a class.
 Atomic|fence|fn fence(ordering: i32)|A memory fence with an ordering of `std::sync`.

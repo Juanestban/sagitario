@@ -34,6 +34,8 @@ pub enum Visibility {
 /// The modules of a program: the root module (the entry file) first, then every module it
 /// reaches through paths.
 pub struct Package {
+  /// The name of the package being compiled, `--name` (docs/adr/0123-plugins.md).
+  pub name: String;
   pub modules: List<Module>;
   /// Index in `modules` of the prelude written in Sagitario.
   pub prelude: Option<usize>;
@@ -41,6 +43,8 @@ pub struct Package {
   pub std: List<usize>;
   /// A library: it needs no `main`.
   pub library: bool;
+  /// A plugin (docs/adr/0123-plugins.md), whose classes describe all their fields.
+  pub plugin: bool;
   /// The package being compiled first, then its dependencies.
   pub packages: List<PackageInfo>;
   /// The machine the program is compiled for.
