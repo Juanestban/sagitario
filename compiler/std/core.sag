@@ -14,6 +14,7 @@ use std::sys::Atomic;
 
 extern "C" {
   fn memcpy(target: *mut c_void, source: *const c_void, count: usize) -> *mut c_void;
+  fn memcmp(a: *const c_void, b: *const c_void, count: usize) -> c_int;
   fn strlen(text: *const c_char) -> usize;
   fn exit(code: c_int);
   fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;
@@ -306,7 +307,8 @@ fn utf8_bits(text: RawString, at: usize, mask: u32) -> u32 {
 }
 
 /// The character of the valid UTF-8 at `*index` of `text`, moving `*index` past it.
-fn utf8_next(text: RawString, index: *mut usize) -> u32 {
+@export("sag_utf8_next")
+extern "C" fn utf8_next(text: RawString, index: *mut usize) -> u32 {
   const at = unsafe { *index };
   const first = utf8_bits(text, at, 0xFF);
   var c = first;
@@ -504,4 +506,151 @@ extern "C" fn report_main_error(message: RawString) {
   write_or_panic(2, head.as_ptr(), head.len());
   write_or_panic(2, message.ptr, message.len);
   write_line_end(2);
+}
+
+// ---- FFI ----------------------------------------------------------------------------------------
+
+/// Dereferencing a null raw pointer.
+@export("sag_null_pointer_at")
+extern "C" fn null_pointer_at(file: *const c_char, line: c_int) {
+  const message = ['n', 'u', 'l', 'l', ' ', 'p', 'o', 'i', 'n', 't', 'e', 'r', ' ', 'd', 'e', 'r', 'e', 'f', 'e', 'r', 'e', 'n', 'c', 'e'];
+
+  begin_at(file, line);
+  write_ascii(message.as_ptr(), message.len());
+  finish();
+}
+
+/// The length of the UTF-8 sequence at the start of the `len` bytes at `bytes`: the whole
+/// character when `*valid`, or the maximal ill-formed prefix that one U+FFFD replaces, as Rust's
+/// `from_utf8_lossy`.
+@export("sag_utf8_sequence")
+extern "C" fn utf8_sequence(bytes: *const u8, len: usize, valid: *mut bool) -> usize {
+  const first = unsafe { *bytes };
+  var low = 0x80u8;
+  var high = 0xBFu8;
+  var need = 0usize;
+
+  unsafe { *valid = false; }
+
+  if first < 0x80 {
+    unsafe { *valid = true; }
+    return 1;
+  } else if first >= 0xC2 && first <= 0xDF {
+    need = 1;
+  } else if first == 0xE0 {
+    need = 2;
+    low = 0xA0;
+  } else if first == 0xED {
+    need = 2;
+    high = 0x9F;
+  } else if first >= 0xE1 && first <= 0xEF {
+    need = 2;
+  } else if first == 0xF0 {
+    need = 3;
+    low = 0x90;
+  } else if first == 0xF4 {
+    need = 3;
+    high = 0x8F;
+  } else if first >= 0xF1 && first <= 0xF3 {
+    need = 3;
+  } else {
+    return 1;
+  }
+
+  for index in 1..need + 1 {
+    const min = if index == 1 { low } else { 0x80u8 };
+    const max = if index == 1 { high } else { 0xBFu8 };
+
+    if index >= len {
+      return index;
+    }
+
+    const byte = unsafe { *bytes.add(index) };
+
+    if byte < min || byte > max {
+      return index;
+    }
+  }
+
+  unsafe { *valid = true; }
+  need + 1
+}
+
+// ---- Strings ------------------------------------------------------------------------------------
+
+/// Whether the `count` bytes at `a` and `b` are equal.
+fn same_bytes(a: *const u8, b: *const u8, count: usize) -> bool {
+  count == 0 || unsafe { memcmp(a as *const c_void, b as *const c_void, count) } == 0
+}
+
+/// Negative, zero or positive as `a` sorts before, with or after `b`, byte by byte.
+@export("sag_string_cmp")
+extern "C" fn string_cmp(a: RawString, b: RawString) -> c_int {
+  const shorter = if a.len < b.len { a.len } else { b.len };
+  const result = if shorter == 0 { 0 } else { unsafe { memcmp(a.ptr as *const c_void, b.ptr as *const c_void, shorter) } };
+
+  if result != 0 {
+    return result;
+  }
+
+  if a.len < b.len { -1 } else if a.len > b.len { 1 } else { 0 }
+}
+
+/// The byte index of the first `pattern` in `text`, or `usize::MAX`.
+@export("sag_string_find")
+extern "C" fn string_find(text: RawString, pattern: RawString) -> usize {
+  if pattern.len == 0 {
+    return 0;
+  }
+
+  if pattern.len > text.len {
+    return usize::MAX;
+  }
+
+  for index in 0..text.len - pattern.len + 1 {
+    if same_bytes(unsafe { text.ptr.add(index) }, pattern.ptr, pattern.len) {
+      return index;
+    }
+  }
+
+  usize::MAX
+}
+
+@export("sag_string_contains")
+extern "C" fn string_contains(text: RawString, pattern: RawString) -> bool {
+  string_find(text, pattern) != usize::MAX
+}
+
+@export("sag_string_starts_with")
+extern "C" fn string_starts_with(text: RawString, prefix: RawString) -> bool {
+  prefix.len <= text.len && same_bytes(text.ptr, prefix.ptr, prefix.len)
+}
+
+@export("sag_string_ends_with")
+extern "C" fn string_ends_with(text: RawString, suffix: RawString) -> bool {
+  suffix.len <= text.len && same_bytes(unsafe { text.ptr.add(text.len - suffix.len) }, suffix.ptr, suffix.len)
+}
+
+/// The value of the digit `c` in `radix` (2 to 36), or `u32::MAX`; panics on another radix.
+@export("sag_char_to_digit_at")
+extern "C" fn char_to_digit_at(c: u32, radix: u32, file: *const c_char, line: c_int) -> u32 {
+  if radix < 2 || radix > 36 {
+    const message = ['t', 'o', '_', 'd', 'i', 'g', 'i', 't', ':', ' ', 'r', 'a', 'd', 'i', 'x', ' ', 'i', 's', ' ', 't', 'o', 'o', ' ', 'h', 'i', 'g', 'h', ' ', '(', 'm', 'a', 'x', 'i', 'm', 'u', 'm', ' ', '3', '6', ')'];
+
+    begin_at(file, line);
+    write_ascii(message.as_ptr(), message.len());
+    finish();
+  }
+
+  var digit = u32::MAX;
+
+  if c >= '0' as u32 && c <= '9' as u32 {
+    digit = c - '0' as u32;
+  } else if c >= 'a' as u32 && c <= 'z' as u32 {
+    digit = c - 'a' as u32 + 10;
+  } else if c >= 'A' as u32 && c <= 'Z' as u32 {
+    digit = c - 'A' as u32 + 10;
+  }
+
+  if digit < radix { digit } else { u32::MAX }
 }

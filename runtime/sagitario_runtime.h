@@ -153,6 +153,9 @@ sag_string sag_string_repeat_at(sag_string s, size_t count, const char *file, in
 sag_string sag_string_substring_at(sag_string s, size_t start, size_t end, const char *file, int line);
 /* Decodes the character at `*index` and advances `*index` past it. */
 uint32_t sag_utf8_next(sag_string s, size_t *index);
+/* The length of the UTF-8 sequence at the start of the `len` bytes at `b`: the whole character
+ * when `*valid`, or the ill-formed prefix one U+FFFD replaces. */
+size_t sag_utf8_sequence(const uint8_t *b, size_t len, bool *valid);
 
 /* Parsing: on success the value is stored and `*error` is the empty string; otherwise
  * `*error` holds Rust's message (owned by the caller). */

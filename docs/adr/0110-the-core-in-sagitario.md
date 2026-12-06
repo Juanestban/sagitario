@@ -1,6 +1,6 @@
 # 0110. The core in Sagitario
 
-- Status: Accepted
+- Status: Accepted; Q788 superseded by [ADR-0127](0127-the-order-of-the-core.md)
 - Date: 2026-11-21
 - Supersedes: [ADR-0045](0045-threads-and-send.md) Q175 (atomic counts for the whole program)
 - Refines: [ADR-0067](0067-bootstrap-from-the-seed.md) and [ADR-0107](0107-a-seed-per-host.md)

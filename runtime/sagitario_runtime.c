@@ -410,39 +410,6 @@ sag_string sag_string_concat(sag_string a, sag_string b) {
   return sag_sb_finish(&sb);
 }
 
-int sag_string_cmp(sag_string a, sag_string b) {
-  size_t shorter = a.len < b.len ? a.len : b.len;
-  int result = shorter == 0 ? 0 : memcmp(a.ptr, b.ptr, shorter);
-  if (result != 0) {
-    return result;
-  }
-  return a.len < b.len ? -1 : (a.len > b.len ? 1 : 0);
-}
-
-size_t sag_string_find(sag_string s, sag_string pattern) {
-  if (pattern.len == 0) {
-    return 0;
-  }
-  for (size_t i = 0; pattern.len <= s.len && i <= s.len - pattern.len; i++) {
-    if (memcmp(s.ptr + i, pattern.ptr, pattern.len) == 0) {
-      return i;
-    }
-  }
-  return SIZE_MAX;
-}
-
-bool sag_string_contains(sag_string s, sag_string pattern) {
-  return sag_string_find(s, pattern) != SIZE_MAX;
-}
-
-bool sag_string_starts_with(sag_string s, sag_string prefix) {
-  return prefix.len <= s.len && (prefix.len == 0 || memcmp(s.ptr, prefix.ptr, prefix.len) == 0);
-}
-
-bool sag_string_ends_with(sag_string s, sag_string suffix) {
-  return suffix.len <= s.len && (suffix.len == 0 || memcmp(s.ptr + s.len - suffix.len, suffix.ptr, suffix.len) == 0);
-}
-
 /* Unicode White_Space characters, as Rust's `trim` removes. */
 static bool sag_is_unicode_whitespace(uint32_t c) {
   return (c >= 0x09 && c <= 0x0D) || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 ||
@@ -574,24 +541,6 @@ sag_string sag_string_substring_at(sag_string s, size_t start, size_t end, const
   return sag_string_view(s, start, end - start);
 }
 
-uint32_t sag_utf8_next(sag_string s, size_t *index) {
-  const uint8_t *p = s.ptr + *index;
-  uint32_t c = p[0];
-  size_t width = 1;
-  if (c >= 0xF0) {
-    c = ((c & 0x07) << 18) | ((uint32_t)(p[1] & 0x3F) << 12) | ((uint32_t)(p[2] & 0x3F) << 6) | (uint32_t)(p[3] & 0x3F);
-    width = 4;
-  } else if (c >= 0xE0) {
-    c = ((c & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (uint32_t)(p[2] & 0x3F);
-    width = 3;
-  } else if (c >= 0xC0) {
-    c = ((c & 0x1F) << 6) | (uint32_t)(p[1] & 0x3F);
-    width = 2;
-  }
-  *index += width;
-  return c;
-}
-
 /* ---- Parsing ------------------------------------------------------------------------------ */
 
 static bool sag_parse_error(sag_string *error, const char *message) {
@@ -675,21 +624,6 @@ bool sag_parse_float(sag_string s, double *value, sag_string *error) {
   *value = parsed;
   *error = sag_string_empty();
   return true;
-}
-
-uint32_t sag_char_to_digit_at(uint32_t c, uint32_t radix, const char *file, int line) {
-  if (radix < 2 || radix > 36) {
-    sag_panic_at("to_digit: radix is too high (maximum 36)", file, line);
-  }
-  uint32_t digit = UINT32_MAX;
-  if (c >= '0' && c <= '9') {
-    digit = c - '0';
-  } else if (c >= 'a' && c <= 'z') {
-    digit = c - 'a' + 10;
-  } else if (c >= 'A' && c <= 'Z') {
-    digit = c - 'A' + 10;
-  }
-  return digit < radix ? digit : UINT32_MAX;
 }
 
 /* ---- StringBuilder ----------------------------------------------------------------------- */
@@ -1262,10 +1196,6 @@ struct sag_cstring_obj {
   char bytes[];
 };
 
-_Noreturn void sag_null_pointer_at(const char *file, int line) {
-  sag_panic_at("null pointer dereference", file, line);
-}
-
 bool sag_cstring_new(sag_string text, sag_cstring *out, sag_string *error) {
   const void *nul = text.len == 0 ? NULL : memchr(text.ptr, 0, text.len);
   if (nul != NULL) {
@@ -1311,49 +1241,6 @@ const sag_c_char *sag_cstring_ptr(sag_cstring c) {
 }
 
 static sag_string sag_string_from_bytes_lossy(const uint8_t *bytes, size_t len);
-
-/* The length of the UTF-8 sequence at the start of `b`: the whole character when `*valid`, or
- * the maximal ill-formed prefix that one U+FFFD replaces (as Rust's `from_utf8_lossy`). */
-static size_t sag_utf8_sequence(const uint8_t *b, size_t len, bool *valid) {
-  uint8_t first = b[0];
-  uint8_t low = 0x80;
-  uint8_t high = 0xBF;
-  size_t need;
-  *valid = false;
-  if (first < 0x80) {
-    *valid = true;
-    return 1;
-  } else if (first >= 0xC2 && first <= 0xDF) {
-    need = 1;
-  } else if (first == 0xE0) {
-    need = 2;
-    low = 0xA0;
-  } else if (first == 0xED) {
-    need = 2;
-    high = 0x9F;
-  } else if (first >= 0xE1 && first <= 0xEF) {
-    need = 2;
-  } else if (first == 0xF0) {
-    need = 3;
-    low = 0x90;
-  } else if (first == 0xF4) {
-    need = 3;
-    high = 0x8F;
-  } else if (first >= 0xF1 && first <= 0xF3) {
-    need = 3;
-  } else {
-    return 1;
-  }
-  for (size_t i = 1; i <= need; i++) {
-    uint8_t min = i == 1 ? low : 0x80;
-    uint8_t max = i == 1 ? high : 0xBF;
-    if (i >= len || b[i] < min || b[i] > max) {
-      return i;
-    }
-  }
-  *valid = true;
-  return need + 1;
-}
 
 sag_string sag_string_from_c_at(const sag_c_char *p, const char *file, int line) {
   if (p == NULL) {

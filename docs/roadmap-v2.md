@@ -136,7 +136,11 @@ program.
 its C is in the seed with the rest of `std`; the harness with sanitizers and a compiler that
 reproduces itself accept each part; and counts are atomic by type, as Rust's `Rc` and `Arc`.
 Done: hashing and order; panics ([ADR-0126](adr/0126-atomic-statics-and-panics-in-the-core.md),
-with static atomics for `std`); the debug form and printing. Next: `CString`.
+with static atomics for `std`); the debug form and printing. From `CString` on, each part moves
+what neither creates nor counts objects, and the rest waits for reference counts
+([ADR-0127](adr/0127-the-order-of-the-core.md)): moved from `CString` and strings, the null
+pointer panic, UTF-8 decoding and validation, comparisons, searches and `to_digit`. Next: the rest
+of strings and parsing.
 
 **Acceptance:** the runtime is Sagitario code. What stays C is the generated code and the system's C
 library; anything else is listed in S3's record with its reason.
