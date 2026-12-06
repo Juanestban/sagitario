@@ -236,8 +236,9 @@ fn the_core_uses_no_reference_counts(cx: Context) -> Result<(), String> {
       Some(at) => line.substring(0, at),
       None => line,
     };
-    // The strings of attributes and of `extern "C"` are no values.
-    const code = if without_comment.trim_start().starts_with("@") { "" } else { without_comment.replace("extern \"C\"", "extern") };
+    // The strings of attributes and of `extern "C"` are no values, and `Atomic::new` creates no
+    // object (docs/adr/0126-atomic-statics-and-panics-in-the-core.md).
+    const code = if without_comment.trim_start().starts_with("@") { "" } else { without_comment.replace("extern \"C\"", "extern").replace("Atomic::new", "Atomic") };
     const words = new StringBuilder();
 
     for c in code.chars() {

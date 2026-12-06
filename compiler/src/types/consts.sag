@@ -1205,6 +1205,20 @@ pub fn static_values(cx: Checker) {
       if let Some(ty) = cx.typed.static_type(cx.resolution, id) {
         if let Some(init) = decl.value() {
           const module = cx.resolution.statics[index].module;
+
+          // `Atomic::new` of a constant, computed by the compiler
+          // (docs/adr/0126-atomic-statics-and-panics-in-the-core.md, Q873).
+          if let TypeKind::Atomic(inner) = ty.kind {
+            value = atomic_static_value(cx, init, inner, module);
+
+            if value.is_none() {
+              cx.error(codes::INVALID_REFERENCE, init.span, "the value of a static `Atomic` is `Atomic::new` of a constant");
+            }
+
+            cx.typed.static_values.push(value);
+            continue;
+          }
+
           const primitive = match ty.kind {
             TypeKind::Int(_) | TypeKind::Float(_) | TypeKind::Bool | TypeKind::Char | TypeKind::String => true,
             _ => false,
@@ -1225,6 +1239,27 @@ pub fn static_values(cx: Checker) {
 
     cx.typed.static_values.push(value);
   }
+}
+
+/// The value of `Atomic::new(value)` with a constant `value` of type `inner`.
+fn atomic_static_value(cx: Checker, init: Expr, inner: Type, module: usize) -> Option<ConstValue> {
+  const arg = match init.kind {
+    ExprKind::Call { args, .. } if args.len() == 1 => args[0],
+    _ => return None,
+  };
+
+  if !is_constant_expr(cx, arg) {
+    return None;
+  }
+
+  const reported = cx.diagnostics.len();
+  const value = const_expr(cx, arg, inner, module);
+
+  if value.is_none() {
+    cx.diagnostics.truncate(reported);
+  }
+
+  value
 }
 
 /// Whether `value` is made of literals and constants, with operators and casts.

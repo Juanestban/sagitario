@@ -1241,12 +1241,15 @@ Every program compiles it, and as `std::sys`, only the modules of `std` can name
 
 `std::sys::Atomic<T>`, provided by the compiler, holds a `bool` or an integer that threads read
 and change at once; the atomics of `std::sync` are written on it. It is only the type of a
-`const` field of a class, set once in the class's initializer with `Atomic::new(value)` and then
-used through its methods: `load`, `store`, `swap`, `compare_exchange` and, on integers,
-`fetch_add` and `fetch_sub`, all sequentially consistent and wrapping around at the type's
-limits. Another `T` is an error (`E0318`), and so is any other place or use (`E0339`). Its C is an
-`_Atomic` field, and a program holding one is compiled as one using threads
-([ADR-0087](../adr/0087-atomic-storage-and-std-sync.md)).
+`const` field of a class, set once in the class's initializer with `Atomic::new(value)`, or of a
+`static` (not `static var` nor `@thread_local`) whose value is `Atomic::new` of a constant, which
+the compiler computes. It is used through its methods: `load`, `store`, `swap`,
+`compare_exchange` and, on integers, `fetch_add` and `fetch_sub`, all sequentially consistent and
+wrapping around at the type's limits. Another `T` is an error (`E0318`), and so is any other place
+or use (`E0339`). Its C is an `_Atomic` field or static; a program holding one in a class is
+compiled as one using threads, and a static one leaves the program's counts plain
+([ADR-0087](../adr/0087-atomic-storage-and-std-sync.md),
+[ADR-0126](../adr/0126-atomic-statics-and-panics-in-the-core.md)).
 
 `std::process::exit` is provided by the compiler, since no function written in Sagitario can
 declare that it never returns. The compiler also checks the arguments of `thread::spawn`,

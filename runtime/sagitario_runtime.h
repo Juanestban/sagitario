@@ -19,18 +19,10 @@ _Noreturn void sag_panic_at(const char *message, const char *file, int line);
 
 /* ---- Reference counts ------------------------------------------------------------------ */
 
-/* A program using `std::thread` is compiled with SAG_THREADS: its reference counts are atomic,
- * since objects reachable from `Send` values are shared between threads (ADR-0045). Other
- * programs keep plain counts. */
-#ifdef SAG_THREADS
+/* The operations of `std::sys::Atomic`, in every program: the core's statics use them
+ * (docs/adr/0126-atomic-statics-and-panics-in-the-core.md, Q875). */
 #include <stdatomic.h>
-typedef atomic_size_t sag_count;
-/* Inline, so a count costs no call: the C compiler sees through it and keeps the values around
- * it in registers. The release ordering publishes a thread's writes to an object; the acquire
- * ordering lets the thread that drops it see the writes of every other one. */
-#define SAG_COUNT_INC(count) ((void)atomic_fetch_add_explicit((count), 1, memory_order_relaxed))
-#define SAG_COUNT_DEC(count) (atomic_fetch_sub_explicit((count), 1, memory_order_acq_rel) - 1)
-/* The operations of `std::sys::Atomic`, with an ordering of `std::sync::Ordering` as a number:
+/* With an ordering of `std::sync::Ordering` as a number:
  * 0 `Relaxed`, 1 `Release`, 2 `Acquire`, 3 `AcqRel`, 4 `SeqCst`; `std::sync` rejects those an
  * operation does not allow (docs/adr/0098-locks-orderings-and-threads.md, Q676). */
 #define SAG_MEMORY_ORDER(order)                                                                \
@@ -54,6 +46,17 @@ typedef atomic_size_t sag_count;
   atomic_compare_exchange_weak_explicit((object), (expected), (desired), SAG_MEMORY_ORDER(success),   \
                                         SAG_MEMORY_ORDER(failure))
 #define sag_atomic_thread_fence(order) atomic_thread_fence(SAG_MEMORY_ORDER(order))
+
+/* A program using `std::thread` is compiled with SAG_THREADS: its reference counts are atomic,
+ * since objects reachable from `Send` values are shared between threads (ADR-0045). Other
+ * programs keep plain counts. */
+#ifdef SAG_THREADS
+typedef atomic_size_t sag_count;
+/* Inline, so a count costs no call: the C compiler sees through it and keeps the values around
+ * it in registers. The release ordering publishes a thread's writes to an object; the acquire
+ * ordering lets the thread that drops it see the writes of every other one. */
+#define SAG_COUNT_INC(count) ((void)atomic_fetch_add_explicit((count), 1, memory_order_relaxed))
+#define SAG_COUNT_DEC(count) (atomic_fetch_sub_explicit((count), 1, memory_order_acq_rel) - 1)
 #else
 typedef size_t sag_count;
 #define SAG_COUNT_INC(count) ((void)++*(count))

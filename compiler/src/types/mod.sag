@@ -1709,6 +1709,13 @@ pub class Checker {
 
     if let Some(ty) = decl.return_type {
       if !is_init {
+        // A `static` keeps one address too (docs/adr/0126-atomic-statics-and-panics-in-the-core.md, Q872).
+        if let Some(found) = self.resolution.static_of(id) {
+          if let Some(declared) = self.resolution.static_decl(self.package, found) {
+            self.atomic_field = !declared.mutable && !declared.thread_local && !declared.extern_c;
+          }
+        }
+
         ret = self.type_expr(ty);
       }
     }
@@ -1801,7 +1808,7 @@ pub class Checker {
     }
 
     if !allowed {
-      self.error(codes::INVALID_REFERENCE, span, "`Atomic<" + text(value) + ">` can only be the type of a `const` field of a class");
+      self.error(codes::INVALID_REFERENCE, span, "`Atomic<" + text(value) + ">` can only be the type of a `const` field of a class or of a `static`");
 
       return error();
     }

@@ -683,8 +683,9 @@ class Toolchain {
         command.args(List::from(["/TP", "/EHsc"]));
       }
 
-      // MSVC provides `<stdatomic.h>` only behind this option (docs/adr/0045-threads-and-send.md).
-      if self.threads && !cpp {
+      // MSVC provides `<stdatomic.h>`, which every program includes, only behind this option
+      // (docs/adr/0126-atomic-statics-and-panics-in-the-core.md, Q875).
+      if !cpp {
         command.arg("/experimental:c11atomics");
       }
 

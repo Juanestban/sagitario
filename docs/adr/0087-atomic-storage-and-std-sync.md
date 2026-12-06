@@ -1,6 +1,6 @@
 # 0087. Atomic storage for the standard library, and `std::sync` and `std::thread` in Sagitario (S1)
 
-- Status: Accepted
+- Status: Accepted; Q566 and Q569 amended by [ADR-0126](0126-atomic-statics-and-panics-in-the-core.md)
 - Date: 2026-11-11
 - Refines: [ADR-0084](0084-a-complete-language-and-the-engine-apart.md) (Q543: the intrinsics for
   atomics, brought forward from S3), [ADR-0085](0085-conditional-compilation-and-std-time.md)

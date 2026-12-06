@@ -95,7 +95,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0084](0084-a-complete-language-and-the-engine-apart.md) | Roadmap v2: a complete language, with the game engine as a project apart | Accepted (Q545 superseded by 0102) |
 | [0085](0085-conditional-compilation-and-std-time.md) | Conditional compilation with `@cfg`, and `std::time` in Sagitario (S1) | Accepted |
 | [0086](0086-c-globals-and-std-io.md) | C's global variables in the FFI, and `std::io` in Sagitario (S1) | Accepted |
-| [0087](0087-atomic-storage-and-std-sync.md) | Atomic storage for the standard library, and `std::sync` and `std::thread` in Sagitario (S1) | Accepted |
+| [0087](0087-atomic-storage-and-std-sync.md) | Atomic storage for the standard library, and `std::sync` and `std::thread` in Sagitario (S1) | Accepted (Q566 and Q569 amended by 0126) |
 | [0088](0088-bitwise-operators-and-integer-methods.md) | Bitwise operators, shifts and the integer methods of spec 2 (S2) | Accepted |
 | [0089](0089-display-debug-and-format-specifiers.md) | `Display`, the debug form of values, and format specifiers (S2) | Accepted |
 | [0090](0090-benchmarks.md) | A suite of benchmarks against other languages, and `std::hint::black_box` (S2) | Accepted |
@@ -133,6 +133,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0123](0123-plugins.md) | Plugins: dynamic libraries sharing the runtime, `TypeId` and classes across binaries, and the reflection of all fields | Accepted |
 | [0124](0124-package-names-with-hyphens.md) | Package names with hyphens | Accepted |
 | [0125](0125-struct-patterns.md) | Struct patterns | Accepted |
+| [0126](0126-atomic-statics-and-panics-in-the-core.md) | Atomic statics, and panics in the core | Accepted |
 
 ## Template
 

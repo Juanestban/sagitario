@@ -8,11 +8,18 @@
 //! the values of those types are their C layouts here, `@repr(C)` structs reached through raw
 //! pointers (Q782). The harness checks it.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_int, c_void};
+use std::sys;
+use std::sys::Atomic;
 
 extern "C" {
   fn memcpy(target: *mut c_void, source: *const c_void, count: usize) -> *mut c_void;
+  fn strlen(text: *const c_char) -> usize;
+  fn exit(code: c_int);
 }
+
+/// `std::sync::Ordering::SeqCst`, as `Atomic`'s methods take it (docs/adr/0098-locks-orderings-and-threads.md).
+const SEQ_CST: i32 = 4;
 
 // ---- Layouts ------------------------------------------------------------------------------------
 
@@ -82,4 +89,121 @@ extern "C" fn f64_total_compare(a: f64, b: f64) -> i32 {
   }
 
   compare_keys(total_key64(x), total_key64(y))
+}
+
+// ---- Panics -------------------------------------------------------------------------------------
+
+/// Whether a thread is ending the program (docs/adr/0126-atomic-statics-and-panics-in-the-core.md).
+static ENDING: Atomic<bool> = Atomic::new(false);
+
+/// Starts ending the program. The first thread to call it goes on; any other one waits until the
+/// program is gone, so that two threads never print a panic or call `exit` at once.
+@export("sag_end_begin")
+extern "C" fn end_begin() {
+  if ENDING.swap(true, SEQ_CST) {
+    loop {
+      sys::sleep_nanos(1_000_000_000);
+    }
+  }
+
+  unsafe { sys::fflush(sys::stream(1)); }
+}
+
+/// Writes `len` bytes at `bytes` to stderr.
+fn write_bytes(bytes: *const u8, len: usize) {
+  unsafe { sys::fwrite(bytes as *const c_void, 1, len, sys::stream(2)); }
+}
+
+fn write_c(text: *const c_char) {
+  write_bytes(text as *const u8, unsafe { strlen(text) });
+}
+
+/// Writes ASCII text, held as characters since the core has no strings (Q782).
+fn write_ascii(text: *const char, len: usize) {
+  for index in 0..len {
+    unsafe { sys::fputc(*text.add(index) as c_int, sys::stream(2)); }
+  }
+}
+
+/// Writes `value` in decimal to stderr.
+fn write_decimal(value: u64) {
+  var digits = [0u8; 20];
+  var start = 20usize;
+  var rest = value;
+
+  loop {
+    start -= 1;
+    digits[start] = 48 + (rest % 10) as u8;
+    rest /= 10;
+
+    if rest == 0 {
+      break;
+    }
+  }
+
+  write_bytes(unsafe { digits.as_ptr().add(start) }, 20 - start);
+}
+
+/// `panic at file:line: `, after starting to end the program.
+fn begin_at(file: *const c_char, line: c_int) {
+  const at = ['p', 'a', 'n', 'i', 'c', ' ', 'a', 't', ' '];
+  const colon = [':', ' '];
+
+  end_begin();
+  write_ascii(at.as_ptr(), at.len());
+  write_c(file);
+  write_ascii(colon.as_ptr(), 1);
+  write_decimal(line as u64);
+  write_ascii(colon.as_ptr(), colon.len());
+}
+
+/// Ends the line of the message, and the program with the exit code of a panic.
+fn finish() {
+  const newline = ['\n'];
+
+  write_ascii(newline.as_ptr(), newline.len());
+  unsafe {
+    sys::fflush(sys::stream(2));
+    exit(101)
+  }
+}
+
+/// `panic: message` on stderr, and the exit code 101.
+@export("sag_panic")
+extern "C" fn panic(message: *const c_char) {
+  const head = ['p', 'a', 'n', 'i', 'c', ':', ' '];
+
+  end_begin();
+  write_ascii(head.as_ptr(), head.len());
+  write_c(message);
+  finish()
+}
+
+/// `panic at file:line: message` on stderr, and the exit code 101.
+@export("sag_panic_at")
+extern "C" fn panic_at(message: *const c_char, file: *const c_char, line: c_int) {
+  begin_at(file, line);
+  write_c(message);
+  finish()
+}
+
+/// With a message held in a `String` (`expect`).
+@export("sag_panic_str_at")
+extern "C" fn panic_str_at(message: RawString, file: *const c_char, line: c_int) {
+  begin_at(file, line);
+  write_bytes(message.ptr, message.len);
+  finish()
+}
+
+@export("sag_index_out_of_bounds")
+extern "C" fn index_out_of_bounds(index: usize, len: usize, file: *const c_char, line: c_int) {
+  const head = ['i', 'n', 'd', 'e', 'x', ' ', 'o', 'u', 't', ' ', 'o', 'f', ' ', 'b', 'o', 'u', 'n', 'd', 's', ':', ' ', 't', 'h', 'e', ' ', 'l', 'e', 'n', ' ', 'i', 's', ' '];
+  const middle = [' ', 'b', 'u', 't', ' ', 't', 'h', 'e', ' ', 'i', 'n', 'd', 'e', 'x', ' ', 'i', 's', ' '];
+
+  begin_at(file, line);
+  write_ascii(head.as_ptr(), head.len());
+  write_decimal(len as u64);
+  write_ascii(middle.as_ptr(), middle.len());
+  write_decimal(index as u64);
+  finish()
 }

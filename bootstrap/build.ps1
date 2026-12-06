@@ -123,7 +123,7 @@ $units = @('sag_ffi', 'sag_std_ffi') | Where-Object { Test-Path "$seed\$_.c" }
 # the default of Linux and macOS. `cl` optimizes with `/O1`: its `/O2` miscompiles the compiler.
 if ($name -eq 'cl') {
   $sources += $units | ForEach-Object { "$seed\$_.c" }
-  Invoke $cc (@('/nologo', '/std:c11', '/W3', '/utf-8', '/O1','/DSAG_RELEASE', '/I', 'bootstrap', '/Fobuild\stage0\', '/Febuild\stage0\sag.exe') + $sources + @('/link', '/STACK:8388608'))
+  Invoke $cc (@('/nologo', '/std:c11', '/experimental:c11atomics', '/W3', '/utf-8', '/O1','/DSAG_RELEASE', '/I', 'bootstrap', '/Fobuild\stage0\', '/Febuild\stage0\sag.exe') + $sources + @('/link', '/STACK:8388608'))
 } else {
   $machine = & $cc -dumpmachine
   $stack = if ($machine -match 'mingw|gnu') { '-Wl,--stack,8388608' } else { '-Wl,/STACK:8388608' }

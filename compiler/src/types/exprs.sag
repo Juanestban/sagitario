@@ -276,6 +276,16 @@ pub fn function(cx: Checker, id: u32, decl: FnDecl) {
   // An abstract method has no body to check.
   const body_ty = if decl.is_abstract { ret } else { block(cx, decl.body, Some(ret)) };
 
+  // The value of a static `Atomic`, which `consts::static_values` checks
+  // (docs/adr/0126-atomic-statics-and-panics-in-the-core.md, Q873).
+  if let TypeKind::Atomic(_) = ret.kind {
+    if let Some(tail) = decl.body.tail {
+      if cx.resolution.static_of(id).is_some() {
+        atomic_used(cx, tail);
+      }
+    }
+  }
+
   cx.in_async = false;
   atomic_misuses(cx);
 
@@ -821,7 +831,7 @@ fn atomic_new(cx: Checker, value: Expr, args: List<Expr>, expected: Option<Type>
       types::of(TypeKind::Atomic(found))
     }
     None => {
-      cx.error(codes::INVALID_REFERENCE, value.span, "`Atomic::new` only gives its value to a `const` field of type `Atomic<T>`, in the initializer of its class");
+      cx.error(codes::INVALID_REFERENCE, value.span, "`Atomic::new` only gives its value to a `const` field of type `Atomic<T>`, in the initializer of its class, or to a `static`");
       unchecked_args(cx, args);
 
       types::error()

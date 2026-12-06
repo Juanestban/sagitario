@@ -78,46 +78,8 @@ static bool sag_count_inc_nonzero(sag_count *count) {
 
 /* ---- Panics ---------------------------------------------------------------------------- */
 
-/* Starts ending the program. With threads, the first one to end it does; any other blocks until
- * the program is gone, so that two threads never print a panic or call `exit` at once. */
-static void sag_end_begin(void) {
-#ifdef SAG_THREADS
-  static atomic_flag ending = ATOMIC_FLAG_INIT;
-  if (atomic_flag_test_and_set(&ending)) {
-    for (;;) {
-      sag_time_sleep(UINT64_C(1000000000));
-    }
-  }
-#endif
-  fflush(stdout);
-}
-
-_Noreturn void sag_panic(const char *message) {
-  sag_end_begin();
-  fprintf(stderr, "panic: %s\n", message);
-  fflush(stderr);
-  exit(101);
-}
-
-_Noreturn void sag_panic_at(const char *message, const char *file, int line) {
-  sag_end_begin();
-  fprintf(stderr, "panic at %s:%d: %s\n", file, line, message);
-  fflush(stderr);
-  exit(101);
-}
-
-_Noreturn void sag_index_out_of_bounds(size_t index, size_t len, const char *file, int line) {
-  char message[96];
-  snprintf(message, sizeof message, "index out of bounds: the len is %zu but the index is %zu", len, index);
-  sag_panic_at(message, file, line);
-}
-
-_Noreturn void sag_panic_str_at(sag_string message, const char *file, int line) {
-  sag_end_begin();
-  fprintf(stderr, "panic at %s:%d: %.*s\n", file, line, (int)message.len, (const char *)message.ptr);
-  fflush(stderr);
-  exit(101);
-}
+/* In `std::core` (docs/adr/0126-atomic-statics-and-panics-in-the-core.md). */
+void sag_end_begin(void);
 
 /* ---- Strings (ARC) --------------------------------------------------------------------- */
 
