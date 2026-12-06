@@ -9,6 +9,7 @@
 //! pointers (Q782). The harness checks it.
 
 use std::ffi::{c_char, c_int, c_void};
+use std::mem;
 use std::sys;
 use std::sys::Atomic;
 
@@ -19,10 +20,11 @@ extern "C" {
   fn exit(code: c_int);
   fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;
   fn free(memory: *mut c_void);
-  // The runtime's string builders, until they move here too: called with the header's types, a
-  // `sag_sb *` as `builder` and `const char *` as `bytes`.
-  fn sag_sb_push_bytes(builder: *mut c_void, bytes: *const c_void, len: usize);
-  fn sag_sb_push_char(builder: *mut c_void, c: u32);
+  fn memmove(target: *mut c_void, source: *const c_void, count: usize) -> *mut c_void;
+  fn memchr(memory: *const c_void, byte: c_int, count: usize) -> *mut c_void;
+  fn strtod(text: *const c_char, end: *mut *mut c_char) -> f64;
+  // Whether `Send` objects count atomically: the program uses threads.
+  fn sag_send_shared() -> bool;
   fn malloc(size: usize) -> *mut c_void;
   // The header's counts, atomic or plain by object (docs/adr/0128-counts-by-object.md): `count` is
   // a `sag_count *`.
@@ -260,7 +262,7 @@ fn push_ascii(builder: *mut RawBuilder, text: *const char, len: usize) {
       bytes[index] = unsafe { *text.add(done + index) } as u8;
     }
 
-    unsafe { sag_sb_push_bytes(builder as *mut c_void, bytes.as_ptr() as *const c_void, count); }
+    sb_push_bytes(builder, bytes.as_ptr() as *const c_char, count);
     done += count;
   }
 }
@@ -268,7 +270,7 @@ fn push_ascii(builder: *mut RawBuilder, text: *const char, len: usize) {
 fn push_byte(builder: *mut RawBuilder, byte: u8) {
   const bytes = [byte];
 
-  unsafe { sag_sb_push_bytes(builder as *mut c_void, bytes.as_ptr() as *const c_void, 1); }
+  sb_push_bytes(builder, bytes.as_ptr() as *const c_char, 1);
 }
 
 /// Appends `value` in lowercase hexadecimal, without a prefix.
@@ -288,7 +290,7 @@ fn push_hex(builder: *mut RawBuilder, value: u64) {
     }
   }
 
-  unsafe { sag_sb_push_bytes(builder as *mut c_void, text.as_ptr().add(start) as *const c_void, 16 - start); }
+  unsafe { sb_push_bytes(builder, text.as_ptr().add(start) as *const c_char, 16 - start); }
 }
 
 /// Rust's escapes of `{:?}`: quotes, backslashes, `\n`, `\r`, `\t`, `\0`, and `\u{...}` for the
@@ -310,7 +312,7 @@ fn push_debug_scalar(builder: *mut RawBuilder, c: u32, quote: u32) {
     push_hex(builder, c as u64);
     push_byte(builder, 125);
   } else {
-    unsafe { sag_sb_push_char(builder as *mut c_void, c); }
+    sb_push_char(builder, c);
   }
 }
 
@@ -399,7 +401,7 @@ extern "C" fn debug_end(builder: *mut RawBuilder, any: bool, indent: i32, pretty
     push_byte(builder, 32);
   }
 
-  unsafe { sag_sb_push_bytes(builder as *mut c_void, close as *const c_void, strlen(close)); }
+  unsafe { sb_push_bytes(builder, close, strlen(close)); }
 }
 
 /// The objects whose debug form a thread is writing, innermost last, to find cycles.
@@ -1012,4 +1014,890 @@ extern "C" fn object_upgrade(object: *mut RawObject) -> *mut RawObject {
   } else {
     0 as *mut RawObject
   }
+}
+
+// ---- Strings ------------------------------------------------------------------------------------
+
+/// The head of a string's buffer, `sag_string_buf` of the header: its count and length, followed
+/// by the bytes.
+@repr(C)
+pub struct RawStringBuf {
+  pub refcount: usize;
+  pub len: usize;
+}
+
+fn buf_bytes(buf: *mut RawStringBuf) -> *mut u8 {
+  unsafe { (buf as *mut u8).add(mem::size_of<RawStringBuf>()) }
+}
+
+/// A string without a buffer: a literal or the empty string, never freed.
+@export("sag_string_from_static")
+extern "C" fn string_from_static(bytes: *const c_char, len: usize) -> RawString {
+  RawString { ptr: bytes as *const u8, len: len, buf: 0 as *mut c_void }
+}
+
+/// What the empty string points to: never null, since C's `memcmp` and `memcpy` take no null.
+static EMPTY_BYTE: u8 = 0;
+
+@export("sag_string_empty")
+extern "C" fn string_empty() -> RawString {
+  RawString { ptr: &raw const EMPTY_BYTE, len: 0, buf: 0 as *mut c_void }
+}
+
+@export("sag_string_buf_free")
+extern "C" fn string_buf_free(buf: *mut RawStringBuf) {
+  unsafe {
+    free(buf as *mut c_void);
+    sag_live_object_removed();
+  }
+}
+
+// ---- Building strings ---------------------------------------------------------------------------
+
+/// Panics with `message` written in `builder`, at `file:line`.
+fn panic_built_at(builder: *mut RawBuilder, file: *const c_char, line: c_int) {
+  push_byte(builder, 0);
+  panic_at(unsafe { (*builder).data } as *const c_char, file, line);
+}
+
+fn panic_built(builder: *mut RawBuilder) {
+  push_byte(builder, 0);
+  panic(unsafe { (*builder).data } as *const c_char);
+}
+
+fn capacity_overflow() {
+  const message = ['c', 'a', 'p', 'a', 'c', 'i', 't', 'y', ' ', 'o', 'v', 'e', 'r', 'f', 'l', 'o', 'w'];
+
+  panic_ascii(message.as_ptr(), message.len());
+}
+
+@export("sag_sb_init")
+extern "C" fn sb_init(builder: *mut RawBuilder) {
+  unsafe { *builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 }; }
+}
+
+/// Appends `len` bytes, growing the buffer by doubling.
+@export("sag_sb_push_bytes")
+extern "C" fn sb_push_bytes(builder: *mut RawBuilder, bytes: *const c_char, len: usize) {
+  if len == 0 {
+    return;
+  }
+
+  const used = unsafe { (*builder).len };
+
+  if len > usize::MAX - used {
+    const message = ['s', 't', 'r', 'i', 'n', 'g', ' ', 't', 'o', 'o', ' ', 'l', 'a', 'r', 'g', 'e'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+
+  if used + len > unsafe { (*builder).cap } {
+    var cap = if unsafe { (*builder).cap } == 0 { 32usize } else { unsafe { (*builder).cap } };
+
+    while cap < used + len {
+      cap = if cap > usize::MAX / 2 { used + len } else { cap * 2 };
+    }
+
+    const data = unsafe { realloc((*builder).data as *mut c_void, cap) };
+
+    if data.is_null() {
+      out_of_memory();
+    }
+
+    unsafe {
+      (*builder).data = data as *mut u8;
+      (*builder).cap = cap;
+    }
+  }
+
+  unsafe {
+    memcpy((*builder).data.add(used) as *mut c_void, bytes as *const c_void, len);
+    (*builder).len = used + len;
+  }
+}
+
+@export("sag_sb_push_str")
+extern "C" fn sb_push_str(builder: *mut RawBuilder, text: RawString) {
+  sb_push_bytes(builder, text.ptr as *const c_char, text.len);
+}
+
+/// Appends `value` in decimal.
+@export("sag_sb_push_u64")
+extern "C" fn sb_push_u64(builder: *mut RawBuilder, value: u64) {
+  var digits = [0u8; 20];
+  var start = 20usize;
+  var rest = value;
+
+  loop {
+    start -= 1;
+    digits[start] = 48 + (rest % 10) as u8;
+    rest /= 10;
+
+    if rest == 0 {
+      break;
+    }
+  }
+
+  sb_push_bytes(builder, unsafe { digits.as_ptr().add(start) } as *const c_char, 20 - start);
+}
+
+@export("sag_sb_push_i64")
+extern "C" fn sb_push_i64(builder: *mut RawBuilder, value: i64) {
+  if value < 0 {
+    push_byte(builder, 45);
+    // The magnitude, also of `i64::MIN`: the two's complement negated.
+    sb_push_u64(builder, 0u64.wrapping_sub(value as u64));
+  } else {
+    sb_push_u64(builder, value as u64);
+  }
+}
+
+@export("sag_sb_push_bool")
+extern "C" fn sb_push_bool(builder: *mut RawBuilder, value: bool) {
+  if value {
+    push_ascii(builder, ['t', 'r', 'u', 'e'].as_ptr(), 4);
+  } else {
+    push_ascii(builder, ['f', 'a', 'l', 's', 'e'].as_ptr(), 5);
+  }
+}
+
+/// Appends the UTF-8 of `c`.
+@export("sag_sb_push_char")
+extern "C" fn sb_push_char(builder: *mut RawBuilder, c: u32) {
+  var bytes = [0u8; 4];
+  var len = 1usize;
+
+  if c < 0x80 {
+    bytes[0] = c as u8;
+  } else if c < 0x800 {
+    bytes[0] = (0xC0 | c >> 6) as u8;
+    bytes[1] = (0x80 | c & 0x3F) as u8;
+    len = 2;
+  } else if c < 0x10000 {
+    bytes[0] = (0xE0 | c >> 12) as u8;
+    bytes[1] = (0x80 | c >> 6 & 0x3F) as u8;
+    bytes[2] = (0x80 | c & 0x3F) as u8;
+    len = 3;
+  } else {
+    bytes[0] = (0xF0 | c >> 18) as u8;
+    bytes[1] = (0x80 | c >> 12 & 0x3F) as u8;
+    bytes[2] = (0x80 | c >> 6 & 0x3F) as u8;
+    bytes[3] = (0x80 | c & 0x3F) as u8;
+    len = 4;
+  }
+
+  sb_push_bytes(builder, bytes.as_ptr() as *const c_char, len);
+}
+
+/// The string built, with one reference; the builder is empty again.
+@export("sag_sb_finish")
+extern "C" fn sb_finish(builder: *mut RawBuilder) -> RawString {
+  const len = unsafe { (*builder).len };
+  const data = unsafe { (*builder).data };
+
+  if len == 0 {
+    unsafe { free(data as *mut c_void); }
+    sb_init(builder);
+    return string_empty();
+  }
+
+  const buf = object_alloc(mem::size_of<RawStringBuf>() + len) as *mut RawStringBuf;
+
+  unsafe {
+    sag_count_init(&raw mut (*buf).refcount as *mut c_void, 1, sag_send_shared());
+    (*buf).len = len;
+    memcpy(buf_bytes(buf) as *mut c_void, data as *const c_void, len);
+    free(data as *mut c_void);
+    sag_live_object_added();
+  }
+
+  sb_init(builder);
+  RawString { ptr: buf_bytes(buf), len: len, buf: buf as *mut c_void }
+}
+
+// ---- The API of strings -------------------------------------------------------------------------
+
+/// A new string holding a copy of `len` bytes.
+fn string_copy(bytes: *const u8, len: usize) -> RawString {
+  if len == 0 {
+    return string_empty();
+  }
+
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  sb_push_bytes(&raw mut builder, bytes as *const c_char, len);
+  sb_finish(&raw mut builder)
+}
+
+/// A view of `len` bytes of `text` from `start`, sharing (and retaining) its buffer.
+fn string_view(text: RawString, start: usize, len: usize) -> RawString {
+  const buf = text.buf as *mut RawStringBuf;
+
+  if !buf.is_null() {
+    unsafe { sag_count_inc(&raw mut (*buf).refcount as *mut c_void, sag_send_shared()); }
+  }
+
+  RawString { ptr: unsafe { text.ptr.add(start) }, len: len, buf: text.buf }
+}
+
+@export("sag_string_concat")
+extern "C" fn string_concat(a: RawString, b: RawString) -> RawString {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  sb_push_str(&raw mut builder, a);
+  sb_push_str(&raw mut builder, b);
+  sb_finish(&raw mut builder)
+}
+
+/// Unicode's White_Space characters, which Rust's `trim` removes.
+fn is_unicode_whitespace(c: u32) -> bool {
+  c >= 0x09 && c <= 0x0D || c == 0x20 || c == 0x85 || c == 0xA0 || c == 0x1680 || c >= 0x2000 && c <= 0x200A || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000
+}
+
+fn trimmed_start(text: RawString) -> usize {
+  var index = 0usize;
+
+  while index < text.len {
+    var next = index;
+
+    if !is_unicode_whitespace(utf8_next(text, &raw mut next)) {
+      break;
+    }
+
+    index = next;
+  }
+
+  index
+}
+
+fn trimmed_end(text: RawString, start: usize) -> usize {
+  var end = start;
+  var index = start;
+
+  while index < text.len {
+    if !is_unicode_whitespace(utf8_next(text, &raw mut index)) {
+      end = index;
+    }
+  }
+
+  end
+}
+
+@export("sag_string_trim")
+extern "C" fn string_trim(text: RawString) -> RawString {
+  const start = trimmed_start(text);
+
+  string_view(text, start, trimmed_end(text, start) - start)
+}
+
+@export("sag_string_trim_start")
+extern "C" fn string_trim_start(text: RawString) -> RawString {
+  const start = trimmed_start(text);
+
+  string_view(text, start, text.len - start)
+}
+
+@export("sag_string_trim_end")
+extern "C" fn string_trim_end(text: RawString) -> RawString {
+  string_view(text, 0, trimmed_end(text, 0))
+}
+
+/// The bytes of `text` with ASCII letters made uppercase or lowercase.
+fn map_ascii(text: RawString, upper: bool) -> RawString {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  for index in 0..text.len {
+    var byte = unsafe { *text.ptr.add(index) };
+
+    if upper && byte >= 97 && byte <= 122 {
+      byte -= 32;
+    } else if !upper && byte >= 65 && byte <= 90 {
+      byte += 32;
+    }
+
+    push_byte(&raw mut builder, byte);
+  }
+
+  sb_finish(&raw mut builder)
+}
+
+@export("sag_string_to_ascii_uppercase")
+extern "C" fn string_to_ascii_uppercase(text: RawString) -> RawString {
+  map_ascii(text, true)
+}
+
+@export("sag_string_to_ascii_lowercase")
+extern "C" fn string_to_ascii_lowercase(text: RawString) -> RawString {
+  map_ascii(text, false)
+}
+
+@export("sag_string_replace")
+extern "C" fn string_replace(text: RawString, from: RawString, to: RawString) -> RawString {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+  var index = 0usize;
+
+  if from.len == 0 {
+    // As Rust: `to` goes before every character and at the end.
+    while index < text.len {
+      const start = index;
+
+      utf8_next(text, &raw mut index);
+      sb_push_str(&raw mut builder, to);
+      sb_push_bytes(&raw mut builder, unsafe { text.ptr.add(start) } as *const c_char, index - start);
+    }
+
+    sb_push_str(&raw mut builder, to);
+    return sb_finish(&raw mut builder);
+  }
+
+  while index < text.len {
+    if from.len <= text.len - index && same_bytes(unsafe { text.ptr.add(index) }, from.ptr, from.len) {
+      sb_push_str(&raw mut builder, to);
+      index += from.len;
+    } else {
+      push_byte(&raw mut builder, unsafe { *text.ptr.add(index) });
+      index += 1;
+    }
+  }
+
+  sb_finish(&raw mut builder)
+}
+
+@export("sag_string_repeat_at")
+extern "C" fn string_repeat_at(text: RawString, count: usize, file: *const c_char, line: c_int) -> RawString {
+  if text.len != 0 && count > usize::MAX / text.len {
+    const message = ['c', 'a', 'p', 'a', 'c', 'i', 't', 'y', ' ', 'o', 'v', 'e', 'r', 'f', 'l', 'o', 'w'];
+
+    begin_at(file, line);
+    write_ascii(message.as_ptr(), message.len());
+    finish();
+  }
+
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  for _ in 0..count {
+    sb_push_str(&raw mut builder, text);
+  }
+
+  sb_finish(&raw mut builder)
+}
+
+fn is_char_boundary(bytes: *const u8, len: usize, index: usize) -> bool {
+  index == 0 || index == len || index < len && unsafe { *bytes.add(index) } & 0xC0 != 0x80
+}
+
+/// `byte index N is not a char boundary`, at `file:line`.
+fn not_a_boundary(index: usize, file: *const c_char, line: c_int) {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+  const head = ['b', 'y', 't', 'e', ' ', 'i', 'n', 'd', 'e', 'x', ' '];
+  const tail = [' ', 'i', 's', ' ', 'n', 'o', 't', ' ', 'a', ' ', 'c', 'h', 'a', 'r', ' ', 'b', 'o', 'u', 'n', 'd', 'a', 'r', 'y'];
+
+  push_ascii(&raw mut builder, head.as_ptr(), head.len());
+  sb_push_u64(&raw mut builder, index as u64);
+  push_ascii(&raw mut builder, tail.as_ptr(), tail.len());
+  panic_built_at(&raw mut builder, file, line);
+}
+
+/// `byte index N is out of bounds of a <what> of length L`, at `file:line`.
+fn out_of_text(index: usize, len: usize, string: bool, file: *const c_char, line: c_int) {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+  const head = ['b', 'y', 't', 'e', ' ', 'i', 'n', 'd', 'e', 'x', ' '];
+  const middle = [' ', 'i', 's', ' ', 'o', 'u', 't', ' ', 'o', 'f', ' ', 'b', 'o', 'u', 'n', 'd', 's', ' ', 'o', 'f', ' ', 'a', ' '];
+  const string_word = ['s', 't', 'r', 'i', 'n', 'g'];
+  const text_word = ['t', 'e', 'x', 't'];
+  const tail = [' ', 'o', 'f', ' ', 'l', 'e', 'n', 'g', 't', 'h', ' '];
+
+  push_ascii(&raw mut builder, head.as_ptr(), head.len());
+  sb_push_u64(&raw mut builder, index as u64);
+  push_ascii(&raw mut builder, middle.as_ptr(), middle.len());
+
+  if string {
+    push_ascii(&raw mut builder, string_word.as_ptr(), string_word.len());
+  } else {
+    push_ascii(&raw mut builder, text_word.as_ptr(), text_word.len());
+  }
+
+  push_ascii(&raw mut builder, tail.as_ptr(), tail.len());
+  sb_push_u64(&raw mut builder, len as u64);
+  panic_built_at(&raw mut builder, file, line);
+}
+
+@export("sag_string_substring_at")
+extern "C" fn string_substring_at(text: RawString, start: usize, end: usize, file: *const c_char, line: c_int) -> RawString {
+  if start > end {
+    var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+    const head = ['b', 'e', 'g', 'i', 'n', ' ', '<', '=', ' ', 'e', 'n', 'd', ' ', '('];
+    const middle = [' ', '<', '=', ' '];
+    const tail = [')', ' ', 'w', 'h', 'e', 'n', ' ', 's', 'l', 'i', 'c', 'i', 'n', 'g', ' ', 'a', ' ', 's', 't', 'r', 'i', 'n', 'g'];
+
+    push_ascii(&raw mut builder, head.as_ptr(), head.len());
+    sb_push_u64(&raw mut builder, start as u64);
+    push_ascii(&raw mut builder, middle.as_ptr(), middle.len());
+    sb_push_u64(&raw mut builder, end as u64);
+    push_ascii(&raw mut builder, tail.as_ptr(), tail.len());
+    panic_built_at(&raw mut builder, file, line);
+  }
+
+  if end > text.len {
+    out_of_text(end, text.len, true, file, line);
+  }
+
+  if !is_char_boundary(text.ptr, text.len, start) {
+    not_a_boundary(start, file, line);
+  }
+
+  if !is_char_boundary(text.ptr, text.len, end) {
+    not_a_boundary(end, file, line);
+  }
+
+  string_view(text, start, end - start)
+}
+
+// ---- Parsing ------------------------------------------------------------------------------------
+
+/// Writes the error `message` to `*error`, and returns false.
+fn parse_error(error: *mut RawString, message: *const char, len: usize) -> bool {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  push_ascii(&raw mut builder, message, len);
+  unsafe { *error = sb_finish(&raw mut builder); }
+  false
+}
+
+fn invalid_digit(error: *mut RawString) -> bool {
+  const message = ['i', 'n', 'v', 'a', 'l', 'i', 'd', ' ', 'd', 'i', 'g', 'i', 't', ' ', 'f', 'o', 'u', 'n', 'd', ' ', 'i', 'n', ' ', 's', 't', 'r', 'i', 'n', 'g'];
+
+  parse_error(error, message.as_ptr(), message.len())
+}
+
+fn too_large(error: *mut RawString, small: bool) -> bool {
+  const large = ['n', 'u', 'm', 'b', 'e', 'r', ' ', 't', 'o', 'o', ' ', 'l', 'a', 'r', 'g', 'e', ' ', 't', 'o', ' ', 'f', 'i', 't', ' ', 'i', 'n', ' ', 't', 'a', 'r', 'g', 'e', 't', ' ', 't', 'y', 'p', 'e'];
+  const smaller = ['n', 'u', 'm', 'b', 'e', 'r', ' ', 't', 'o', 'o', ' ', 's', 'm', 'a', 'l', 'l', ' ', 't', 'o', ' ', 'f', 'i', 't', ' ', 'i', 'n', ' ', 't', 'a', 'r', 'g', 'e', 't', ' ', 't', 'y', 'p', 'e'];
+
+  if small { parse_error(error, smaller.as_ptr(), smaller.len()) } else { parse_error(error, large.as_ptr(), large.len()) }
+}
+
+/// Parses an optional sign and decimal digits into a magnitude, as Rust's `from_str`.
+fn parse_digits(text: RawString, allow_minus: bool, negative: *mut bool, limit: u64, magnitude: *mut u64, error: *mut RawString) -> bool {
+  var index = 0usize;
+
+  unsafe {
+    *negative = false;
+    *magnitude = 0;
+  }
+
+  if text.len == 0 {
+    const message = ['c', 'a', 'n', 'n', 'o', 't', ' ', 'p', 'a', 'r', 's', 'e', ' ', 'i', 'n', 't', 'e', 'g', 'e', 'r', ' ', 'f', 'r', 'o', 'm', ' ', 'e', 'm', 'p', 't', 'y', ' ', 's', 't', 'r', 'i', 'n', 'g'];
+
+    return parse_error(error, message.as_ptr(), message.len());
+  }
+
+  const first = unsafe { *text.ptr };
+
+  // `+` or `-`.
+  if first == 43 || allow_minus && first == 45 {
+    unsafe { *negative = first == 45; }
+    index = 1;
+
+    if text.len == 1 {
+      return invalid_digit(error);
+    }
+  }
+
+  while index < text.len {
+    const c = unsafe { *text.ptr.add(index) };
+
+    if c < 48 || c > 57 {
+      return invalid_digit(error);
+    }
+
+    const digit = (c - 48) as u64;
+
+    if unsafe { *magnitude } > (limit - digit) / 10 {
+      return too_large(error, unsafe { *negative });
+    }
+
+    unsafe { *magnitude = *magnitude * 10 + digit; }
+    index += 1;
+  }
+
+  true
+}
+
+@export("sag_parse_signed")
+extern "C" fn parse_signed(text: RawString, min: i64, max: i64, value: *mut i64, error: *mut RawString) -> bool {
+  var negative = false;
+  var magnitude = 0u64;
+
+  // The magnitude of `min` is `max + 1`.
+  if !parse_digits(text, true, &raw mut negative, max as u64 + 1, &raw mut magnitude, error) {
+    return false;
+  }
+
+  if !negative && magnitude > max as u64 {
+    return too_large(error, false);
+  }
+
+  const _unused = min;
+
+  unsafe {
+    *value = if !negative { magnitude as i64 } else if magnitude == 0 { 0 } else { -((magnitude - 1) as i64) - 1 };
+    *error = string_empty();
+  }
+
+  true
+}
+
+@export("sag_parse_unsigned")
+extern "C" fn parse_unsigned(text: RawString, max: u64, value: *mut u64, error: *mut RawString) -> bool {
+  var negative = false;
+
+  if !parse_digits(text, false, &raw mut negative, max, value, error) {
+    return false;
+  }
+
+  unsafe { *error = string_empty(); }
+  true
+}
+
+fn invalid_float(error: *mut RawString) -> bool {
+  const message = ['i', 'n', 'v', 'a', 'l', 'i', 'd', ' ', 'f', 'l', 'o', 'a', 't', ' ', 'l', 'i', 't', 'e', 'r', 'a', 'l'];
+
+  parse_error(error, message.as_ptr(), message.len())
+}
+
+@export("sag_parse_float")
+extern "C" fn parse_float(text: RawString, value: *mut f64, error: *mut RawString) -> bool {
+  var bytes = [0u8; 128];
+
+  if text.len == 0 {
+    const message = ['c', 'a', 'n', 'n', 'o', 't', ' ', 'p', 'a', 'r', 's', 'e', ' ', 'f', 'l', 'o', 'a', 't', ' ', 'f', 'r', 'o', 'm', ' ', 'e', 'm', 'p', 't', 'y', ' ', 's', 't', 'r', 'i', 'n', 'g'];
+
+    return parse_error(error, message.as_ptr(), message.len());
+  }
+
+  if text.len >= 128 {
+    return invalid_float(error);
+  }
+
+  for index in 0..text.len {
+    const c = unsafe { *text.ptr.add(index) };
+
+    // `strtod` also takes leading spaces and hexadecimal floats, which Rust rejects.
+    if c == 32 || c >= 9 && c <= 13 || c == 120 || c == 88 || c == 112 || c == 80 {
+      return invalid_float(error);
+    }
+
+    bytes[index] = c;
+  }
+
+  var end = 0 as *mut c_char;
+  const parsed = unsafe { strtod(bytes.as_ptr() as *const c_char, &raw mut end) };
+
+  if end as usize != bytes.as_ptr() as usize + text.len {
+    return invalid_float(error);
+  }
+
+  unsafe {
+    *value = parsed;
+    *error = string_empty();
+  }
+
+  true
+}
+
+// ---- StringBuilder ------------------------------------------------------------------------------
+
+/// `sag_builder_obj` of the runtime: a count and a string being built. Never `Send`, so its count
+/// is plain (docs/adr/0128-counts-by-object.md, Q881).
+@repr(C)
+pub struct RawBuilderObject {
+  pub refcount: usize;
+  pub builder: RawBuilder;
+}
+
+fn builder_of(object: *mut RawBuilderObject) -> *mut RawBuilder {
+  unsafe { &raw mut (*object).builder }
+}
+
+@export("sag_builder_new")
+extern "C" fn builder_new() -> *mut RawBuilderObject {
+  const object = object_alloc(mem::size_of<RawBuilderObject>()) as *mut RawBuilderObject;
+
+  unsafe {
+    sag_count_init(&raw mut (*object).refcount as *mut c_void, 1, false);
+    sag_live_object_added();
+  }
+
+  sb_init(builder_of(object));
+  object
+}
+
+@export("sag_builder_retain")
+extern "C" fn builder_retain(object: *mut RawBuilderObject) {
+  if !object.is_null() {
+    unsafe { sag_count_inc(&raw mut (*object).refcount as *mut c_void, false); }
+  }
+}
+
+@export("sag_builder_release")
+extern "C" fn builder_release(object: *mut RawBuilderObject) {
+  if !object.is_null() && unsafe { sag_count_dec(&raw mut (*object).refcount as *mut c_void, false) } == 0 {
+    unsafe {
+      free((*object).builder.data as *mut c_void);
+      free(object as *mut c_void);
+      sag_live_object_removed();
+    }
+  }
+}
+
+@export("sag_builder_append")
+extern "C" fn builder_append(object: *mut RawBuilderObject, text: RawString) {
+  sb_push_str(builder_of(object), text);
+}
+
+@export("sag_builder_append_char")
+extern "C" fn builder_append_char(object: *mut RawBuilderObject, c: u32) {
+  sb_push_char(builder_of(object), c);
+}
+
+@export("sag_builder_len")
+extern "C" fn builder_len(object: *mut RawBuilderObject) -> usize {
+  unsafe { (*object).builder.len }
+}
+
+@export("sag_builder_is_empty")
+extern "C" fn builder_is_empty(object: *mut RawBuilderObject) -> bool {
+  unsafe { (*object).builder.len == 0 }
+}
+
+@export("sag_builder_clear")
+extern "C" fn builder_clear(object: *mut RawBuilderObject) {
+  unsafe { (*object).builder.len = 0; }
+}
+
+@export("sag_builder_to_string")
+extern "C" fn builder_to_string(object: *mut RawBuilderObject) -> RawString {
+  unsafe { string_copy((*object).builder.data, (*object).builder.len) }
+}
+
+/// Panics unless `index` is a char boundary inside the text.
+fn builder_check_index(object: *mut RawBuilderObject, index: usize, file: *const c_char, line: c_int) {
+  const data = unsafe { (*object).builder.data };
+  const len = unsafe { (*object).builder.len };
+
+  if index > len {
+    out_of_text(index, len, false, file, line);
+  }
+
+  if !is_char_boundary(data, len, index) {
+    not_a_boundary(index, file, line);
+  }
+}
+
+@export("sag_builder_insert_at")
+extern "C" fn builder_insert_at(object: *mut RawBuilderObject, index: usize, text: RawString, file: *const c_char, line: c_int) {
+  builder_check_index(object, index, file, line);
+
+  if text.len == 0 {
+    return;
+  }
+
+  const old_len = unsafe { (*object).builder.len };
+
+  // Grows the buffer by the text's length, then moves the tail and copies the text in.
+  sb_push_bytes(builder_of(object), text.ptr as *const c_char, text.len);
+
+  unsafe {
+    const data = (*object).builder.data;
+
+    memmove(data.add(index + text.len) as *mut c_void, data.add(index) as *const c_void, old_len - index);
+    memcpy(data.add(index) as *mut c_void, text.ptr as *const c_void, text.len);
+  }
+}
+
+@export("sag_builder_truncate_at")
+extern "C" fn builder_truncate_at(object: *mut RawBuilderObject, len: usize, file: *const c_char, line: c_int) {
+  if len >= unsafe { (*object).builder.len } {
+    return;
+  }
+
+  builder_check_index(object, len, file, line);
+  unsafe { (*object).builder.len = len; }
+}
+
+/// Removes the last character and returns it, or 0x110000 when the text is empty.
+@export("sag_builder_pop")
+extern "C" fn builder_pop(object: *mut RawBuilderObject) -> u32 {
+  const data = unsafe { (*object).builder.data };
+  const len = unsafe { (*object).builder.len };
+
+  if len == 0 {
+    return 0x110000;
+  }
+
+  var start = len - 1;
+
+  while start > 0 && unsafe { *data.add(start) } & 0xC0 == 0x80 {
+    start -= 1;
+  }
+
+  var code = unsafe { *data.add(start) } as u32;
+  const count = len - start;
+
+  if count > 1 {
+    code &= if count == 2 { 0x1Fu32 } else if count == 3 { 0x0Fu32 } else { 0x07u32 };
+
+    for index in start + 1..len {
+      code = code << 6 | (unsafe { *data.add(index) } as u32 & 0x3F);
+    }
+  }
+
+  unsafe { (*object).builder.len = start; }
+  code
+}
+
+@export("sag_builder_capacity")
+extern "C" fn builder_capacity(object: *mut RawBuilderObject) -> usize {
+  unsafe { (*object).builder.cap }
+}
+
+@export("sag_builder_reserve")
+extern "C" fn builder_reserve(object: *mut RawBuilderObject, additional: usize) {
+  const len = unsafe { (*object).builder.len };
+
+  if additional > usize::MAX - len {
+    capacity_overflow();
+  }
+
+  const wanted = len + additional;
+
+  if wanted <= unsafe { (*object).builder.cap } {
+    return;
+  }
+
+  const data = unsafe { realloc((*object).builder.data as *mut c_void, wanted) };
+
+  if data.is_null() {
+    out_of_memory();
+  }
+
+  unsafe {
+    (*object).builder.data = data as *mut u8;
+    (*object).builder.cap = wanted;
+  }
+}
+
+// ---- CString ------------------------------------------------------------------------------------
+
+/// The head of a `CString`, `sag_cstring_obj` of the runtime: a count, then the bytes and their NUL.
+/// Always `Send`, so its count is atomic in a program using threads.
+@repr(C)
+pub struct RawCString {
+  pub refcount: usize;
+}
+
+fn cstring_bytes(object: *mut RawCString) -> *mut u8 {
+  unsafe { (object as *mut u8).add(mem::size_of<RawCString>()) }
+}
+
+/// Copies `text` into `*out` and returns true, or returns false with Rust's message in `*error`
+/// when the text holds a NUL byte. Both outputs are always written.
+@export("sag_cstring_new")
+extern "C" fn cstring_new(text: RawString, out: *mut *mut RawCString, error: *mut RawString) -> bool {
+  const nul = if text.len == 0 { 0 as *mut c_void } else { unsafe { memchr(text.ptr as *const c_void, 0, text.len) } };
+
+  if !nul.is_null() {
+    var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+    const message = ['n', 'u', 'l', ' ', 'b', 'y', 't', 'e', ' ', 'f', 'o', 'u', 'n', 'd', ' ', 'i', 'n', ' ', 'p', 'r', 'o', 'v', 'i', 'd', 'e', 'd', ' ', 'd', 'a', 't', 'a', ' ', 'a', 't', ' ', 'p', 'o', 's', 'i', 't', 'i', 'o', 'n', ':', ' '];
+
+    push_ascii(&raw mut builder, message.as_ptr(), message.len());
+    sb_push_u64(&raw mut builder, (nul as usize - text.ptr as usize) as u64);
+
+    unsafe {
+      *out = 0 as *mut RawCString;
+      *error = sb_finish(&raw mut builder);
+    }
+
+    return false;
+  }
+
+  if text.len > usize::MAX - mem::size_of<RawCString>() - 1 {
+    capacity_overflow();
+  }
+
+  const object = object_alloc(mem::size_of<RawCString>() + text.len + 1) as *mut RawCString;
+
+  unsafe {
+    sag_count_init(&raw mut (*object).refcount as *mut c_void, 1, sag_send_shared());
+
+    if text.len > 0 {
+      memcpy(cstring_bytes(object) as *mut c_void, text.ptr as *const c_void, text.len);
+    }
+
+    *cstring_bytes(object).add(text.len) = 0;
+    sag_live_object_added();
+    *out = object;
+    *error = string_empty();
+  }
+
+  true
+}
+
+@export("sag_cstring_retain")
+extern "C" fn cstring_retain(object: *mut RawCString) {
+  if !object.is_null() {
+    unsafe { sag_count_inc(&raw mut (*object).refcount as *mut c_void, sag_send_shared()); }
+  }
+}
+
+@export("sag_cstring_release")
+extern "C" fn cstring_release(object: *mut RawCString) {
+  if !object.is_null() && unsafe { sag_count_dec(&raw mut (*object).refcount as *mut c_void, sag_send_shared()) } == 0 {
+    unsafe {
+      free(object as *mut c_void);
+      sag_live_object_removed();
+    }
+  }
+}
+
+@export("sag_cstring_ptr")
+extern "C" fn cstring_ptr(object: *mut RawCString) -> *const c_char {
+  cstring_bytes(object) as *const c_char
+}
+
+/// A string with the UTF-8 of the `len` bytes at `bytes`, each ill-formed sequence replaced by
+/// U+FFFD.
+fn string_from_bytes_lossy(bytes: *const u8, len: usize) -> RawString {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+  var index = 0usize;
+
+  while index < len {
+    var valid = false;
+    const count = utf8_sequence(unsafe { bytes.add(index) }, len - index, &raw mut valid);
+
+    if valid {
+      sb_push_bytes(&raw mut builder, unsafe { bytes.add(index) } as *const c_char, count);
+    } else {
+      sb_push_char(&raw mut builder, 0xFFFD);
+    }
+
+    index += count;
+  }
+
+  sb_finish(&raw mut builder)
+}
+
+/// Copies a NUL-terminated C string, replacing invalid UTF-8 with U+FFFD; panics on null.
+@export("sag_string_from_c_at")
+extern "C" fn string_from_c_at(text: *const c_char, file: *const c_char, line: c_int) -> RawString {
+  if text.is_null() {
+    const message = ['n', 'u', 'l', 'l', ' ', 'p', 'o', 'i', 'n', 't', 'e', 'r', ' ', 'p', 'a', 's', 's', 'e', 'd', ' ', 't', 'o', ' ', 's', 't', 'r', 'i', 'n', 'g', '_', 'f', 'r', 'o', 'm', '_', 'c'];
+
+    begin_at(file, line);
+    write_ascii(message.as_ptr(), message.len());
+    finish();
+  }
+
+  string_from_bytes_lossy(text as *const u8, unsafe { strlen(text) })
 }

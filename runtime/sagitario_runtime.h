@@ -142,10 +142,36 @@ typedef struct sag_string {
   sag_string_buf *buf;
 } sag_string;
 
+/* The bytes of a string, after its count and length. */
+struct sag_string_buf {
+  sag_count refcount;
+  size_t len;
+  uint8_t bytes[];
+};
+
+/* Whether the counts of `Send` objects are atomic: in a program using threads. */
+static inline bool sag_send_shared(void) {
+  return SAG_SEND_SHARED;
+}
+
 sag_string sag_string_from_static(const char *bytes, size_t len);
 sag_string sag_string_empty(void);
-void sag_string_retain(sag_string s);
-void sag_string_release(sag_string s);
+/* Frees a buffer whose last reference went away. */
+void sag_string_buf_free(sag_string_buf *buf);
+
+/* Inline, as `sag_object_retain`: the generated code retains and releases strings everywhere
+ * (docs/adr/0128-counts-by-object.md, Q882). */
+static inline void sag_string_retain(sag_string s) {
+  if (s.buf != NULL) {
+    sag_count_inc(&s.buf->refcount, SAG_SEND_SHARED);
+  }
+}
+
+static inline void sag_string_release(sag_string s) {
+  if (s.buf != NULL && sag_count_dec(&s.buf->refcount, SAG_SEND_SHARED) == 0) {
+    sag_string_buf_free(s.buf);
+  }
+}
 
 /* Builds a new string; `sag_sb_finish` returns it with one reference. */
 typedef struct sag_sb {
