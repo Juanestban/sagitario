@@ -409,9 +409,6 @@ static inline void sag_object_run_drop(void *object) {
  * started, which calls `sag_drop_free` when it ends. */
 void sag_drop_own(void);
 void sag_drop_free(void);
-/* The count of live objects, for the leak check. */
-void sag_live_object_added(void);
-void sag_live_object_removed(void);
 /* Weak references: they keep the memory of an object, not the object, alive. */
 void sag_object_weak_release(sag_object *object);
 /* Makes `*slot` refer weakly to `object` (or NULL), dropping its previous weak reference. */
@@ -1299,9 +1296,6 @@ sag_string sag_float_format(double value, int32_t precision, bool scientific, bo
 /* `std::hint::black_box`: the value at `value` escapes into C that the program's translation unit
  * cannot see, so the C compiler assumes it read and may change it (docs/adr/0090-benchmarks.md). */
 void sag_black_box(const void *value);
-/* Gives `std::env`, written in Sagitario, what C's `main` received: the arguments on Unix
- * (docs/adr/0085-conditional-compilation-and-std-time.md, Q552). */
-void sag_env_init(int argc, const char *const *argv);
 /* Flushes output and ends the program without running pending releases. */
 _Noreturn void sag_process_exit(int32_t code);
 /* Ends the program at once, as C's `abort`. */

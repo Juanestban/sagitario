@@ -145,8 +145,8 @@ of strings and parsing. Counts are atomic by object, as Q784 asks
 destruction with its stack per thread, weak references, `is` and `reflect`. Strings (creation,
 views, their API and parsing), `StringBuilder` and `CString` followed, then lists and slices, then statics (their lock is the one `std::sys` declares, created on
 first use), then threads (the core starts its own through `std::sys`), then tasks: the executor of
-each thread and the jobs of `spawn_blocking`, whose inbox locks through `std::sys`. Next: the
-lifecycle; formatting floats and `black_box` stay C until the core has `printf`-free float formatting and
+each thread and the jobs of `spawn_blocking`, whose inbox locks through `std::sys`, then the
+lifecycle: starting and ending the program, the leak check, `exit` and `abort`. Formatting floats and `black_box` stay C until the core has `printf`-free float formatting and
 volatile writes.
 
 **Acceptance:** the runtime is Sagitario code. What stays C is the generated code and the system's C

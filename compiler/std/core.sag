@@ -34,9 +34,9 @@ extern "C" {
   fn sag_count_dec(count: *mut c_void, shared: bool) -> usize;
   fn sag_count_get(count: *mut c_void, shared: bool) -> usize;
   fn sag_count_inc_nonzero(count: *mut c_void, shared: bool) -> bool;
-  // The runtime's count of live objects, for the leak check, until the lifecycle moves here.
-  fn sag_live_object_added();
-  fn sag_live_object_removed();
+  fn getenv(name: *const c_char) -> *const c_char;
+  fn abort();
+  fn _Exit(code: c_int);
   // Calls the object's `drop`, through its C type.
   fn sag_object_run_drop(object: *mut c_void);
   fn sag_object_retain(object: *mut c_void);
@@ -763,7 +763,7 @@ extern "C" fn object_init(object: *mut RawObject, drop: extern "C" fn(*mut RawOb
     (*object).drop = drop;
     (*object).vtable = vtable;
     (*object).class_info = class_info;
-    sag_live_object_added();
+    live_object_added();
   }
 }
 
@@ -1009,7 +1009,7 @@ extern "C" fn object_weak_release(object: *mut RawObject) {
   if !object.is_null() && unsafe { sag_count_dec(weak_of(object), is_shared(object)) } == 0 {
     unsafe {
       free(object as *mut c_void);
-      sag_live_object_removed();
+      live_object_removed();
     }
   }
 }
@@ -1064,7 +1064,7 @@ extern "C" fn string_empty() -> RawString {
 extern "C" fn string_buf_free(buf: *mut RawStringBuf) {
   unsafe {
     free(buf as *mut c_void);
-    sag_live_object_removed();
+    live_object_removed();
   }
 }
 
@@ -1224,7 +1224,7 @@ extern "C" fn sb_finish(builder: *mut RawBuilder) -> RawString {
     (*buf).len = len;
     memcpy(buf_bytes(buf) as *mut c_void, data as *const c_void, len);
     free(data as *mut c_void);
-    sag_live_object_added();
+    live_object_added();
   }
 
   sb_init(builder);
@@ -1642,7 +1642,7 @@ extern "C" fn builder_new() -> *mut RawBuilderObject {
 
   unsafe {
     sag_count_init(&raw mut (*object).refcount as *mut c_void, 1, false);
-    sag_live_object_added();
+    live_object_added();
   }
 
   sb_init(builder_of(object));
@@ -1662,7 +1662,7 @@ extern "C" fn builder_release(object: *mut RawBuilderObject) {
     unsafe {
       free((*object).builder.data as *mut c_void);
       free(object as *mut c_void);
-      sag_live_object_removed();
+      live_object_removed();
     }
   }
 }
@@ -1852,7 +1852,7 @@ extern "C" fn cstring_new(text: RawString, out: *mut *mut RawCString, error: *mu
     }
 
     *cstring_bytes(object).add(text.len) = 0;
-    sag_live_object_added();
+    live_object_added();
     *out = object;
     *error = string_empty();
   }
@@ -1872,7 +1872,7 @@ extern "C" fn cstring_release(object: *mut RawCString) {
   if !object.is_null() && unsafe { sag_count_dec(&raw mut (*object).refcount as *mut c_void, sag_send_shared()) } == 0 {
     unsafe {
       free(object as *mut c_void);
-      sag_live_object_removed();
+      live_object_removed();
     }
   }
 }
@@ -3339,4 +3339,165 @@ fn task_close_inbox() {
 
   TASK_JOBS = 0;
   inbox_release(inbox);
+}
+
+// ---- std::process -------------------------------------------------------------------------------
+
+/// Flushes output and ends the program without running pending releases: `_Exit` skips the
+/// `atexit` handlers, so leak checkers do not report the objects still alive.
+@export("sag_process_exit")
+extern "C" fn process_exit(code: i32) {
+  end_begin();
+  unsafe {
+    sys::fflush(0 as *mut c_void);
+    _Exit(code as c_int);
+  }
+}
+
+/// `std::process::abort`: C's `abort`, which raises `SIGABRT` on POSIX systems and ends with the
+/// exit code 3 on Windows, without writing out buffers or running anything else
+/// (docs/adr/0097-processes-and-environment.md, Q667).
+@export("sag_process_abort")
+extern "C" fn process_abort() {
+  unsafe { abort(); }
+}
+
+// ---- Program lifecycle --------------------------------------------------------------------------
+
+/// The count of live objects, a `sag_count`, for the leak check.
+static var LIVE_OBJECTS: usize = 0;
+
+fn live_object_added() {
+  unsafe { sag_count_inc(&raw mut LIVE_OBJECTS as *mut c_void, sag_send_shared()); }
+}
+
+fn live_object_removed() {
+  unsafe { sag_count_dec(&raw mut LIVE_OBJECTS as *mut c_void, sag_send_shared()); }
+}
+
+/// Set on the thread running `main`, and whether a `main` runs at all.
+@thread_local
+static var ON_MAIN_THREAD: bool = false;
+static var HAS_MAIN_THREAD: bool = false;
+
+/// At the start of an `extern "C" fn` of a program whose counts are not atomic: panics when C calls
+/// it from a thread the program did not start, unless it is marked `@any_thread`
+/// (docs/adr/0122-callbacks-protected-simd-and-packages.md). A library without `main` checks
+/// nothing.
+@export("sag_callback_enter")
+extern "C" fn callback_enter(name: *const c_char) {
+  if !unsafe { HAS_MAIN_THREAD } || ON_MAIN_THREAD {
+    return;
+  }
+
+  const the = ['t', 'h', 'e', ' '];
+  const extern_ = ['e', 'x', 't', 'e', 'r', 'n', ' '];
+  const c = ['C'];
+  const fn_ = [' ', 'f', 'n'];
+  const space = [' '];
+  const tail = [' ', 'w', 'a', 's', ' ', 'c', 'a', 'l', 'l', 'e', 'd', ' ', 'f', 'r', 'o', 'm', ' ', 'a', ' ', 't', 'h', 'r', 'e', 'a', 'd', ' ', 't', 'h', 'e', ' ', 'p', 'r', 'o', 'g', 'r', 'a', 'm', ' ', 'd', 'i', 'd', ' ', 'n', 'o', 't', ' ', 's', 't', 'a', 'r', 't', ';', ' ', 'm', 'a', 'r', 'k', ' ', 'i', 't', ' '];
+  const any_thread = ['@', 'a', 'n', 'y', '_', 't', 'h', 'r', 'e', 'a', 'd'];
+  const end = [' ', 'i', 'f', ' ', 'C', ' ', 'c', 'a', 'l', 'l', 's', ' ', 'i', 't', ' ', 'f', 'r', 'o', 'm', ' ', 't', 'h', 'r', 'e', 'a', 'd', 's', ' ', 'o', 'f', ' ', 'i', 't', 's', ' ', 'o', 'w', 'n'];
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  // 96 is a backtick and 34 a quote, which the core does not write as characters.
+  push_ascii(&raw mut builder, the.as_ptr(), the.len());
+  push_byte(&raw mut builder, 96);
+  push_ascii(&raw mut builder, extern_.as_ptr(), extern_.len());
+  push_byte(&raw mut builder, 34);
+  push_ascii(&raw mut builder, c.as_ptr(), c.len());
+  push_byte(&raw mut builder, 34);
+  push_ascii(&raw mut builder, fn_.as_ptr(), fn_.len());
+  push_byte(&raw mut builder, 96);
+  push_ascii(&raw mut builder, space.as_ptr(), space.len());
+  push_byte(&raw mut builder, 96);
+  sb_push_bytes(&raw mut builder, name, unsafe { strlen(name) });
+  push_byte(&raw mut builder, 96);
+  push_ascii(&raw mut builder, tail.as_ptr(), tail.len());
+  push_byte(&raw mut builder, 96);
+  push_ascii(&raw mut builder, any_thread.as_ptr(), any_thread.len());
+  push_byte(&raw mut builder, 96);
+  push_ascii(&raw mut builder, end.as_ptr(), end.len());
+  panic_built(&raw mut builder);
+}
+
+/// The standard streams are read and written byte for byte, as on the other systems, instead of
+/// translating `\r\n` (docs/spec/11-standard-library.md#stdio).
+@cfg(windows)
+extern "C" {
+  fn _setmode(fd: c_int, mode: c_int) -> c_int;
+}
+
+@cfg(windows)
+fn binary_streams() {
+  // `_O_BINARY`
+  for fd in 0..3 {
+    unsafe { _setmode(fd, 0x8000); }
+  }
+}
+
+@cfg(unix)
+fn binary_streams() {}
+
+@export("sag_rt_init")
+extern "C" fn rt_init(argc: c_int, argv: *const *const c_char) {
+  // The member of the counter the program uses (docs/adr/0128-counts-by-object.md, Q880).
+  unsafe { sag_count_init(&raw mut LIVE_OBJECTS as *mut c_void, 0, sag_send_shared()); }
+  ON_MAIN_THREAD = true;
+  drop_own();
+  unsafe { HAS_MAIN_THREAD = true; }
+  binary_streams();
+  sys::set_args(argc, argv);
+}
+
+/// Whether the environment variable `SAG_LEAK_CHECK` is set.
+fn leak_check_asked() -> bool {
+  const name = ['S', 'A', 'G', '_', 'L', 'E', 'A', 'K', '_', 'C', 'H', 'E', 'C', 'K'];
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  push_ascii(&raw mut builder, name.as_ptr(), name.len());
+  push_byte(&raw mut builder, 0);
+
+  const set = !unsafe { getenv(builder.data as *const c_char) }.is_null();
+
+  unsafe { free(builder.data as *mut c_void); }
+  set
+}
+
+/// Flushes output and returns the exit code of a normal exit. If the environment variable
+/// `SAG_LEAK_CHECK` is set and objects are still alive, reports them and returns 102.
+@export("sag_rt_finish")
+extern "C" fn rt_finish() -> c_int {
+  if unsafe { sys::fflush(sys::stream(1)) } != 0 {
+    const message = ['f', 'a', 'i', 'l', 'e', 'd', ' ', 'p', 'r', 'i', 'n', 't', 'i', 'n', 'g', ' ', 't', 'o', ' ', 's', 't', 'd', 'o', 'u', 't'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+
+  task_shutdown();
+  // The main thread's `@thread_local` statics end with it.
+  static_locals_finish();
+
+  const leak_check = leak_check_asked();
+
+  if leak_check && threads_running() == 0 {
+    statics_finish();
+  }
+
+  drop_free();
+
+  // Objects of threads still running are alive.
+  const live = unsafe { sag_count_get(&raw mut LIVE_OBJECTS as *mut c_void, sag_send_shared()) };
+
+  if leak_check && live != 0 && threads_running() == 0 {
+    const head = ['l', 'e', 'a', 'k', ' ', 'c', 'h', 'e', 'c', 'k', ':', ' '];
+    const tail = [' ', 'A', 'R', 'C', ' ', 'o', 'b', 'j', 'e', 'c', 't', '(', 's', ')', ' ', 's', 't', 'i', 'l', 'l', ' ', 'a', 'l', 'i', 'v', 'e', ' ', 'a', 't', ' ', 'e', 'x', 'i', 't', '\n'];
+
+    write_ascii(head.as_ptr(), head.len());
+    write_decimal(live as u64);
+    write_ascii(tail.as_ptr(), tail.len());
+    return 102;
+  }
+
+  0
 }

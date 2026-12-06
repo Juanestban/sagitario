@@ -1,35 +1,17 @@
-/* `getenv` is standard C11; MSVC's CRT only deprecates it in favor of non-portable variants. */
+/* `snprintf` is standard C11; MSVC's CRT only deprecates it in favor of non-portable variants. */
 #define _CRT_SECURE_NO_WARNINGS
-/* The clocks and threads of the runtime are POSIX, not C11. */
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
 
 #include "sagitario_runtime.h"
 
-#include <errno.h>
-#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef _WIN32
-#include <sys/types.h>
-#include <time.h>
-#include <unistd.h>
-#endif
-
 /* ---- Reference counts and thread-local state: in the header -------------------------------- */
 
-/* ---- Panics ---------------------------------------------------------------------------- */
-
-/* In `std::core` (docs/adr/0126-atomic-statics-and-panics-in-the-core.md). */
-void sag_end_begin(void);
+/* ---- Panics: in `std::core` (docs/adr/0126-atomic-statics-and-panics-in-the-core.md) ---------- */
 
 /* ---- Formatting floats and `black_box`: C's `printf` and `volatile`, until the core can -------- */
-
-/* Live ARC objects, checked at exit when SAG_LEAK_CHECK is set. */
-static sag_count sag_live_objects;
 
 static void *sag_alloc(size_t size) {
   void *memory = malloc(size);
@@ -198,15 +180,6 @@ void sag_sb_push_f32(sag_sb *sb, float value) {
 
 /* Class instances, their destruction and weak references, and `reflect`: in `std::core`. */
 
-/* The count of live objects, for the leak check, which `std::core` changes too. */
-void sag_live_object_added(void) {
-  sag_count_inc(&sag_live_objects, SAG_SEND_SHARED);
-}
-
-void sag_live_object_removed(void) {
-  sag_count_dec(&sag_live_objects, SAG_SEND_SHARED);
-}
-
 /* ---- Lists and slices: in `std::core` ------------------------------------------------------ */
 
 /* ---- Hashing and order ------------------------------------------------------------------- */
@@ -218,81 +191,10 @@ void sag_live_object_removed(void) {
 
 /* ---- Standard library: std::process ------------------------------------------------------ */
 
-_Noreturn void sag_process_exit(int32_t code) {
-  /* `_Exit` skips the `atexit` handlers, so leak checkers do not report the objects still
-   * alive. */
-  sag_end_begin();
-  fflush(NULL);
-  _Exit((int)code);
-}
-
-/* `std::process::abort`: C's `abort`, which raises `SIGABRT` on POSIX systems and ends with the exit
- * code 3 on Windows, without writing out buffers or running anything else
- * (docs/adr/0097-processes-and-environment.md, Q667). */
-_Noreturn void sag_process_abort(void) {
-  abort();
-}
+/* `sag_process_exit` and `sag_process_abort`: in `std::core`. */
 
 /* ---- Tasks, threads, and tasks across threads: in `std::core` ------------------------------- */
 
 /* ---- Statics: in `std::core` ------------------------------------------------------------- */
 
-/* ---- Program lifecycle ----------------------------------------------------------------- */
-
-#ifdef _WIN32
-/* The CRT's, from <io.h>: the standard streams are read and written byte for byte, as on the other
- * systems, instead of translating `\r\n` (docs/spec/11-standard-library.md#stdio). */
-extern int _setmode(int fd, int mode);
-#define SAG_O_BINARY 0x8000
-#endif
-
-/* Set on the thread running `main`, and whether a `main` runs at all. */
-static _Thread_local bool sag_on_main_thread = false;
-static bool sag_has_main_thread = false;
-
-void sag_callback_enter(const char *name) {
-  if (sag_has_main_thread && !sag_on_main_thread) {
-    char message[512];
-
-    snprintf(message, sizeof message,
-             "the `extern \"C\" fn` `%s` was called from a thread the program did not start; mark it "
-             "`@any_thread` if C calls it from threads of its own",
-             name);
-    sag_panic(message);
-  }
-}
-
-void sag_rt_init(int argc, char **argv) {
-  /* The member of each counter the program uses (docs/adr/0128-counts-by-object.md, Q880). */
-  sag_count_init(&sag_live_objects, 0, SAG_SEND_SHARED);
-  sag_on_main_thread = true;
-  sag_drop_own();
-  sag_has_main_thread = true;
-#ifdef _WIN32
-  _setmode(0, SAG_O_BINARY);
-  _setmode(1, SAG_O_BINARY);
-  _setmode(2, SAG_O_BINARY);
-#endif
-  sag_env_init(argc, (const char *const *)argv);
-}
-
-int sag_rt_finish(void) {
-  if (fflush(stdout) != 0) {
-    sag_panic("failed printing to stdout");
-  }
-  sag_task_shutdown();
-  /* The main thread's `@thread_local` statics end with it. */
-  sag_static_locals_finish();
-  bool leak_check = getenv("SAG_LEAK_CHECK") != NULL;
-  if (leak_check && sag_threads_running() == 0) {
-    sag_statics_finish();
-  }
-  sag_drop_free();
-  /* Objects of threads still running are alive. */
-  size_t live = sag_count_get(&sag_live_objects, SAG_SEND_SHARED);
-  if (leak_check && live != 0 && sag_threads_running() == 0) {
-    fprintf(stderr, "leak check: %zu ARC object(s) still alive at exit\n", live);
-    return 102;
-  }
-  return 0;
-}
+/* ---- Program lifecycle: in `std::core` ------------------------------------------------------- */
