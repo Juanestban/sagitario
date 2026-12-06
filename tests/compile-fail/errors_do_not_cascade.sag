@@ -1,0 +1,34 @@
+// A type holding `{error}` deep inside, or an argument that is one, reports nothing more: its
+// error was reported where it was made (docs/roadmap-v2.md, deferred details of S3).
+use std::sync::Mutex;
+
+enum Color {
+  Red,
+  Green,
+  Blue,
+}
+
+fn take(value: i32) -> i32 {
+  value
+}
+
+fn main() {
+  // Neither "cannot infer `T` of `Mutex`" nor "found `MutexGuard<{error}>`".
+  const lock = new Mutex(missing); //~ ERROR E0200
+  take(lock.lock());
+
+  // A pattern naming a variant that does not exist neither covers the values after it nor makes
+  // the later arms unreachable.
+  match Color::Red {
+    Color::Purple => println!("purple"), //~ ERROR E0200
+    Color::Red => println!("red"),
+    Color::Green => println!("green"),
+    _ => println!("blue"),
+  }
+
+  // Nor is the `match` reported as missing what it might have covered.
+  match Color::Red {
+    Color::Rd => {} //~ ERROR E0200
+    Color::Green => {}
+  }
+}

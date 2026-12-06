@@ -111,7 +111,7 @@ license = "MIT OR Apache-2.0"        # optional
 
 | Key | Value |
 |---|---|
-| `name` | Required. A lowercase identifier in snake_case (`my_app`) that is neither a keyword nor `pkg`, `self`, `super`, `std` or `prelude`, since other packages will import it by this name |
+| `name` | Required. Lowercase letters, digits, `_` and `-`, starting with a letter (`my-app`, `my_app`). Other packages import it with `_` for each `-` (`my_app`), which must be neither a keyword nor `pkg`, `self`, `super`, `std` or `prelude` ([ADR-0124](adr/0124-package-names-with-hyphens.md)) |
 | `version` | Required. A [Semantic Versioning](https://semver.org) version: `MAJOR.MINOR.PATCH`, optionally followed by `-pre.release` and `+build` |
 | `description`, `license` | Optional strings |
 | `authors` | An optional array of strings |
@@ -188,6 +188,10 @@ fn main() {
   `Nova.toml` that names it (or absolute). Its key must be the dependency's own `name`.
 - Its name is a path root in the dependent package, like `std`: `use geometry::shapes::Circle;`
   or `geometry::area(c)`. A module-level item or import with the same name hides it.
+- A name with `-` is written with `_` in code, as in Rust: the dependency `luna-engine` is
+  `use luna_engine::Engine;`. Two dependencies that would be written the same (`my-lib` and
+  `my_lib`) are an error (`N0002`). A library named with `-` builds files named with `_`
+  (`libluna_engine.a`, `luna_engine.h`); a program keeps its name (`target/debug/my-game`).
 - Only its `pub` items can be used, through the path of the module declaring them or of a
   `pub use` re-exporting them: `pub mod` and `pub` mark its API.
 - Each package sees only its own dependencies by name. A package reached through several
@@ -492,7 +496,7 @@ Errors in `Nova.toml` and in the package's layout have codes with the prefix `N`
 like the compiler's diagnostics, with their location:
 
 ```
-error[N0006]: `Hello App` is not a valid package name: it must start with a lowercase letter and have only lowercase letters, digits and `_`
+error[N0006]: `Hello App` is not a valid package name: it must start with a lowercase letter and have only lowercase letters, digits, `_` and `-`
  --> Nova.toml:2:8
   |
 2 | name = "Hello App"

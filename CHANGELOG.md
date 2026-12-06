@@ -15,6 +15,8 @@ The sources say 1.1.0.
 
 ### Added
 
+- Package names with `-`, as Cargo's: `nova new luna-engine`, imported as `luna_engine`
+  ([ADR-0124](docs/adr/0124-package-names-with-hyphens.md)).
 - `pro` members of classes, as C#'s `protected`: visible in the class and its subclasses
   ([ADR-0122](docs/adr/0122-callbacks-protected-simd-and-packages.md)).
 - `@any_thread` on an `extern "C" fn` that C calls from threads of its own; only those make the
@@ -135,6 +137,10 @@ The sources say 1.1.0.
 
 ### Fixed
 
+- An error inside a type (`MutexGuard<{error}>`) or in an argument of a generic call no longer
+  causes a second mismatch or "cannot infer" error.
+- A pattern naming a variant that does not exist no longer makes the arms after it unreachable,
+  nor its `match` non-exhaustive.
 - The language server no longer reports `env!` of a variable that the editor's environment lacks,
   such as those a build or the test harness sets: it reads it as `""`, as rust-analyzer does, and
   goes on to report the program's other errors. `sag check` and `sag build` still report it.

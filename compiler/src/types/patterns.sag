@@ -382,12 +382,32 @@ fn literal_pattern(cx: Checker, value: Expr, ty: Type) {
   }
 }
 
+/// Whether `pattern` names, anywhere inside it, a variant or a type the resolver did not find
+/// (`E0200`).
+fn unresolved(cx: Checker, pattern: Pattern) -> bool {
+  match pattern.kind {
+    PatternKind::Path(_) => cx.resolution.paths.get(pattern.id).is_none(),
+    PatternKind::Tuple { elems, .. } => cx.resolution.paths.get(pattern.id).is_none() || elems.iter().any((elem) => unresolved(cx, elem)),
+    PatternKind::Named { fields, .. } => cx.resolution.paths.get(pattern.id).is_none() || fields.iter().any((field) => unresolved(cx, field.pattern)),
+    PatternKind::Elements { elems, .. } | PatternKind::Or(elems) => elems.iter().any((elem) => unresolved(cx, elem)),
+    _ => false,
+  }
+}
+
 /// Reports unreachable arms and values no arm matches.
 fn check_arms(cx: Checker, scrutinee: Expr, ty: Type, arms: List<MatchArm>) {
   const rows: List<List<Pat>> = new List();
   const unreachable: List<Span> = new List();
+  var any_unresolved = false;
 
   for arm in arms {
+    // A pattern naming what does not exist was reported where it was resolved: it neither covers
+    // values nor is unreachable, and the arms it might have covered are not reported missing.
+    if unresolved(cx, arm.pattern) {
+      any_unresolved = true;
+      continue;
+    }
+
     const pat = simplify(cx, arm.pattern, ty);
 
     if exhaustive::useful(cx.typed, rows, List::from([pat]), List::from([ty])).is_none() {
@@ -402,7 +422,7 @@ fn check_arms(cx: Checker, scrutinee: Expr, ty: Type, arms: List<MatchArm>) {
 
   const missing: List<String> = new List();
 
-  while missing.len() < 3 {
+  while missing.len() < 3 && !any_unresolved {
     const witness = match exhaustive::useful(cx.typed, rows, List::from([exhaustive::wild()]), List::from([ty])) {
       Some(witness) => witness,
       None => break,

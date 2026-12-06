@@ -48,7 +48,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0037](0037-standard-library-env-io-process.md) | The standard library: `std::env`, `std::io` and `std::process` | Accepted |
 | [0038](0038-file-system-and-paths.md) | `std::fs` and `std::path` | Accepted |
 | [0039](0039-time-and-commands.md) | `std::time` and `std::process::Command` | Accepted (refined by 0047) |
-| [0040](0040-nova-package-manager.md) | Nova, the package manager | Accepted |
+| [0040](0040-nova-package-manager.md) | Nova, the package manager | Accepted (Q118 name rule superseded by 0124) |
 | [0041](0041-dependencies-by-path.md) | Dependencies by path | Accepted |
 | [0042](0042-library-outputs-and-linking-c.md) | Library outputs and linking C | Accepted (refined by 0044) |
 | [0043](0043-cross-compilation.md) | Cross-compilation to Android and iOS | Accepted (Q154 superseded in part by 0122) |
@@ -131,6 +131,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0121](0121-decorators-and-cpp-sources.md) | Decorators, `std::reflect`, and C++ sources in Nova | Accepted |
 | [0122](0122-callbacks-protected-simd-and-packages.md) | Callbacks on the main thread, `pro` members, `std::simd`, sandboxed packages and `nova package` | Accepted |
 | [0123](0123-plugins.md) | Plugins: dynamic libraries sharing the runtime, `TypeId` and classes across binaries, and the reflection of all fields | Accepted |
+| [0124](0124-package-names-with-hyphens.md) | Package names with hyphens | Accepted |
 
 ## Template
 

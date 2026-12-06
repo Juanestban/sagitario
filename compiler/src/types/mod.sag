@@ -472,7 +472,22 @@ pub fn plain_fits(actual: Type, expected: Type) -> bool {
     }
   }
 
-  same_type(actual, expected) || const_pointer || reference || unsafe_fn || is_never(actual) || is_error(actual) || is_error(expected)
+  same_type(actual, expected) || const_pointer || reference || unsafe_fn || is_never(actual) || mentions_error(actual) || mentions_error(expected)
+}
+
+/// Whether `ty` holds `{error}` anywhere, as `MutexGuard<{error}>`: its error was reported where
+/// it was made, so it fits any type.
+pub fn mentions_error(ty: Type) -> bool {
+  match ty.kind {
+    TypeKind::Error => true,
+    TypeKind::Struct(named) | TypeKind::Enum(named) | TypeKind::Class(named) | TypeKind::Interface(named) => named.args.iter().any((arg) => mentions_error(arg)),
+    TypeKind::Array { elem, .. } | TypeKind::List(elem) | TypeKind::Option(elem) => mentions_error(elem),
+    TypeKind::Tuple(elems) => elems.iter().any((elem) => mentions_error(elem)),
+    TypeKind::Ptr { pointee, .. } | TypeKind::Ref { pointee, .. } | TypeKind::Slice { elem: pointee, .. } | TypeKind::Atomic(pointee) => mentions_error(pointee),
+    TypeKind::Result { value, error } => mentions_error(value) || mentions_error(error),
+    TypeKind::Function { params, ret } | TypeKind::CFn { params, ret, .. } => params.iter().any((param) => mentions_error(param)) || mentions_error(ret),
+    _ => false,
+  }
 }
 
 fn generic_text(name: String, args: List<Type>) -> String {

@@ -150,10 +150,13 @@ pub class Unknowns {
   pub var groups: List<UnknownGroup>;
   /// The classes, to unify a class with an instance of one of its subclasses.
   pub var typed: Option<TypedModule>;
+  /// Whether an argument held `{error}`: a parameter it would have given is not reported again.
+  pub var saw_error: bool;
 
   pub fn new(self) {
     self.groups = new List();
     self.typed = None;
+    self.saw_error = false;
   }
 
   /// Adds the parameters of `owner`, with the arguments given explicitly, if any.
@@ -218,7 +221,12 @@ pub class Unknowns {
   /// Learns arguments by matching the type `pattern`, which mentions the unknown parameters,
   /// against the type `actual` of a value.
   pub fn unify(self, pattern: Type, actual: Type) {
-    if types::is_never(actual) || types::is_error(actual) {
+    if types::is_error(actual) {
+      self.saw_error = true;
+      return;
+    }
+
+    if types::is_never(actual) {
       return;
     }
 
@@ -701,6 +709,10 @@ pub fn finish_inference(cx: Checker, span: Span, what: String, unknowns: Unknown
   const subst = Subst { params: params, self_ty: None };
 
   for entry in missing {
+    if unknowns.saw_error {
+      break;
+    }
+
     const name = match cx.typed.generic_params(entry.owner) {
       Some(found) => match found.get(entry.index) {
         Some(param) => param.name,

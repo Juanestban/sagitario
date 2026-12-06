@@ -146,7 +146,16 @@ pub fn read(document: Document) -> Result<Manifest, Diagnostic> {
       package = Some(table);
     } else if name == "dependencies" {
       for entry in table.entries {
-        dependencies.push(dependency(entry)?);
+        const spec = dependency(entry)?;
+
+        // `my-lib` and `my_lib` would be the same path root.
+        for previous in dependencies {
+          if identifier(previous.name) == identifier(spec.name) {
+            return Err(Diagnostic::error(codes::DUPLICATE, spec.span, `the dependencies \`${previous.name}\` and \`${spec.name}\` are both imported as \`${identifier(spec.name)}\``).with_label(previous.span, "the other one"));
+          }
+        }
+
+        dependencies.push(spec);
       }
     } else if name == "lib" && !table.array {
       library = Some(library_spec(table)?);
@@ -503,13 +512,19 @@ fn optional_string(table: Table, key: String) -> Result<Option<String>, Diagnost
   }
 }
 
-/// Why `name` cannot name a package, or `None` if it can: it must be a lowercase identifier in
-/// snake_case that is neither a keyword nor a reserved path root.
 /// Whether `name` can name an executable: ASCII letters, digits, `_` and `-`, not starting with `-`.
 pub fn is_program_name(name: String) -> bool {
   !name.is_empty() && !name.starts_with("-") && name.chars().all((c) => c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// The path root a package is imported with: its name with `_` for `-`, as Cargo does
+/// (`luna-engine` is `luna_engine`, docs/adr/0124-package-names-with-hyphens.md).
+pub fn identifier(name: String) -> String {
+  name.replace("-", "_")
+}
+
+/// Why `name` cannot name a package, or `None` if it can: lowercase letters, digits, `_` and `-`,
+/// starting with a letter, whose identifier is neither a keyword nor a reserved path root.
 pub fn name_problem(name: String) -> Option<String> {
   const chars: List<char> = name.chars().collect();
   var valid = match chars.first() {
@@ -518,16 +533,16 @@ pub fn name_problem(name: String) -> Option<String> {
   };
 
   for c in chars {
-    if !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+    if !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') {
       valid = false;
     }
   }
 
   if !valid {
-    return Some(`\`${name}\` is not a valid package name: it must start with a lowercase letter and have only lowercase letters, digits and \`_\``);
+    return Some(`\`${name}\` is not a valid package name: it must start with a lowercase letter and have only lowercase letters, digits, \`_\` and \`-\``);
   }
 
-  if lexer::is_keyword(name) || RESERVED_NAMES.split(" ").contains(name) {
+  if lexer::is_keyword(identifier(name)) || RESERVED_NAMES.split(" ").contains(identifier(name)) {
     return Some(`\`${name}\` is reserved and cannot name a package`);
   }
 

@@ -22,6 +22,7 @@ pub fn tests() -> List<Test> {
     support::test("init_keeps_existing_files", init_keeps_existing_files),
     support::test("formats_the_package", formats_the_package),
     support::test("new_rejects_invalid_names_and_existing_directories", new_rejects_invalid_names),
+    support::test("uses_packages_named_with_hyphens", uses_packages_named_with_hyphens),
     support::test("reports_a_missing_manifest", reports_a_missing_manifest),
     support::test("reports_usage_errors", reports_usage_errors),
     support::test("reports_manifest_errors_with_their_location", reports_manifest_errors),
@@ -279,14 +280,14 @@ fn formats_the_package(cx: Context) -> Result<(), String> {
 }
 
 fn init_keeps_existing_files(cx: Context) -> Result<(), String> {
-  const temp = cx.temp_dir("nova")?;
+  // A directory whose name is not a package name.
+  const temp = path::join(cx.temp_dir("nova")?, "Not A Package");
   const src = path::join(temp, "src");
   const main = "fn main() {\n  println!(\"mine\");\n}\n";
 
   support::write_file(path::join(src, "main.sag"), main)?;
   support::write_file(path::join(temp, ".gitignore"), "custom\n")?;
 
-  // The temporary directory's name is not a package name.
   const unnamed = nova_fails(cx, temp, List::from(["init"]), 1)?;
 
   expect_contains("nova init", unnamed.stderr, "--name")?;
@@ -307,13 +308,38 @@ fn init_keeps_existing_files(cx: Context) -> Result<(), String> {
 fn new_rejects_invalid_names(cx: Context) -> Result<(), String> {
   const temp = cx.temp_dir("nova")?;
 
-  for name in ["My-App", "fn", "std", "1app"] {
+  for name in ["My-App", "fn", "std", "1app", "a.pp"] {
     nova_fails(cx, temp, List::from(["new", name]), 1)?;
     expect(!fs::exists(path::join(temp, name)), `\`nova new ${name}\` created a directory`)?;
   }
 
   nova_ok(cx, temp, List::from(["new", "app"]))?;
   nova_fails(cx, temp, List::from(["new", "app"]), 1)?;
+  Ok(())
+}
+
+/// A package named with `-` is imported with `_`, as Cargo does
+/// (docs/adr/0124-package-names-with-hyphens.md).
+fn uses_packages_named_with_hyphens(cx: Context) -> Result<(), String> {
+  const temp = cx.temp_dir("nova")?;
+
+  nova_ok(cx, temp, List::from(["new", "luna-engine", "--lib"]))?;
+  support::write_file(path::join(temp, "luna-engine/src/lib.sag"), "pub struct Engine {\n  pub name: String;\n}\n\npub fn start() -> Engine {\n  Engine { name: \"luna\" }\n}\n\n@export(\"luna_version\")\npub extern \"C\" fn version() -> i32 {\n  3\n}\n")?;
+  nova_ok(cx, temp, List::from(["new", "my-game"]))?;
+  support::write_file(path::join(temp, "my-game/Nova.toml"), manifest("my-game", List::from([pair("luna-engine", "../luna-engine")])))?;
+  support::write_file(path::join(temp, "my-game/src/main.sag"), "use luna_engine::Engine;\n\nfn main() {\n  const engine: Engine = luna_engine::start();\n  println!(`${engine.name} ${luna_engine::version()}`);\n}\n")?;
+
+  const run = nova_ok(cx, path::join(temp, "my-game"), List::from(["run"]))?;
+
+  support::expect_equal("nova run", run.stdout, "luna 3\n")?;
+  expect_contains("nova run", run.stderr, "Using luna-engine v0.1.0")?;
+
+  // The program keeps the package's name; the library and its header take the identifier.
+  const executable = if support::windows() { "my-game.exe" } else { "my-game" };
+
+  expect(fs::is_file(path::join(temp, "my-game/target/debug/" + executable)), "no `target/debug/my-game`")?;
+  nova_ok(cx, path::join(temp, "luna-engine"), List::from(["build"]))?;
+  expect(fs::is_file(path::join(temp, "luna-engine/target/debug/luna_engine.h")), "no `target/debug/luna_engine.h`")?;
   Ok(())
 }
 
@@ -349,6 +375,9 @@ fn manifest_errors() -> List<Pair> {
     pair("[package]\nname = \"app\"\nversion = 1\n", "3:11: error[N0005]"),
     pair("[package]\nname = \"My-App\"\nversion = \"0.1.0\"\n", "2:8: error[N0006]"),
     pair("[package]\nname = \"app\"\nversion = \"1.0\"\n", "3:11: error[N0007]"),
+    // `-` becomes `_` in the path root, so both name the same one
+    // (docs/adr/0124-package-names-with-hyphens.md).
+    pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nmy-lib = { path = \"../a\" }\nmy_lib = { path = \"../b\" }\n", "7:1: error[N0002]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nutil = { git = \"https://example.com/util\" }\n", "6:10: error[N0008]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[lib]\noutputs = [\"shared\"]\n", "6:12: error[N0014]"),
     pair("[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[lib]\n", "5:1: error[N0015]"),

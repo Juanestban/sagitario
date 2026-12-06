@@ -1164,7 +1164,7 @@ fn compile(options: Options, mode: Mode) -> i32 {
     const uses: List<String> = new List();
 
     common.push("--dependency");
-    common.push(dependency.manifest.name + "=" + dependency.root());
+    common.push(manifest::identifier(dependency.manifest.name) + "=" + dependency.root());
 
     for used in dependency.dependencies {
       uses.push(`${used - 1}`);
@@ -1184,7 +1184,7 @@ fn compile(options: Options, mode: Mode) -> i32 {
     var found = false;
 
     for index in 1..packages.len() {
-      found = found || packages[index].manifest.name == trusted;
+      found = found || manifest::identifier(packages[index].manifest.name) == manifest::identifier(trusted);
     }
 
     if !sandboxed {
@@ -1200,7 +1200,7 @@ fn compile(options: Options, mode: Mode) -> i32 {
     common.push("--sandbox");
 
     for index in 1..packages.len() {
-      if !options.trust.contains(packages[index].manifest.name) {
+      if !options.trust.iter().any((trusted) => manifest::identifier(trusted) == manifest::identifier(packages[index].manifest.name)) {
         common.push("--dependency-sandbox");
         common.push(`${index - 1}`);
       }
@@ -1415,7 +1415,7 @@ fn compile(options: Options, mode: Mode) -> i32 {
 
   if let Some(lib_root) = package.lib_root {
     if check_lib || (mode == Mode::Check && bins.is_empty()) {
-      const args = List::from([command, lib_root, "--name", name, "--library"]);
+      const args = List::from([command, lib_root, "--name", manifest::identifier(name), "--library"]);
 
       args.extend(common.iter());
 
@@ -1430,7 +1430,7 @@ fn compile(options: Options, mode: Mode) -> i32 {
         return code;
       }
     } else if build_lib {
-      const args = List::from([command, lib_root, "--name", name, "--library"]);
+      const args = List::from([command, lib_root, "--name", manifest::identifier(name), "--library"]);
 
       args.extend(common.iter());
 

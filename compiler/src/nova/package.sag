@@ -110,7 +110,7 @@ pub fn android_manifest(app: App) -> String {
     "  <uses-sdk android:minSdkVersion=\"24\" android:targetSdkVersion=\"34\"/>",
     `  <application android:label="${app.name}" android:hasCode="false">`,
     "    <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:configChanges=\"orientation|screenSize|keyboardHidden\">",
-    `      <meta-data android:name="android.app.lib_name" android:value="${app.name}"/>`,
+    `      <meta-data android:name="android.app.lib_name" android:value="${app.name.replace("-", "_")}"/>`,
     "      <intent-filter>",
     "        <action android:name=\"android.intent.action.MAIN\"/>",
     "        <category android:name=\"android.intent.category.LAUNCHER\"/>",
@@ -130,7 +130,8 @@ pub fn android(app: App, target: String) -> Result<String, String> {
   };
   const tools = newest(push_path(sdk, "build-tools"))?;
   const platform = newest(push_path(sdk, "platforms"))?;
-  const library = push_path(app.dir, "lib" + app.name + ".so");
+  // The library is named by the package's identifier: `luna-engine` builds `libluna_engine.so`.
+  const library = push_path(app.dir, "lib" + app.name.replace("-", "_") + ".so");
 
   if !fs::is_file(library) {
     return Err(`the build wrote no \`${library}\``);
@@ -140,7 +141,7 @@ pub fn android(app: App, target: String) -> Result<String, String> {
   const lib_dir = push_path(push_path(staging, "lib"), android_abi(target));
 
   fs::create_dir_all(lib_dir).map_err((error) => error.message())?;
-  fs::copy(library, push_path(lib_dir, "lib" + app.name + ".so")).map_err((error) => error.message())?;
+  fs::copy(library, push_path(lib_dir, "lib" + app.name.replace("-", "_") + ".so")).map_err((error) => error.message())?;
 
   const manifest = push_path(staging, "AndroidManifest.xml");
   const unaligned = push_path(staging, "unaligned.apk");
@@ -149,7 +150,7 @@ pub fn android(app: App, target: String) -> Result<String, String> {
 
   fs::write(manifest, android_manifest(app)).map_err((error) => error.message())?;
   tool(push_path(tools, "aapt"), List::from(["package", "-f", "-M", manifest, "-I", push_path(platform, "android.jar"), "-F", unaligned]), None)?;
-  tool(push_path(tools, "aapt"), List::from(["add", unaligned, "lib/" + android_abi(target) + "/lib" + app.name + ".so"]), Some(staging))?;
+  tool(push_path(tools, "aapt"), List::from(["add", unaligned, "lib/" + android_abi(target) + "/lib" + app.name.replace("-", "_") + ".so"]), Some(staging))?;
   tool(push_path(tools, "zipalign"), List::from(["-f", "-p", "4", unaligned, aligned]), None)?;
 
   // Android Studio's key for debugging, created as it creates it.
