@@ -2444,14 +2444,17 @@ fn statics_wake_all() {
   unsafe { sys::WakeAllConditionVariable(STATICS_CONDITION as *mut sys::WinLockCell); }
 }
 
-/// `the static `NAME` was used while its value was being computed`, at `file:line`.
+/// The panic of a static used while its value was being computed, at `file:line`.
 fn static_cycle(name: *const c_char, file: *const c_char, line: c_int) {
-  const head = ['t', 'h', 'e', ' ', 's', 't', 'a', 't', 'i', 'c', ' ', '`'];
-  const tail = ['`', ' ', 'w', 'a', 's', ' ', 'u', 's', 'e', 'd', ' ', 'w', 'h', 'i', 'l', 'e', ' ', 'i', 't', 's', ' ', 'v', 'a', 'l', 'u', 'e', ' ', 'w', 'a', 's', ' ', 'b', 'e', 'i', 'n', 'g', ' ', 'c', 'o', 'm', 'p', 'u', 't', 'e', 'd'];
+  const head = ['t', 'h', 'e', ' ', 's', 't', 'a', 't', 'i', 'c', ' '];
+  const tail = [' ', 'w', 'a', 's', ' ', 'u', 's', 'e', 'd', ' ', 'w', 'h', 'i', 'l', 'e', ' ', 'i', 't', 's', ' ', 'v', 'a', 'l', 'u', 'e', ' ', 'w', 'a', 's', ' ', 'b', 'e', 'i', 'n', 'g', ' ', 'c', 'o', 'm', 'p', 'u', 't', 'e', 'd'];
   var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
 
+  // 96 is the backtick around the name.
   push_ascii(&raw mut builder, head.as_ptr(), head.len());
+  push_byte(&raw mut builder, 96);
   sb_push_bytes(&raw mut builder, name, unsafe { strlen(name) });
+  push_byte(&raw mut builder, 96);
   push_ascii(&raw mut builder, tail.as_ptr(), tail.len());
   panic_built_at(&raw mut builder, file, line);
 }
