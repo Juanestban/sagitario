@@ -135,8 +135,8 @@ program.
 `std::core`, exporting the symbols the generated code calls, without reference counting inside it;
 its C is in the seed with the rest of `std`; the harness with sanitizers and a compiler that
 reproduces itself accept each part; and counts are atomic by type, as Rust's `Rc` and `Arc`.
-Done: hashing and order, and panics ([ADR-0126](adr/0126-atomic-statics-and-panics-in-the-core.md),
-with static atomics for `std`). Next: the debug form and printing.
+Done: hashing and order; panics ([ADR-0126](adr/0126-atomic-statics-and-panics-in-the-core.md),
+with static atomics for `std`); the debug form and printing. Next: `CString`.
 
 **Acceptance:** the runtime is Sagitario code. What stays C is the generated code and the system's C
 library; anything else is listed in S3's record with its reason.

@@ -137,7 +137,8 @@ The sources say 1.1.0.
   only `std` can name: hashing strings and the total order of floats are Sagitario code
   ([ADR-0110](docs/adr/0110-the-core-in-sagitario.md)), and so are panics, which a static
   `Atomic` of `std` orders between threads
-  ([ADR-0126](docs/adr/0126-atomic-statics-and-panics-in-the-core.md)). Every program includes
+  ([ADR-0126](docs/adr/0126-atomic-statics-and-panics-in-the-core.md)), the debug form of values
+  (`{:?}`) and printing. Every program includes
   `<stdatomic.h>`; with `cl`, `sag` and the bootstrap pass `/experimental:c11atomics`.
 
 ### Fixed

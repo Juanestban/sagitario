@@ -16,6 +16,12 @@ extern "C" {
   fn memcpy(target: *mut c_void, source: *const c_void, count: usize) -> *mut c_void;
   fn strlen(text: *const c_char) -> usize;
   fn exit(code: c_int);
+  fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;
+  fn free(memory: *mut c_void);
+  // The runtime's string builders, until they move here too: called with the header's types, a
+  // `sag_sb *` as `builder` and `const char *` as `bytes`.
+  fn sag_sb_push_bytes(builder: *mut c_void, bytes: *const c_void, len: usize);
+  fn sag_sb_push_char(builder: *mut c_void, c: u32);
 }
 
 /// `std::sync::Ordering::SeqCst`, as `Atomic`'s methods take it (docs/adr/0098-locks-orderings-and-threads.md).
@@ -30,6 +36,14 @@ pub struct RawString {
   pub ptr: *const u8;
   pub len: usize;
   pub buf: *mut c_void;
+}
+
+/// A string being built: `sag_sb` of the runtime's header.
+@repr(C)
+pub struct RawBuilder {
+  pub data: *mut u8;
+  pub len: usize;
+  pub cap: usize;
 }
 
 // ---- Hashing and order ----------------------------------------------------------------------
@@ -206,4 +220,288 @@ extern "C" fn index_out_of_bounds(index: usize, len: usize, file: *const c_char,
   write_ascii(middle.as_ptr(), middle.len());
   write_decimal(index as u64);
   finish()
+}
+
+/// Panics with `panic: ` and ASCII text.
+fn panic_ascii(text: *const char, len: usize) {
+  const head = ['p', 'a', 'n', 'i', 'c', ':', ' '];
+
+  end_begin();
+  write_ascii(head.as_ptr(), head.len());
+  write_ascii(text, len);
+  finish();
+}
+
+// ---- The debug form of values (docs/adr/0089-display-debug-and-format-specifiers.md) ------------
+
+/// Appends ASCII text, held as characters, to `builder`.
+fn push_ascii(builder: *mut RawBuilder, text: *const char, len: usize) {
+  var bytes = [0u8; 64];
+  var done = 0usize;
+
+  while done < len {
+    const count = if len - done > 64 { 64usize } else { len - done };
+
+    for index in 0..count {
+      bytes[index] = unsafe { *text.add(done + index) } as u8;
+    }
+
+    unsafe { sag_sb_push_bytes(builder as *mut c_void, bytes.as_ptr() as *const c_void, count); }
+    done += count;
+  }
+}
+
+fn push_byte(builder: *mut RawBuilder, byte: u8) {
+  const bytes = [byte];
+
+  unsafe { sag_sb_push_bytes(builder as *mut c_void, bytes.as_ptr() as *const c_void, 1); }
+}
+
+/// Appends `value` in lowercase hexadecimal, without a prefix.
+fn push_hex(builder: *mut RawBuilder, value: u64) {
+  const digits = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'];
+  var text = [0u8; 16];
+  var start = 16usize;
+  var rest = value;
+
+  loop {
+    start -= 1;
+    text[start] = digits[(rest % 16) as usize] as u8;
+    rest /= 16;
+
+    if rest == 0 {
+      break;
+    }
+  }
+
+  unsafe { sag_sb_push_bytes(builder as *mut c_void, text.as_ptr().add(start) as *const c_void, 16 - start); }
+}
+
+/// Rust's escapes of `{:?}`: quotes, backslashes, `\n`, `\r`, `\t`, `\0`, and `\u{...}` for the
+/// other control characters.
+fn push_debug_scalar(builder: *mut RawBuilder, c: u32, quote: u32) {
+  if c == quote || c == 92 {
+    push_byte(builder, 92);
+    push_byte(builder, c as u8);
+  } else if c == 10 {
+    push_ascii(builder, ['\\', 'n'].as_ptr(), 2);
+  } else if c == 13 {
+    push_ascii(builder, ['\\', 'r'].as_ptr(), 2);
+  } else if c == 9 {
+    push_ascii(builder, ['\\', 't'].as_ptr(), 2);
+  } else if c == 0 {
+    push_ascii(builder, ['\\', '0'].as_ptr(), 2);
+  } else if c < 0x20 || c == 0x7F {
+    push_ascii(builder, ['\\', 'u', '{'].as_ptr(), 3);
+    push_hex(builder, c as u64);
+    push_byte(builder, 125);
+  } else {
+    unsafe { sag_sb_push_char(builder as *mut c_void, c); }
+  }
+}
+
+/// The bits of the byte `at` of `text` below `mask`.
+fn utf8_bits(text: RawString, at: usize, mask: u32) -> u32 {
+  (unsafe { *text.ptr.add(at) } as u32) & mask
+}
+
+/// The character of the valid UTF-8 at `*index` of `text`, moving `*index` past it.
+fn utf8_next(text: RawString, index: *mut usize) -> u32 {
+  const at = unsafe { *index };
+  const first = utf8_bits(text, at, 0xFF);
+  var c = first;
+  var width = 1usize;
+
+  if first >= 0xF0 {
+    c = (first & 0x07) << 18 | utf8_bits(text, at + 1, 0x3F) << 12 | utf8_bits(text, at + 2, 0x3F) << 6 | utf8_bits(text, at + 3, 0x3F);
+    width = 4;
+  } else if first >= 0xE0 {
+    c = (first & 0x0F) << 12 | utf8_bits(text, at + 1, 0x3F) << 6 | utf8_bits(text, at + 2, 0x3F);
+    width = 3;
+  } else if first >= 0xC0 {
+    c = (first & 0x1F) << 6 | utf8_bits(text, at + 1, 0x3F);
+    width = 2;
+  }
+
+  unsafe { *index = at + width; }
+  c
+}
+
+@export("sag_sb_push_debug_str")
+extern "C" fn push_debug_str(builder: *mut RawBuilder, text: RawString) {
+  var index = 0usize;
+
+  push_byte(builder, 34);
+
+  while index < text.len {
+    push_debug_scalar(builder, utf8_next(text, &raw mut index), 34);
+  }
+
+  push_byte(builder, 34);
+}
+
+@export("sag_sb_push_debug_char")
+extern "C" fn push_debug_char(builder: *mut RawBuilder, c: u32) {
+  push_byte(builder, 39);
+  push_debug_scalar(builder, c, 39);
+  push_byte(builder, 39);
+}
+
+@export("sag_sb_push_address")
+extern "C" fn push_address(builder: *mut RawBuilder, address: *const c_void) {
+  push_ascii(builder, ['0', 'x'].as_ptr(), 2);
+  push_hex(builder, address as usize as u64);
+}
+
+/// A new line of the pretty form (`{:#?}`), indented by `indent` levels of four spaces.
+fn debug_line(builder: *mut RawBuilder, indent: i32) {
+  push_byte(builder, 10);
+
+  for _ in 0..indent {
+    push_ascii(builder, [' ', ' ', ' ', ' '].as_ptr(), 4);
+  }
+}
+
+/// Before an element of a debug form: a new line when pretty, else `, ` after the first one, or a
+/// space before the first one when `spaced`.
+@export("sag_debug_next")
+extern "C" fn debug_next(builder: *mut RawBuilder, first: bool, indent: i32, pretty: bool, spaced: bool) {
+  if pretty {
+    debug_line(builder, indent);
+  } else if !first {
+    push_ascii(builder, [',', ' '].as_ptr(), 2);
+  } else if spaced {
+    push_byte(builder, 32);
+  }
+}
+
+/// After the elements: `close`, on a line of its own when pretty.
+@export("sag_debug_end")
+extern "C" fn debug_end(builder: *mut RawBuilder, any: bool, indent: i32, pretty: bool, spaced: bool, close: *const c_char) {
+  if pretty && any {
+    debug_line(builder, indent);
+  } else if spaced && any {
+    push_byte(builder, 32);
+  }
+
+  unsafe { sag_sb_push_bytes(builder as *mut c_void, close as *const c_void, strlen(close)); }
+}
+
+/// The objects whose debug form a thread is writing, innermost last, to find cycles.
+struct DebugObjects {
+  pub objects: *mut *const c_void;
+  pub len: usize;
+  pub cap: usize;
+}
+
+@thread_local
+static var DEBUG_OBJECTS: DebugObjects = DebugObjects { objects: 0 as *mut *const c_void, len: 0, cap: 0 };
+
+/// Enters the debug form of `object`; false if it is being written already, a cycle.
+@export("sag_debug_enter")
+extern "C" fn debug_enter(object: *const c_void) -> bool {
+  var state = DEBUG_OBJECTS;
+
+  for index in 0..state.len {
+    if unsafe { *state.objects.add(index) } == object {
+      return false;
+    }
+  }
+
+  if state.len == state.cap {
+    const cap = if state.cap == 0 { 8usize } else { state.cap * 2 };
+    const grown = unsafe { realloc(state.objects as *mut c_void, cap * 8) } as *mut *const c_void;
+
+    if grown as usize == 0 {
+      const message = ['o', 'u', 't', ' ', 'o', 'f', ' ', 'm', 'e', 'm', 'o', 'r', 'y'];
+
+      panic_ascii(message.as_ptr(), message.len());
+    }
+
+    state.objects = grown;
+    state.cap = cap;
+  }
+
+  unsafe { *state.objects.add(state.len) = object; }
+  state.len += 1;
+  DEBUG_OBJECTS = state;
+  true
+}
+
+/// Leaves the last object entered.
+@export("sag_debug_leave")
+extern "C" fn debug_leave() {
+  var state = DEBUG_OBJECTS;
+
+  if state.len > 0 {
+    state.len -= 1;
+  }
+
+  // Freed when the outermost form ends, so that leak checkers see nothing left.
+  if state.len == 0 {
+    unsafe { free(state.objects as *mut c_void); }
+    state.objects = 0 as *mut *const c_void;
+    state.cap = 0;
+  }
+
+  DEBUG_OBJECTS = state;
+}
+
+// ---- Printing -----------------------------------------------------------------------------------
+
+/// Writes `len` bytes to C's stream `index` (1 stdout, 2 stderr), and panics if it fails.
+fn write_or_panic(index: i32, bytes: *const u8, len: usize) {
+  if len == 0 || unsafe { sys::fwrite(bytes as *const c_void, 1, len, sys::stream(index)) } == len {
+    return;
+  }
+
+  if index == 2 {
+    const message = ['f', 'a', 'i', 'l', 'e', 'd', ' ', 'p', 'r', 'i', 'n', 't', 'i', 'n', 'g', ' ', 't', 'o', ' ', 's', 't', 'd', 'e', 'r', 'r'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  } else {
+    const message = ['f', 'a', 'i', 'l', 'e', 'd', ' ', 'p', 'r', 'i', 'n', 't', 'i', 'n', 'g', ' ', 't', 'o', ' ', 's', 't', 'd', 'o', 'u', 't'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+}
+
+fn write_line_end(index: i32) {
+  const end = [10u8];
+
+  write_or_panic(index, end.as_ptr(), 1);
+}
+
+@export("sag_print")
+extern "C" fn print(text: RawString) {
+  write_or_panic(1, text.ptr, text.len);
+}
+
+@export("sag_println")
+extern "C" fn println(text: RawString) {
+  write_or_panic(1, text.ptr, text.len);
+  write_line_end(1);
+}
+
+@export("sag_eprint")
+extern "C" fn eprint(text: RawString) {
+  write_or_panic(2, text.ptr, text.len);
+}
+
+@export("sag_eprintln")
+extern "C" fn eprintln(text: RawString) {
+  write_or_panic(2, text.ptr, text.len);
+  write_line_end(2);
+}
+
+/// `error: message` on stderr, for the error `main` returns.
+@export("sag_report_main_error")
+extern "C" fn report_main_error(message: RawString) {
+  // `error: `.
+  const head = [101u8, 114, 114, 111, 114, 58, 32];
+
+  unsafe { sys::fflush(sys::stream(1)); }
+  write_or_panic(2, head.as_ptr(), head.len());
+  write_or_panic(2, message.ptr, message.len);
+  write_line_end(2);
 }
