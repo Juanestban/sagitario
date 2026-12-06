@@ -30,7 +30,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0019](0019-prelude-and-printing.md) | Prelude and printing | Accepted (refined by 0037; printing superseded by 0116) |
 | [0020](0020-expressions-bindings-and-build-modes.md) | Operators, bindings, control flow, interpolation and build modes | Accepted |
 | [0021](0021-structs-and-fixed-arrays.md) | Structs, methods and fixed arrays | Accepted (amended by 0028) |
-| [0022](0022-enums-match-option-result.md) | Enums, `match`, `Option`/`Result` and `?` | Accepted |
+| [0022](0022-enums-match-option-result.md) | Enums, `match`, `Option`/`Result` and `?` | Accepted (patterns amended by 0125) |
 | [0023](0023-string-api-and-panic.md) | The `String` API, `StringBuilder` and `panic` | Accepted |
 | [0024](0024-modules-imports-and-visibility.md) | Modules, imports, visibility and the entry point | Accepted (amended by 0025; refined by 0037; files of modules superseded by 0065; modules and visibility superseded by 0111) |
 | [0025](0025-single-pub-visibility.md) | A single `pub` visibility, without `pub(pkg)` | Superseded by 0111 |
@@ -132,6 +132,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0122](0122-callbacks-protected-simd-and-packages.md) | Callbacks on the main thread, `pro` members, `std::simd`, sandboxed packages and `nova package` | Accepted |
 | [0123](0123-plugins.md) | Plugins: dynamic libraries sharing the runtime, `TypeId` and classes across binaries, and the reflection of all fields | Accepted |
 | [0124](0124-package-names-with-hyphens.md) | Package names with hyphens | Accepted |
+| [0125](0125-struct-patterns.md) | Struct patterns | Accepted |
 
 ## Template
 

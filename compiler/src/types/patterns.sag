@@ -8,11 +8,12 @@ use pkg::diagnostics::codes;
 use pkg::lexer;
 use pkg::resolve::{EnumKind, Res, VariantRef};
 use pkg::span::Span;
-use pkg::types::{Checker, Type, TypeKind, VariantDef};
+use pkg::types::{Checker, Type, TypeItem, TypeKind, VariantDef};
 use pkg::types;
 use pkg::types::exhaustive;
 use pkg::types::exhaustive::{Ctor, Pat, PatKind};
 use pkg::types::exprs;
+use pkg::types::ffi;
 use pkg::types::exprs::Seen;
 
 /// How a variant pattern is written.
@@ -135,7 +136,10 @@ fn pattern(cx: Checker, found: Pattern, ty: Type) {
     PatternKind::Literal(value) => literal_pattern(cx, value, ty),
     PatternKind::Path(_) => resolved_variant_pattern(cx, found, ty, Shape::Unit),
     PatternKind::Tuple { elems, .. } => resolved_variant_pattern(cx, found, ty, Shape::Tuple(elems)),
-    PatternKind::Named { fields, rest, .. } => resolved_variant_pattern(cx, found, ty, Shape::Named { fields: fields, rest: rest }),
+    PatternKind::Named { fields, rest, .. } => match cx.resolution.paths.get(found.id) {
+      Some(Res::Struct(id)) => struct_pattern(cx, found.span, id, ty, fields, rest),
+      _ => resolved_variant_pattern(cx, found, ty, Shape::Named { fields: fields, rest: rest }),
+    },
     PatternKind::Elements { elems, rest } => elements_pattern(cx, found.span, elems, rest, ty),
     PatternKind::Or(alternatives) => {
       for alternative in alternatives {
@@ -143,6 +147,69 @@ fn pattern(cx: Checker, found: Pattern, ty: Type) {
       }
     }
   }
+}
+
+/// `Point { x, y: 0, .. }` against a struct type (docs/adr/0125-struct-patterns.md).
+fn struct_pattern(cx: Checker, span: Span, id: u32, ty: Type, fields: List<FieldPattern>, rest: bool) {
+  const unchecked = Shape::Named { fields: fields, rest: rest };
+  const name = match cx.typed.struct_def(id) {
+    Some(def) => def.name,
+    None => return sub_patterns_unchecked(cx, unchecked),
+  };
+
+  if types::is_error(ty) {
+    return sub_patterns_unchecked(cx, unchecked);
+  }
+
+  const same = match ty.kind {
+    TypeKind::Struct(named) => named.id == id,
+    _ => false,
+  };
+
+  if !same {
+    cx.error(codes::MISMATCHED_TYPES, span, "expected a pattern of type `" + types::text(ty) + "`, found the struct `" + name + "`");
+
+    return sub_patterns_unchecked(cx, unchecked);
+  }
+
+  if ffi::is_opaque(cx, id) {
+    invalid_pattern(cx, span, "`" + name + "` is an opaque C type, whose fields are unknown", "match it with `_` or a name");
+
+    return sub_patterns_unchecked(cx, unchecked);
+  }
+
+  const def = match cx.typed.struct_pattern_def(ty) {
+    Some(def) => def,
+    None => {
+      invalid_pattern(cx, span, "a union cannot be matched by its fields", "read the field you need in `unsafe`");
+
+      return sub_patterns_unchecked(cx, unchecked);
+    }
+  };
+
+  // As reading a field: only `pub` fields, outside the struct's own methods.
+  const own = match cx.owner {
+    Some(TypeItem::Struct(owner_id)) => owner_id == id,
+    _ => false,
+  };
+
+  if !own {
+    if let Some(struct_def) = cx.typed.struct_def(id) {
+      for field in fields {
+        for candidate in struct_def.fields {
+          if candidate.name == field.name.name && !candidate.public {
+            cx.diagnostics.push(
+              Diagnostic::error(codes::PRIVATE_MEMBER, field.name.span, "the field `" + candidate.name + "` of `" + name + "` is private")
+                .with_label(candidate.span, "declared `prv` here")
+                .with_help("leave it out with `..`"),
+            );
+          }
+        }
+      }
+    }
+  }
+
+  named_fields_pattern(cx, span, "struct", types::text(ty), def, fields, rest);
 }
 
 /// `(a, b)` or `(a, .., z)` against a tuple type (docs/adr/0092-tuples.md, Q610).
@@ -295,6 +362,11 @@ fn tuple_pattern(cx: Checker, span: Span, path: String, def: VariantDef, elems: 
 }
 
 fn named_pattern(cx: Checker, span: Span, path: String, def: VariantDef, fields: List<FieldPattern>, rest: bool) {
+  named_fields_pattern(cx, span, "variant", path, def, fields, rest);
+}
+
+/// The fields of a pattern by name, of a variant or (`kind`) a struct.
+fn named_fields_pattern(cx: Checker, span: Span, kind: String, path: String, def: VariantDef, fields: List<FieldPattern>, rest: bool) {
   if !def.named {
     const help = if def.fields.is_empty() { "write `" + path + "` without braces" } else { "match its fields by position: `" + path + "(..)`" };
 
@@ -329,7 +401,7 @@ fn named_pattern(cx: Checker, span: Span, path: String, def: VariantDef, fields:
           .with_label(previous, "first used here"),
       );
     } else if field_ty.is_none() {
-      cx.error(codes::UNKNOWN_MEMBER, field.name.span, "the variant `" + path + "` has no field `" + name + "`");
+      cx.error(codes::UNKNOWN_MEMBER, field.name.span, "the " + kind + " `" + path + "` has no field `" + name + "`");
     }
 
     seen.push(Seen { name: name, span: field.name.span });
@@ -478,6 +550,35 @@ fn simplify(cx: Checker, found: Pattern, ty: Type) -> Pat {
     }
   }
 
+  // A struct has one constructor, with an argument per field in their order; fields left out are
+  // `_`s.
+  if let PatternKind::Named { fields, .. } = found.kind {
+    if let Some(Res::Struct(_)) = cx.resolution.paths.get(found.id) {
+      const def = match cx.typed.struct_pattern_def(ty) {
+        Some(def) => def,
+        None => return exhaustive::wild(),
+      };
+      const args: List<Pat> = new List();
+
+      for field in def.fields {
+        var given: Option<FieldPattern> = None;
+
+        for candidate in fields {
+          if given.is_none() && Some(candidate.name.name) == field.name {
+            given = Some(candidate);
+          }
+        }
+
+        match given {
+          Some(found_field) => args.push(simplify(cx, found_field.pattern, field.ty)),
+          None => args.push(exhaustive::wild()),
+        }
+      }
+
+      return exhaustive::ctor_pat(Ctor::Tuple, args);
+    }
+  }
+
   match found.kind {
     PatternKind::Or(alternatives) => {
       const simplified: List<Pat> = new List();
@@ -599,6 +700,24 @@ fn display(cx: Checker, pat: Pat, ty: Type) -> String {
   match ctor {
     Ctor::Tuple => {
       const shown: List<String> = new List();
+
+      if let Some(def) = cx.typed.struct_pattern_def(ty) {
+        const parts: List<String> = new List();
+
+        for index in 0..args.len() {
+          if let Some(field) = def.fields.get(index) {
+            const part = display(cx, args[index], field.ty);
+
+            if part != "_" {
+              parts.push(field.name.unwrap_or("") + ": " + part);
+            }
+          }
+        }
+
+        parts.push("..");
+
+        return types::text(ty) + " { " + parts.join(", ") + " }";
+      }
 
       if let TypeKind::Tuple(elems) = ty.kind {
         for index in 0..args.len() {

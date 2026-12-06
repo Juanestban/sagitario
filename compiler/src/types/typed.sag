@@ -1343,6 +1343,29 @@ pub class TypedModule {
   }
 
   /// The field types of a struct type, with its type arguments.
+  /// A struct type as the one constructor its patterns match, with its named fields
+  /// (docs/adr/0125-struct-patterns.md); `None` for other types and for unions.
+  pub fn struct_pattern_def(self, ty: Type) -> Option<VariantDef> {
+    const named = match ty.kind {
+      TypeKind::Struct(found) => found,
+      _ => return None,
+    };
+    const def = self.struct_def(named.id)?;
+
+    if def.is_union {
+      return None;
+    }
+
+    const field_types = self.struct_field_types(named);
+    const fields: List<types::VariantField> = new List();
+
+    for index in 0..def.fields.len() {
+      fields.push(types::VariantField { name: Some(def.fields[index].name), ty: field_types[index] });
+    }
+
+    Some(VariantDef { name: def.name, named: true, fields: fields })
+  }
+
   pub fn struct_field_types(self, named: NamedRef) -> List<Type> {
     const subst = Subst::of(ParamOwner::Item(TypeItem::Struct(named.id)), named.args);
     const result: List<Type> = new List();

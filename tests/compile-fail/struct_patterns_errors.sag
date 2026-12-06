@@ -1,0 +1,71 @@
+// The rules of struct patterns (docs/adr/0125-struct-patterns.md).
+mod geo {
+  pub struct Secret {
+    pub id: i32;
+    prv key: i32;
+
+    pub fn make() -> Secret {
+      Secret { id: 1, key: 2 }
+    }
+  }
+}
+
+use pkg::geo::Secret;
+
+struct Point {
+  pub x: i32;
+  pub y: i32;
+}
+
+class Node {
+  pub var value: i32;
+
+  pub fn new(self) {
+    self.value = 0;
+  }
+}
+
+@repr(C)
+union Bits {
+  pub int: u32;
+  pub float: f32;
+}
+
+fn main() {
+  const p = Point { x: 1, y: 2 };
+
+  // Fields left out by `..` are `_`, so other values of `x` are not covered.
+  match p { //~ ERROR E0319
+    Point { x: 0, .. } => {}
+  }
+  match p {
+    Point { z: _, .. } => {} //~ ERROR E0316
+    _ => {}
+  }
+  // Without `..`, every field is listed.
+  match p {
+    Point { x: _ } => {} //~ ERROR E0315
+  }
+  match p {
+    Point { x: 1, x: 2, .. } => {} //~ ERROR E0201
+    _ => {}
+  }
+  match 3 {
+    Point { .. } => {} //~ ERROR E0300
+    _ => {}
+  }
+  // Private fields, as reading them, can only be left out.
+  match Secret::make() {
+    Secret { key: 2, .. } => {} //~ ERROR E0205
+    Secret { id: _, .. } => {}
+  }
+  // Classes are tested with `is` and `as`.
+  match new Node() {
+    Node { value: 0 } => {} //~ ERROR E0200
+    _ => {}
+  }
+  match (Bits { int: 1 }) {
+    Bits { int: 1 } => {} //~ ERROR E0320
+    _ => {}
+  }
+}

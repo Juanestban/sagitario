@@ -15,6 +15,8 @@ The sources say 1.1.0.
 
 ### Added
 
+- Struct patterns, as Rust's: `Point { x: 0, y, .. }` in `match`, `if let` and `while let`
+  ([ADR-0125](docs/adr/0125-struct-patterns.md)).
 - Package names with `-`, as Cargo's: `nova new luna-engine`, imported as `luna_engine`
   ([ADR-0124](docs/adr/0124-package-names-with-hyphens.md)).
 - `pro` members of classes, as C#'s `protected`: visible in the class and its subclasses

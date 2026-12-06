@@ -1,0 +1,76 @@
+// Struct patterns in `match` and `if let` (docs/adr/0125-struct-patterns.md): fields by name,
+// with literals, bindings, `..`, guards, generic structs and nesting in variants.
+// expect-stdout: origin y axis x axis first other
+// expect-stdout: ab
+// expect-stdout: dot 1 2
+// expect-stdout: segment to 3,4 diag
+// expect-stdout: five 9
+
+struct Point {
+  pub x: i32;
+  pub y: i32;
+}
+
+struct Pair<T> {
+  pub first: T;
+  pub second: T;
+}
+
+struct Line {
+  pub from: Point;
+  pub to: Point;
+  pub label: String;
+}
+
+enum Shape {
+  Dot(Point),
+  Segment { line: Line },
+}
+
+fn quadrant(p: Point) -> String {
+  match p {
+    Point { x: 0, y: 0 } => "origin",
+    Point { x: 0, .. } => "y axis",
+    Point { y: 0, .. } => "x axis",
+    Point { x, y } if x > 0 && y > 0 => "first",
+    Point { .. } => "other",
+  }
+}
+
+fn main() {
+  println!(
+    "{} {} {} {} {}",
+    quadrant(Point { x: 0, y: 0 }),
+    quadrant(Point { x: 0, y: 3 }),
+    quadrant(Point { x: 2, y: 0 }),
+    quadrant(Point { x: 1, y: 1 }),
+    quadrant(Point { x: -1, y: 1 })
+  );
+
+  const pair = Pair { first: "a", second: "b" };
+  match pair {
+    Pair { first: "a", second } => println!("a{second}"),
+    Pair { .. } => println!("other"),
+  }
+
+  const shapes = List::from([
+    Shape::Dot(Point { x: 1, y: 2 }),
+    Shape::Segment {
+      line: Line { from: Point { x: 0, y: 0 }, to: Point { x: 3, y: 4 }, label: "diag" }
+    },
+  ]);
+
+  for shape in shapes {
+    match shape {
+      Shape::Dot(Point { x, y }) => println!("dot {x} {y}"),
+      Shape::Segment {
+        line: Line { to: Point { x: 3, y }, label, .. }
+      } => println!("segment to 3,{y} {label}"),
+      Shape::Segment { .. } => println!("other segment"),
+    }
+  }
+
+  if let Point { x: 5, y } = (Point { x: 5, y: 9 }) {
+    println!("five {y}");
+  }
+}

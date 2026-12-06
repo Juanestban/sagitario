@@ -2038,7 +2038,7 @@ pub class Resolver {
       ExprKind::StructLit { path, fields, base } => {
         self.type_args(path);
 
-        if let Some(res) = self.struct_literal_path(path) {
+        if let Some(res) = self.struct_path(path, false) {
           self.paths.insert(expr.id, res);
         }
 
@@ -2222,7 +2222,10 @@ pub class Resolver {
         }
       }
       PatternKind::Named { path, fields, .. } => {
-        self.variant_pattern(pattern.id, path);
+        // A struct or a variant with named fields (docs/adr/0125-struct-patterns.md).
+        if let Some(res) = self.struct_path(path, true) {
+          self.paths.insert(pattern.id, res);
+        }
 
         for field in fields {
           self.pattern(field.pattern, binds, reuse);
@@ -3176,8 +3179,9 @@ pub class Resolver {
     self.glob_name(module, name, from, None, depth + 1)
   }
 
-  /// The path of `Name { ... }`: a struct, or an enum variant with named fields.
-  prv fn struct_literal_path(self, path: Path) -> Option<Res> {
+  /// The path of `Name { ... }`, a literal or a `pattern`: a struct, or an enum variant with named
+  /// fields.
+  prv fn struct_path(self, path: Path, pattern: bool) -> Option<Res> {
     const qualified = self.qualified(path.segments)?;
     const last = qualified.last;
     const rest = qualified.rest;
@@ -3193,10 +3197,17 @@ pub class Resolver {
           return None;
         }
         Start::Item(ItemRef::Type(TypeItem::Class(_))) => {
-          self.diagnostics.push(
-            Diagnostic::error(codes::UNRESOLVED_NAME, last.span, "`" + last.name + "` is a class, which has no literals")
-              .with_help("create an instance with `new " + last.name + "(...)`"),
-          );
+          if pattern {
+            self.diagnostics.push(
+              Diagnostic::error(codes::UNRESOLVED_NAME, last.span, "`" + last.name + "` is a class, which patterns cannot take apart")
+                .with_help("test its class with `is` or `as`, and read its fields"),
+            );
+          } else {
+            self.diagnostics.push(
+              Diagnostic::error(codes::UNRESOLVED_NAME, last.span, "`" + last.name + "` is a class, which has no literals")
+                .with_help("create an instance with `new " + last.name + "(...)`"),
+            );
+          }
 
           return None;
         }

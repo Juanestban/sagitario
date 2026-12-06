@@ -11,7 +11,8 @@ use pkg::types::typed::TypedModule;
 /// values (only a `_` covers all of those).
 pub enum Ctor {
   Variant(u32),
-  /// The one constructor of a tuple type, whose fields are its elements.
+  /// The one constructor of a tuple type, whose fields are its elements, or of a struct type,
+  /// whose fields are its fields in their order.
   Tuple,
   Bool(bool),
   Int(String),
@@ -143,6 +144,10 @@ fn ctors(typed: TypedModule, ty: Type) -> Option<List<CtorFields>> {
     return Some(List::from([CtorFields { ctor: Ctor::Tuple, fields: elems }]));
   }
 
+  if let Some(found) = typed.struct_pattern_def(ty) {
+    return Some(List::from([CtorFields { ctor: Ctor::Tuple, fields: found.field_types() }]));
+  }
+
   const variants = typed.variants(ty)?;
   const result: List<CtorFields> = new List();
 
@@ -168,6 +173,8 @@ fn fields(typed: TypedModule, ty: Type, ctor: Ctor, arity: usize) -> List<Type> 
   if let Ctor::Tuple = ctor {
     if let TypeKind::Tuple(elems) = ty.kind {
       found = elems;
+    } else if let Some(def) = typed.struct_pattern_def(ty) {
+      found = def.field_types();
     }
   }
 

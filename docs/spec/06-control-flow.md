@@ -126,6 +126,7 @@ match s {
   | `None`, `Shape::Empty` | that variant without data |
   | `Some(p)`, `Shape::Circle(p)` | that variant, with its fields matching the sub-patterns |
   | `Shape::Rect { w, h: p, .. }` | that variant by field name; `w` is shorthand for `w: w`, `..` ignores the rest (otherwise every field is listed) |
+  | `Point { x: 0, y, .. }` | a value of that struct whose fields match, as a variant by field name ([ADR-0125](../adr/0125-struct-patterns.md)) |
   | `(p1, p2, ...)` | a tuple with as many elements, each matching its sub-pattern |
   | `(p1, .., pn)` | a tuple, `..` standing once for any number of elements |
   | `p1 \| p2` | either pattern |
@@ -134,7 +135,10 @@ match s {
   arms do not count for exhaustiveness.
 - Bindings are new immutable bindings holding a copy of the matched part. Every alternative of
   `|` must bind the same names with the same types.
-- Float literals are not patterns; range and struct patterns are post-MVP.
+- A struct pattern names only the `pub` fields outside the struct's own functions; `..` leaves out
+  the others. Classes are tested with `is` and `as`, not taken apart; unions and opaque C types
+  are not matched by their fields.
+- Float literals are not patterns; range patterns are post-MVP.
 
 ## Operators
 

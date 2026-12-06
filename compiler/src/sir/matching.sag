@@ -394,10 +394,71 @@ fn element_patterns(elems: List<Pattern>, rest: Option<usize>, place: Place) -> 
   Ok(result)
 }
 
+/// Whether `pattern` matches a struct by its fields (docs/adr/0125-struct-patterns.md).
+fn is_struct_pattern(lw: Lowering, pattern: Pattern) -> bool {
+  match lw.resolution.paths.get(pattern.id) {
+    Some(Res::Struct(_)) => true,
+    _ => false,
+  }
+}
+
+/// The places of the fields a struct pattern names, with their patterns.
+fn struct_patterns(lw: Lowering, pattern: Pattern, place: Place) -> Result<List<SubPattern>, String> {
+  const fields = match pattern.kind {
+    PatternKind::Named { fields, .. } => fields,
+    _ => return Err("struct pattern without fields"),
+  };
+  const def = match lw.typed.struct_pattern_def(place.ty) {
+    Some(def) => def,
+    None => return Err("struct pattern on a value that is not a struct"),
+  };
+  const result: List<SubPattern> = new List();
+
+  for field in fields {
+    var position: Option<usize> = None;
+
+    for index in 0..def.fields.len() {
+      if position.is_none() && def.fields[index].name == Some(field.name.name) {
+        position = Some(index);
+      }
+    }
+
+    const index = match position {
+      Some(index) => index,
+      None => return Err("unknown field in struct pattern"),
+    };
+
+    result.push(SubPattern { pattern: field.pattern, place: project(place, Projection::Field(index), def.fields[index].ty) });
+  }
+
+  Ok(result)
+}
+
 /// Whether the value at `place` matches `pattern`, without binding anything.
 fn test(lw: Lowering, pattern: Pattern, place: Place) -> Result<Operand, String> {
   if irrefutable(lw, pattern) {
     return Ok(bool_operand(true));
+  }
+
+  if is_struct_pattern(lw, pattern) {
+    const subs: List<SubPattern> = new List();
+
+    for sub in struct_patterns(lw, pattern, place)? {
+      if !irrefutable(lw, sub.pattern) {
+        subs.push(sub);
+      }
+    }
+
+    if subs.is_empty() {
+      return Ok(bool_operand(true));
+    }
+
+    const result = lw.temp(types::of(TypeKind::Bool));
+
+    lw.emit(Stmt::Assign { dest: result, value: Rvalue::Use(bool_operand(false)) });
+    test_all(lw, subs, 0, result)?;
+
+    return Ok(Operand::Local(result));
   }
 
   match pattern.kind {
@@ -505,6 +566,13 @@ fn bind(lw: Lowering, pattern: Pattern, place: Place) -> Result<(), String> {
         if let Some(local) = lw.resolution.bindings.get(pattern.id) {
           lw.store(closures::local_id(lw, local), Operand::Place(place));
         }
+      }
+
+      Ok(())
+    }
+    PatternKind::Named { .. } if is_struct_pattern(lw, pattern) => {
+      for sub in struct_patterns(lw, pattern, place)? {
+        bind(lw, sub.pattern, sub.place)?;
       }
 
       Ok(())
