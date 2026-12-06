@@ -1011,6 +1011,10 @@ static SAG_THREAD_LOCAL size_t sag_drop_len = 0;
 static SAG_THREAD_LOCAL size_t sag_drop_head = 0;
 static SAG_THREAD_LOCAL size_t sag_drop_cap = 0;
 static SAG_THREAD_LOCAL bool sag_dropping = false;
+/* Whether the runtime started this thread (`main` or `std::thread`), which frees the stack when it
+ * ends. A thread C started never tells the runtime it ends, so its stack is freed each time it is
+ * emptied. */
+static SAG_THREAD_LOCAL bool sag_drop_owned = false;
 
 /* Frees the stack of this thread, when it ends. */
 static void sag_drop_free(void) {
@@ -1167,6 +1171,9 @@ void sag_object_destroy(sag_object *object) {
     sag_object_weak_release(next);
   }
   sag_dropping = false;
+  if (!sag_drop_owned) {
+    sag_drop_free();
+  }
 }
 
 static void sag_object_weak_retain(sag_object *object) {
@@ -1838,6 +1845,7 @@ void *sag_thread_prepare(sag_fnval body) {
 
 void sag_thread_run(void *pointer) {
   sag_thread *thread = pointer;
+  sag_drop_owned = true;
   ((void (*)(sag_object *))thread->body.fn)(thread->body.env);
   sag_fnval_release(thread->body);
   sag_static_locals_finish();
@@ -2325,6 +2333,7 @@ void sag_callback_enter(const char *name) {
 
 void sag_rt_init(int argc, char **argv) {
   sag_on_main_thread = true;
+  sag_drop_owned = true;
   sag_has_main_thread = true;
 #ifdef _WIN32
   _setmode(0, SAG_O_BINARY);
