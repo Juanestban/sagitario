@@ -64,19 +64,32 @@ class Piece {
   }
 }
 
-/// Formats `text`, the file `file` of a `SourceMap` (for the lexer's errors), found at `location`
-/// on disk if any.
+/// The text the formatter works on: `\r\n` line endings become `\n`. The `SourceMap` of
+/// `format`'s errors holds it, so that their positions are those of this text.
+pub fn source_text(text: String) -> String {
+  text.replace("\r\n", "\n")
+}
+
+/// Formats `text`, the file `file` of a `SourceMap` (for the lexer's errors, with
+/// `source_text(text)`), found at `location` on disk if any.
 pub fn format(file: u32, location: Option<String>, text: String, config: Config) -> Result<String, FormatError> {
   if config.disable_all_formatting {
     return Ok(text);
   }
 
+  // The file is formatted with `\n`, and gets the line ending `newline_style` asks for at the end:
+  // a `\r` would otherwise be part of comments and gaps.
+  const newline = newline_of(config, text);
+  const plain = source_text(text);
+
   // Breaking lines only adds line endings and commas; if the parser disagrees with the result
   // anyway, the file is formatted with its lines as written.
-  match format_pass(file, location, text, config, true) {
-    Err(FormatError::Internal(_)) => format_pass(file, location, text, config, false),
+  const formatted = match format_pass(file, location, plain, config, true) {
+    Err(FormatError::Internal(_)) => format_pass(file, location, plain, config, false),
     other => other,
-  }
+  }?;
+
+  Ok(if newline == "\n" { formatted } else { formatted.replace("\n", newline) })
 }
 
 /// `format`, breaking the lines longer than `max_width` if `wrap`.
@@ -124,7 +137,7 @@ fn format_pass(file: u32, location: Option<String>, text: String, config: Config
 
   trailing_commas(pieces, config.trailing_comma);
 
-  const newline = newline_of(config, text);
+  const newline = "\n";
   var renderer = new Renderer(config, newline);
 
   renderer.render(pieces, trailing);
@@ -1707,7 +1720,7 @@ pub fn run(request: Request) -> i32 {
         continue;
       }
     };
-    const id = sources.add(file, text);
+    const id = sources.add(file, source_text(text));
 
     match format(id, Some(file), text, settings) {
       Ok(formatted) => {

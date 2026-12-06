@@ -926,8 +926,9 @@ fn links_objective_c_and_frameworks(cx: Context) -> Result<(), String> {
     expect_contains("a framework off Apple", framework.stderr, "links on macOS and iOS only")?;
   }
 
-  // `link.exe` only warns about options it does not know.
-  if is_cl(c_compiler()) {
+  // `link.exe`, MSVC's linker, which `cl` and clang for MSVC use, only warns about options it
+  // does not know.
+  if c_target(c_compiler())?.contains("windows-msvc") {
     return Ok(());
   }
 

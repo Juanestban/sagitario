@@ -55,6 +55,11 @@ jobs:
       - name: Allow ThreadSanitizer's memory layout
         if: runner.os == 'Linux'
         run: sudo sysctl vm.mmap_rnd_bits=28
+      # The STL of the runner's Visual Studio may need a newer clang than the runner's LLVM
+      # ("error STL1000: Unexpected compiler version"): the latest official LLVM.
+      - name: Update LLVM
+        if: runner.os == 'Windows'
+        run: choco upgrade llvm -y --no-progress
       - name: Show the C compiler
         if: runner.os == 'Windows'
         run: '& $env:SAG_CC --version'

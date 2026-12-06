@@ -263,9 +263,10 @@ fn marker(file: SourceFile, span: Span, primary: bool, message: Option<String>) 
 }
 
 /// The text before the first line break.
+/// The text up to the first line ending, `\n` or `\r\n`.
 fn first_line(text: String) -> String {
   match text.find("\n") {
-    Some(end) => text.substring(0, end),
+    Some(end) => text.substring(0, if end > 0 && text.substring(end - 1, end) == "\r" { end - 1 } else { end }),
     None => text,
   }
 }

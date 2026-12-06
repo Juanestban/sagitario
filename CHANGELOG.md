@@ -139,6 +139,11 @@ The sources say 1.1.0.
 
 ### Fixed
 
+- `sag fmt` and the language server format files with `\r\n` line endings (a Windows checkout)
+  as those with `\n`, keeping their line endings; before, the `\r` broke comments and the order
+  of imports. Diagnostics no longer underline the `\r` of a line.
+- A thread started by C that calls Sagitario no longer leaks the runtime's stack of drops.
+- CI updates LLVM on Windows, whose Visual Studio needs a newer clang for C++ sources.
 - An error inside a type (`MutexGuard<{error}>`) or in an argument of a generic call no longer
   causes a second mismatch or "cannot infer" error.
 - A pattern naming a variant that does not exist no longer makes the arms after it unreachable,

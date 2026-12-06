@@ -62,6 +62,11 @@ jobs:
       - name: Allow ThreadSanitizer's memory layout
         if: runner.os == 'Linux'
         run: sudo sysctl vm.mmap_rnd_bits=28
+      # The STL of the runner's Visual Studio may need a newer clang than the runner's LLVM
+      # ("error STL1000: Unexpected compiler version"): the latest official LLVM.
+      - name: Update LLVM
+        if: runner.os == 'Windows' && contains(matrix.cc, 'LLVM')
+        run: choco upgrade llvm -y --no-progress
       # The default shells: Git Bash on Windows would put its own `link.exe` (coreutils) before
       # MSVC's on PATH.
       - name: Show the C compiler

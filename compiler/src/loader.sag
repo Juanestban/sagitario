@@ -431,6 +431,11 @@ pub fn host_arch() -> String {
 /// Whether the compiler runs on Linux for ARM, where C's `char` is unsigned: only the kernel of
 /// that system names the architecture of the processor in `/proc/cpuinfo`, as `CPU architecture`.
 pub fn linux_on_arm() -> bool {
+  // Only on Linux: elsewhere the path may reach another system's file, as Wine's drive of `/`.
+  if host_os() != "linux" {
+    return false;
+  }
+
   match fs::read_to_string("/proc/cpuinfo") {
     Ok(text) => text.contains("CPU architecture"),
     Err(_) => false,
