@@ -1379,6 +1379,35 @@ static inline bool sag_static_ready(sag_static_state *state) {
 #endif
 }
 
+/* For `std::core`, which cannot name the atomic members: the stage and the owner of a static, and
+ * storing both (the owner first). */
+static inline int sag_static_stage(void *state) {
+#ifdef SAG_THREADS
+  return atomic_load(&((sag_static_state *)state)->stage);
+#else
+  return ((sag_static_state *)state)->stage;
+#endif
+}
+
+static inline uintptr_t sag_static_owner(void *state) {
+#ifdef SAG_THREADS
+  return atomic_load(&((sag_static_state *)state)->owner);
+#else
+  (void)state;
+  return 0;
+#endif
+}
+
+static inline void sag_static_set(void *state, int stage, uintptr_t owner) {
+#ifdef SAG_THREADS
+  atomic_store(&((sag_static_state *)state)->owner, owner);
+  atomic_store(&((sag_static_state *)state)->stage, stage);
+#else
+  (void)owner;
+  ((sag_static_state *)state)->stage = stage;
+#endif
+}
+
 /* Whether the calling thread must compute the value of the static `name`, used at `file:line`.
  * It waits while another thread computes it, and panics if this thread already is. */
 bool sag_static_begin(sag_static_state *state, const char *name, const char *file, int line);
@@ -1388,6 +1417,10 @@ void sag_static_end(sag_static_state *state, void (*release)(void));
  * other thread waits, and `release`, if not NULL, releases this thread's value when it ends. */
 bool sag_static_local_begin(int *stage, const char *name, const char *file, int line);
 void sag_static_local_end(int *stage, void (*release)(void));
+/* Release the values of the `@thread_local` statics of the calling thread when it ends, and those
+ * of the statics at exit for the leak check, the last computed first. */
+void sag_static_locals_finish(void);
+void sag_statics_finish(void);
 
 /* ---- Program lifecycle ----------------------------------------------------------------- */
 

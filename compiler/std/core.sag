@@ -20,6 +20,7 @@ extern "C" {
   fn exit(code: c_int);
   fn realloc(memory: *mut c_void, size: usize) -> *mut c_void;
   fn free(memory: *mut c_void);
+  fn calloc(count: usize, size: usize) -> *mut c_void;
   fn memmove(target: *mut c_void, source: *const c_void, count: usize) -> *mut c_void;
   fn memchr(memory: *const c_void, byte: c_int, count: usize) -> *mut c_void;
   fn strtod(text: *const c_char, end: *mut *mut c_char) -> f64;
@@ -42,6 +43,10 @@ extern "C" {
   fn sag_object_release(object: *mut c_void);
   // Initializes the header of a new list with its drop function.
   fn sag_list_init_header(list: *mut c_void);
+  // The stage and owner of a `sag_static_state`, whose members are atomic in a program using threads.
+  fn sag_static_stage(state: *mut c_void) -> c_int;
+  fn sag_static_owner(state: *mut c_void) -> usize;
+  fn sag_static_set(state: *mut c_void, stage: c_int, owner: usize);
 }
 
 /// `std::sync::Ordering::SeqCst`, as `Atomic`'s methods take it (docs/adr/0098-locks-orderings-and-threads.md).
@@ -2288,5 +2293,311 @@ extern "C" fn slice_release(slice: RawSlice) {
       (*slice.owner).lent -= 1;
       sag_object_release(slice.owner as *mut c_void);
     }
+  }
+}
+
+// ---- Statics (docs/adr/0083-global-state.md) ----------------------------------------------------
+
+/// A list of the functions releasing the values of statics, in the order they were computed.
+@repr(C)
+struct Releases {
+  pub items: *mut extern "C" fn();
+  pub len: usize;
+  pub cap: usize;
+}
+
+fn releases_push(list: *mut Releases, release: extern "C" fn()) {
+  unsafe {
+    if (*list).len == (*list).cap {
+      const grown = if (*list).cap == 0 { 8usize } else { (*list).cap * 2 };
+      const moved = realloc((*list).items as *mut c_void, grown * mem::size_of<extern "C" fn()>());
+
+      if moved.is_null() {
+        out_of_memory();
+      }
+
+      (*list).items = moved as *mut extern "C" fn();
+      (*list).cap = grown;
+    }
+
+    *(*list).items.add((*list).len) = release;
+    (*list).len += 1;
+  }
+}
+
+// The statics of the core are numbers or `Atomic`s with constant values: any other static is
+// computed on its first use, through the functions below.
+
+/// The releases of the statics computed, as a `Releases`. Guarded by the lock of statics in a
+/// program using threads.
+static var STATIC_RELEASES: usize = 0;
+static var STATIC_RELEASES_LEN: usize = 0;
+static var STATIC_RELEASES_CAP: usize = 0;
+
+/// The releases of the `@thread_local` statics of this thread.
+@thread_local
+static var LOCAL_RELEASES: usize = 0;
+@thread_local
+static var LOCAL_RELEASES_LEN: usize = 0;
+@thread_local
+static var LOCAL_RELEASES_CAP: usize = 0;
+
+/// Its address tells the threads apart.
+@thread_local
+static var THREAD_MARKER: u8 = 0;
+
+/// The lock of the computation of every static, and the condition the threads waiting for one wait
+/// on: `pthread_mutex_t` and `pthread_cond_t`, or Windows' `SRWLOCK` and `CONDITION_VARIABLE`, at
+/// the addresses `STATICS_LOCK` and `STATICS_CONDITION`. They are created on first use;
+/// `LOCK_STATE` is 0 before, 1 while a thread creates them, and 2 after.
+static LOCK_STATE: Atomic<u32> = Atomic::new(0);
+static var STATICS_LOCK: usize = 0;
+static var STATICS_CONDITION: usize = 0;
+
+@cfg(unix)
+fn statics_lock_create() {
+  const lock = unsafe { calloc(1, mem::size_of<sys::PthreadBuffer>()) };
+  const condition = unsafe { calloc(1, mem::size_of<sys::PthreadBuffer>()) };
+
+  if lock.is_null() || condition.is_null() {
+    out_of_memory();
+  }
+
+  unsafe {
+    sys::pthread_mutex_init(lock as *mut sys::PthreadBuffer, 0 as *const c_void);
+    sys::pthread_cond_init(condition as *mut sys::PthreadBuffer, 0 as *const c_void);
+  }
+
+  unsafe {
+    STATICS_LOCK = lock as usize;
+    STATICS_CONDITION = condition as usize;
+  }
+}
+
+/// Windows' locks start as zero.
+@cfg(windows)
+fn statics_lock_create() {
+  const lock = unsafe { calloc(1, mem::size_of<sys::WinLockCell>()) };
+  const condition = unsafe { calloc(1, mem::size_of<sys::WinLockCell>()) };
+
+  if lock.is_null() || condition.is_null() {
+    out_of_memory();
+  }
+
+  unsafe {
+    STATICS_LOCK = lock as usize;
+    STATICS_CONDITION = condition as usize;
+  }
+}
+
+fn statics_acquire() {
+  if LOCK_STATE.load(SEQ_CST) != 2 {
+    if LOCK_STATE.compare_exchange(0, 1, SEQ_CST, SEQ_CST).is_ok() {
+      statics_lock_create();
+      LOCK_STATE.store(2, SEQ_CST);
+    } else {
+      // Another thread is creating them, which takes no time.
+      while LOCK_STATE.load(SEQ_CST) != 2 {}
+    }
+  }
+
+  statics_lock();
+}
+
+@cfg(unix)
+fn statics_lock() {
+  unsafe { sys::pthread_mutex_lock(STATICS_LOCK as *mut sys::PthreadBuffer); }
+}
+
+@cfg(windows)
+fn statics_lock() {
+  unsafe { sys::AcquireSRWLockExclusive(STATICS_LOCK as *mut sys::WinLockCell); }
+}
+
+@cfg(unix)
+fn statics_unlock() {
+  unsafe { sys::pthread_mutex_unlock(STATICS_LOCK as *mut sys::PthreadBuffer); }
+}
+
+@cfg(windows)
+fn statics_unlock() {
+  unsafe { sys::ReleaseSRWLockExclusive(STATICS_LOCK as *mut sys::WinLockCell); }
+}
+
+@cfg(unix)
+fn statics_wait() {
+  unsafe { sys::pthread_cond_wait(STATICS_CONDITION as *mut sys::PthreadBuffer, STATICS_LOCK as *mut sys::PthreadBuffer); }
+}
+
+@cfg(windows)
+fn statics_wait() {
+  unsafe { sys::SleepConditionVariableSRW(STATICS_CONDITION as *mut sys::WinLockCell, STATICS_LOCK as *mut sys::WinLockCell, 0xFFFFFFFF, 0); }
+}
+
+@cfg(unix)
+fn statics_wake_all() {
+  unsafe { sys::pthread_cond_broadcast(STATICS_CONDITION as *mut sys::PthreadBuffer); }
+}
+
+@cfg(windows)
+fn statics_wake_all() {
+  unsafe { sys::WakeAllConditionVariable(STATICS_CONDITION as *mut sys::WinLockCell); }
+}
+
+/// `the static `NAME` was used while its value was being computed`, at `file:line`.
+fn static_cycle(name: *const c_char, file: *const c_char, line: c_int) {
+  const head = ['t', 'h', 'e', ' ', 's', 't', 'a', 't', 'i', 'c', ' ', '`'];
+  const tail = ['`', ' ', 'w', 'a', 's', ' ', 'u', 's', 'e', 'd', ' ', 'w', 'h', 'i', 'l', 'e', ' ', 'i', 't', 's', ' ', 'v', 'a', 'l', 'u', 'e', ' ', 'w', 'a', 's', ' ', 'b', 'e', 'i', 'n', 'g', ' ', 'c', 'o', 'm', 'p', 'u', 't', 'e', 'd'];
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  push_ascii(&raw mut builder, head.as_ptr(), head.len());
+  sb_push_bytes(&raw mut builder, name, unsafe { strlen(name) });
+  push_ascii(&raw mut builder, tail.as_ptr(), tail.len());
+  panic_built_at(&raw mut builder, file, line);
+}
+
+/// Whether the calling thread must compute the value of the static `name`, used at `file:line`.
+/// It waits while another thread computes it, and panics if this thread already is.
+@export("sag_static_begin")
+extern "C" fn static_begin(state: *mut c_void, name: *const c_char, file: *const c_char, line: c_int) -> bool {
+  if !unsafe { sag_send_shared() } {
+    if unsafe { sag_static_stage(state) } == 1 {
+      static_cycle(name, file, line);
+    }
+
+    unsafe { sag_static_set(state, 1, 0); }
+    return true;
+  }
+
+  const me = &raw const THREAD_MARKER as usize;
+
+  statics_acquire();
+
+  loop {
+    const stage = unsafe { sag_static_stage(state) };
+
+    if stage == 2 {
+      statics_unlock();
+      return false;
+    }
+
+    if stage == 0 {
+      unsafe { sag_static_set(state, 1, me); }
+      statics_unlock();
+      return true;
+    }
+
+    if unsafe { sag_static_owner(state) } == me {
+      statics_unlock();
+      static_cycle(name, file, line);
+    }
+
+    statics_wait();
+  }
+}
+
+/// Marks the value stored; `release`, if any, releases it at exit for the leak check.
+@export("sag_static_end")
+extern "C" fn static_end(state: *mut c_void, release: Option<extern "C" fn()>) {
+  const shared = unsafe { sag_send_shared() };
+
+  if shared {
+    statics_acquire();
+  }
+
+  if let Some(function) = release {
+    var list = unsafe { Releases { items: STATIC_RELEASES as *mut extern "C" fn(), len: STATIC_RELEASES_LEN, cap: STATIC_RELEASES_CAP } };
+
+    releases_push(&raw mut list, function);
+
+    unsafe {
+      STATIC_RELEASES = list.items as usize;
+      STATIC_RELEASES_LEN = list.len;
+      STATIC_RELEASES_CAP = list.cap;
+    }
+  }
+
+  unsafe { sag_static_set(state, 2, 0); }
+
+  if shared {
+    statics_wake_all();
+    statics_unlock();
+  }
+}
+
+/// The same for a `@thread_local static var`, whose `stage` belongs to the calling thread.
+@export("sag_static_local_begin")
+extern "C" fn static_local_begin(stage: *mut c_int, name: *const c_char, file: *const c_char, line: c_int) -> bool {
+  if unsafe { *stage } == 1 {
+    static_cycle(name, file, line);
+  }
+
+  unsafe { *stage = 1; }
+  true
+}
+
+@export("sag_static_local_end")
+extern "C" fn static_local_end(stage: *mut c_int, release: Option<extern "C" fn()>) {
+  if let Some(function) = release {
+    var list = Releases { items: LOCAL_RELEASES as *mut extern "C" fn(), len: LOCAL_RELEASES_LEN, cap: LOCAL_RELEASES_CAP };
+
+    releases_push(&raw mut list, function);
+
+    LOCAL_RELEASES = list.items as usize;
+    LOCAL_RELEASES_LEN = list.len;
+    LOCAL_RELEASES_CAP = list.cap;
+  }
+
+  unsafe { *stage = 2; }
+}
+
+/// Releases the values of the `@thread_local` statics of the calling thread, the last computed
+/// first, when it ends (Q529).
+@export("sag_static_locals_finish")
+extern "C" fn static_locals_finish() {
+  // A release may compute another static of this thread, so the list is read again each time.
+  loop {
+    const len = LOCAL_RELEASES_LEN;
+
+    if len == 0 {
+      break;
+    }
+
+    LOCAL_RELEASES_LEN = len - 1;
+
+    const release = unsafe { *(LOCAL_RELEASES as *mut extern "C" fn()).add(len - 1) };
+
+    release();
+  }
+
+  unsafe {
+    free(LOCAL_RELEASES as *mut c_void);
+    LOCAL_RELEASES = 0;
+    LOCAL_RELEASES_CAP = 0;
+  }
+}
+
+/// Releases the values of the statics, the last computed first, so that the leak check does not
+/// count them (Q532). Only once no other thread runs.
+@export("sag_statics_finish")
+extern "C" fn statics_finish() {
+  loop {
+    const len = unsafe { STATIC_RELEASES_LEN };
+
+    if len == 0 {
+      break;
+    }
+
+    unsafe { STATIC_RELEASES_LEN = len - 1; }
+
+    const release = unsafe { *(STATIC_RELEASES as *mut extern "C" fn()).add(len - 1) };
+
+    release();
+  }
+
+  unsafe {
+    free(STATIC_RELEASES as *mut c_void);
+    STATIC_RELEASES = 0;
+    STATIC_RELEASES_CAP = 0;
   }
 }

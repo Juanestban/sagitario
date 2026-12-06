@@ -3152,15 +3152,15 @@ pub struct RwLockBuffer {
 
 @cfg(unix)
 extern "C" {
-  fn pthread_mutex_init(mutex: *mut PthreadBuffer, attributes: *const c_void) -> c_int;
-  fn pthread_mutex_lock(mutex: *mut PthreadBuffer) -> c_int;
+  pub fn pthread_mutex_init(mutex: *mut PthreadBuffer, attributes: *const c_void) -> c_int;
+  pub fn pthread_mutex_lock(mutex: *mut PthreadBuffer) -> c_int;
   fn pthread_mutex_trylock(mutex: *mut PthreadBuffer) -> c_int;
-  fn pthread_mutex_unlock(mutex: *mut PthreadBuffer) -> c_int;
-  fn pthread_cond_init(condition: *mut PthreadBuffer, attributes: *const c_void) -> c_int;
-  fn pthread_cond_wait(condition: *mut PthreadBuffer, mutex: *mut PthreadBuffer) -> c_int;
+  pub fn pthread_mutex_unlock(mutex: *mut PthreadBuffer) -> c_int;
+  pub fn pthread_cond_init(condition: *mut PthreadBuffer, attributes: *const c_void) -> c_int;
+  pub fn pthread_cond_wait(condition: *mut PthreadBuffer, mutex: *mut PthreadBuffer) -> c_int;
   fn pthread_cond_timedwait(condition: *mut PthreadBuffer, mutex: *mut PthreadBuffer, deadline: *const Timespec) -> c_int;
   fn pthread_cond_signal(condition: *mut PthreadBuffer) -> c_int;
-  fn pthread_cond_broadcast(condition: *mut PthreadBuffer) -> c_int;
+  pub fn pthread_cond_broadcast(condition: *mut PthreadBuffer) -> c_int;
   fn pthread_rwlock_init(lock: *mut RwLockBuffer, attributes: *const c_void) -> c_int;
   fn pthread_rwlock_rdlock(lock: *mut RwLockBuffer) -> c_int;
   fn pthread_rwlock_tryrdlock(lock: *mut RwLockBuffer) -> c_int;
@@ -3396,15 +3396,15 @@ pub struct WinLockCell {
 
 @cfg(windows)
 extern "C" {
-  fn AcquireSRWLockExclusive(lock: *mut WinLockCell);
+  pub fn AcquireSRWLockExclusive(lock: *mut WinLockCell);
   fn TryAcquireSRWLockExclusive(lock: *mut WinLockCell) -> u8;
-  fn ReleaseSRWLockExclusive(lock: *mut WinLockCell);
+  pub fn ReleaseSRWLockExclusive(lock: *mut WinLockCell);
   fn AcquireSRWLockShared(lock: *mut WinLockCell);
   fn TryAcquireSRWLockShared(lock: *mut WinLockCell) -> u8;
   fn ReleaseSRWLockShared(lock: *mut WinLockCell);
-  fn SleepConditionVariableSRW(condition: *mut WinLockCell, lock: *mut WinLockCell, milliseconds: u32, flags: u32) -> c_int;
+  pub fn SleepConditionVariableSRW(condition: *mut WinLockCell, lock: *mut WinLockCell, milliseconds: u32, flags: u32) -> c_int;
   fn WakeConditionVariable(condition: *mut WinLockCell);
-  fn WakeAllConditionVariable(condition: *mut WinLockCell);
+  pub fn WakeAllConditionVariable(condition: *mut WinLockCell);
 }
 
 /// A number for the calling thread, never 0.

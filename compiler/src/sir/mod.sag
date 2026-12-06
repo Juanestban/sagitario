@@ -143,6 +143,11 @@ pub fn extern_static_getter(id: u32) -> String {
 
 /// The value of a module-level constant, or of a static computed from constants, of type `ty`.
 pub fn const_of(value: ConstValue, ty: Type) -> Result<Const, String> {
+  // A static `Atomic<T>` holds a constant of `T` (docs/adr/0126-atomic-statics-and-panics-in-the-core.md).
+  if let TypeKind::Atomic(inner) = ty.kind {
+    return const_of(value, inner);
+  }
+
   match value {
     ConstValue::Bool(found) => Ok(Const::Bool(found)),
     ConstValue::Char(found) => Ok(Const::Char(found)),
