@@ -1162,6 +1162,16 @@ typedef struct sag_list {
   size_t lent;
 } sag_list;
 
+/* In `std::core`: releases the elements of a list being destroyed and frees them. */
+void sag_list_drop_elements(void *list);
+/* The C side of a list's header, so that its drop function has the type C calls it with. */
+static inline void sag_list_drop(sag_object *object) {
+  sag_list_drop_elements(object);
+}
+static inline void sag_list_init_header(void *list) {
+  sag_object_init(&((sag_list *)list)->header, sag_list_drop, NULL, NULL, false);
+}
+
 sag_object *sag_list_new(size_t size, void (*release)(void *element));
 /* A list with a copy of `len` elements, whose references the list takes over. */
 sag_object *sag_list_from(size_t size, void (*release)(void *element), const void *elements, size_t len);

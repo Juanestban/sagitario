@@ -38,6 +38,10 @@ extern "C" {
   fn sag_live_object_removed();
   // Calls the object's `drop`, through its C type.
   fn sag_object_run_drop(object: *mut c_void);
+  fn sag_object_retain(object: *mut c_void);
+  fn sag_object_release(object: *mut c_void);
+  // Initializes the header of a new list with its drop function.
+  fn sag_list_init_header(list: *mut c_void);
 }
 
 /// `std::sync::Ordering::SeqCst`, as `Atomic`'s methods take it (docs/adr/0098-locks-orderings-and-threads.md).
@@ -1900,4 +1904,389 @@ extern "C" fn string_from_c_at(text: *const c_char, file: *const c_char, line: c
   }
 
   string_from_bytes_lossy(text as *const u8, unsafe { strlen(text) })
+}
+
+// ---- Lists --------------------------------------------------------------------------------------
+
+/// `sag_list` of the header: `len` elements of `size` bytes in `data`, which has room for `cap`
+/// elements plus one, where `remove` leaves the removed element. `release` releases one element,
+/// and is `None` when elements hold no references. While `lent` slices of it live, its length
+/// cannot change (docs/adr/0079-references-and-borrowing.md, Q495).
+@repr(C)
+pub struct RawList {
+  pub header: RawObject;
+  pub len: usize;
+  pub cap: usize;
+  pub size: usize;
+  pub data: *mut u8;
+  pub release: Option<extern "C" fn(*mut c_void)>;
+  pub lent: usize;
+}
+
+/// The address of the element `index` of `list`.
+fn list_slot(list: *mut RawList, index: usize) -> *mut u8 {
+  unsafe { (*list).data.add(index * (*list).size) }
+}
+
+/// Releases the elements `0..len` of `list`.
+fn list_release(list: *mut RawList, len: usize) {
+  if let Some(release) = unsafe { (*list).release } {
+    for index in 0..len {
+      release(list_slot(list, index) as *mut c_void);
+    }
+  }
+}
+
+@export("sag_list_drop_elements")
+extern "C" fn list_drop_elements(list: *mut RawList) {
+  list_release(list, unsafe { (*list).len });
+  unsafe { free((*list).data as *mut c_void); }
+}
+
+/// Makes room for `cap` elements plus the spare slot.
+fn list_reserve(list: *mut RawList, cap: usize) {
+  const size = unsafe { (*list).size };
+
+  if cap <= unsafe { (*list).cap } {
+    return;
+  }
+
+  if cap > usize::MAX / size - 1 {
+    out_of_memory();
+  }
+
+  const data = unsafe { realloc((*list).data as *mut c_void, (cap + 1) * size) };
+
+  if data.is_null() {
+    out_of_memory();
+  }
+
+  unsafe {
+    (*list).data = data as *mut u8;
+    (*list).cap = cap;
+  }
+}
+
+/// Room for one more element.
+fn list_grow(list: *mut RawList) {
+  const cap = unsafe { (*list).cap };
+
+  if unsafe { (*list).len } < cap {
+    return;
+  }
+
+  list_reserve(list, if cap == 0 { 4usize } else if cap > usize::MAX / 2 { usize::MAX } else { cap * 2 });
+}
+
+@export("sag_list_new")
+extern "C" fn list_new(size: usize, release: Option<extern "C" fn(*mut c_void)>) -> *mut RawList {
+  const list = object_alloc(mem::size_of<RawList>()) as *mut RawList;
+
+  unsafe {
+    (*list).len = 0;
+    (*list).cap = 0;
+    // `()` elements still take a byte, as every other C value.
+    (*list).size = if size == 0 { 1usize } else { size };
+    (*list).data = 0 as *mut u8;
+    (*list).release = release;
+    (*list).lent = 0;
+    sag_list_init_header(list as *mut c_void);
+  }
+
+  list
+}
+
+/// A list with a copy of `len` elements, whose references it takes over.
+@export("sag_list_from")
+extern "C" fn list_from(size: usize, release: Option<extern "C" fn(*mut c_void)>, elements: *const c_void, len: usize) -> *mut RawList {
+  const list = list_new(size, release);
+
+  if len > 0 {
+    list_reserve(list, len);
+
+    unsafe {
+      memcpy((*list).data as *mut c_void, elements, len * (*list).size);
+      (*list).len = len;
+    }
+  }
+
+  list
+}
+
+/// A list lent as a slice keeps its length, so that its elements do not move.
+fn list_check_unlent(list: *mut RawList) {
+  if unsafe { (*list).lent } > 0 {
+    const message = ['c', 'a', 'n', 'n', 'o', 't', ' ', 'c', 'h', 'a', 'n', 'g', 'e', ' ', 't', 'h', 'e', ' ', 'l', 'e', 'n', 'g', 't', 'h', ' ', 'o', 'f', ' ', 'a', ' ', 'l', 'i', 's', 't', ' ', 'w', 'h', 'i', 'l', 'e', ' ', 'i', 't', ' ', 'i', 's', ' ', 'b', 'o', 'r', 'r', 'o', 'w', 'e', 'd'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+}
+
+/// `<head>N<middle>L)`, as Rust's messages of `insert` and `remove`, at `file:line`.
+fn list_index_panic(head: *const char, head_len: usize, index: usize, middle: *const char, middle_len: usize, len: usize, file: *const c_char, line: c_int) {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  push_ascii(&raw mut builder, head, head_len);
+  sb_push_u64(&raw mut builder, index as u64);
+  push_ascii(&raw mut builder, middle, middle_len);
+  sb_push_u64(&raw mut builder, len as u64);
+  push_byte(&raw mut builder, 41);
+  panic_built_at(&raw mut builder, file, line);
+}
+
+@export("sag_list_push_slow")
+extern "C" fn list_push_slow(list: *mut RawList) -> *mut c_void {
+  list_check_unlent(list);
+  list_grow(list);
+
+  const len = unsafe { (*list).len };
+
+  unsafe { (*list).len = len + 1; }
+  list_slot(list, len) as *mut c_void
+}
+
+@export("sag_list_insert")
+extern "C" fn list_insert(list: *mut RawList, index: usize, file: *const c_char, line: c_int) -> *mut c_void {
+  list_check_unlent(list);
+
+  const len = unsafe { (*list).len };
+
+  if index > len {
+    const head = ['i', 'n', 's', 'e', 'r', 't', 'i', 'o', 'n', ' ', 'i', 'n', 'd', 'e', 'x', ' ', '(', 'i', 's', ' '];
+    const middle = [')', ' ', 's', 'h', 'o', 'u', 'l', 'd', ' ', 'b', 'e', ' ', '<', '=', ' ', 'l', 'e', 'n', ' ', '(', 'i', 's', ' '];
+
+    list_index_panic(head.as_ptr(), head.len(), index, middle.as_ptr(), middle.len(), len, file, line);
+  }
+
+  list_grow(list);
+
+  const slot = list_slot(list, index);
+  const size = unsafe { (*list).size };
+
+  unsafe {
+    memmove(slot.add(size) as *mut c_void, slot as *const c_void, (len - index) * size);
+    (*list).len = len + 1;
+  }
+
+  slot as *mut c_void
+}
+
+/// Removes the last element, which must exist, and returns where it is until the list changes.
+@export("sag_list_pop")
+extern "C" fn list_pop(list: *mut RawList) -> *mut c_void {
+  list_check_unlent(list);
+
+  const len = unsafe { (*list).len };
+
+  if len == 0 {
+    const message = ['p', 'o', 'p', ' ', 'f', 'r', 'o', 'm', ' ', 'a', 'n', ' ', 'e', 'm', 'p', 't', 'y', ' ', 'l', 'i', 's', 't'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+
+  unsafe { (*list).len = len - 1; }
+  list_slot(list, len - 1) as *mut c_void
+}
+
+/// Removes the element at `index` and returns where it is (the spare slot) until the list changes.
+@export("sag_list_remove")
+extern "C" fn list_remove(list: *mut RawList, index: usize, file: *const c_char, line: c_int) -> *mut c_void {
+  list_check_unlent(list);
+
+  const len = unsafe { (*list).len };
+
+  if index >= len {
+    const head = ['r', 'e', 'm', 'o', 'v', 'a', 'l', ' ', 'i', 'n', 'd', 'e', 'x', ' ', '(', 'i', 's', ' '];
+    const middle = [')', ' ', 's', 'h', 'o', 'u', 'l', 'd', ' ', 'b', 'e', ' ', '<', ' ', 'l', 'e', 'n', ' ', '(', 'i', 's', ' '];
+
+    list_index_panic(head.as_ptr(), head.len(), index, middle.as_ptr(), middle.len(), len, file, line);
+  }
+
+  const size = unsafe { (*list).size };
+  const spare = list_slot(list, unsafe { (*list).cap });
+  const slot = list_slot(list, index);
+
+  unsafe {
+    memcpy(spare as *mut c_void, slot as *const c_void, size);
+    memmove(slot as *mut c_void, slot.add(size) as *const c_void, (len - index - 1) * size);
+    (*list).len = len - 1;
+  }
+
+  spare as *mut c_void
+}
+
+@export("sag_list_capacity")
+extern "C" fn list_capacity(list: *mut RawList) -> usize {
+  unsafe { (*list).cap }
+}
+
+/// Room for at least `additional` more elements, which a lent list cannot make.
+@export("sag_list_reserve_more")
+extern "C" fn list_reserve_more(list: *mut RawList, additional: usize) {
+  const len = unsafe { (*list).len };
+
+  if additional > usize::MAX - len {
+    capacity_overflow();
+  }
+
+  if len + additional > unsafe { (*list).cap } {
+    list_check_unlent(list);
+    list_reserve(list, len + additional);
+  }
+}
+
+@export("sag_list_clear")
+extern "C" fn list_clear(list: *mut RawList) {
+  list_check_unlent(list);
+
+  const len = unsafe { (*list).len };
+
+  // Emptied first: releasing an element cannot reach the list again.
+  unsafe { (*list).len = 0; }
+  list_release(list, len);
+}
+
+@export("sag_list_reverse")
+extern "C" fn list_reverse(list: *mut RawList) {
+  const len = unsafe { (*list).len };
+
+  if len < 2 {
+    return;
+  }
+
+  const size = unsafe { (*list).size };
+  const spare = list_slot(list, unsafe { (*list).cap }) as *mut c_void;
+  var low = 0usize;
+  var high = len - 1;
+
+  while low < high {
+    const a = list_slot(list, low) as *mut c_void;
+    const b = list_slot(list, high) as *mut c_void;
+
+    unsafe {
+      memcpy(spare, a as *const c_void, size);
+      memcpy(a, b as *const c_void, size);
+      memcpy(b, spare as *const c_void, size);
+    }
+
+    low += 1;
+    high -= 1;
+  }
+}
+
+// ---- Slices -------------------------------------------------------------------------------------
+
+/// `sag_slice` of the header: `len` elements at `data`. A slice of a list holds a reference to it
+/// in `owner` and counts in its `lent`; a slice of an array has no owner.
+@repr(C)
+pub struct RawSlice {
+  pub data: *mut c_void;
+  pub len: usize;
+  pub owner: *mut RawList;
+}
+
+/// Checks `start..end` (or `start..=end`) against `len` with Rust's messages, and returns the
+/// number of elements; `*first` gets the first one.
+fn slice_range(len: usize, whole: bool, start: usize, end: usize, inclusive: bool, first: *mut usize, file: *const c_char, line: c_int) -> usize {
+  if whole {
+    unsafe { *first = 0; }
+    return len;
+  }
+
+  var last = end;
+
+  if inclusive {
+    if end == usize::MAX {
+      const message = ['a', 't', 't', 'e', 'm', 'p', 't', 'e', 'd', ' ', 't', 'o', ' ', 'i', 'n', 'd', 'e', 'x', ' ', 's', 'l', 'i', 'c', 'e', ' ', 'u', 'p', ' ', 't', 'o', ' ', 'm', 'a', 'x', 'i', 'm', 'u', 'm', ' ', 'u', 's', 'i', 'z', 'e'];
+
+      begin_at(file, line);
+      write_ascii(message.as_ptr(), message.len());
+      finish();
+    }
+
+    last = end + 1;
+  }
+
+  if start > last {
+    const head = ['s', 'l', 'i', 'c', 'e', ' ', 'i', 'n', 'd', 'e', 'x', ' ', 's', 't', 'a', 'r', 't', 's', ' ', 'a', 't', ' '];
+    const middle = [' ', 'b', 'u', 't', ' ', 'e', 'n', 'd', 's', ' ', 'a', 't', ' '];
+    var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+    push_ascii(&raw mut builder, head.as_ptr(), head.len());
+    sb_push_u64(&raw mut builder, start as u64);
+    push_ascii(&raw mut builder, middle.as_ptr(), middle.len());
+    sb_push_u64(&raw mut builder, last as u64);
+    panic_built_at(&raw mut builder, file, line);
+  }
+
+  if last > len {
+    const head = ['r', 'a', 'n', 'g', 'e', ' ', 'e', 'n', 'd', ' ', 'i', 'n', 'd', 'e', 'x', ' '];
+    const middle = [' ', 'o', 'u', 't', ' ', 'o', 'f', ' ', 'r', 'a', 'n', 'g', 'e', ' ', 'f', 'o', 'r', ' ', 's', 'l', 'i', 'c', 'e', ' ', 'o', 'f', ' ', 'l', 'e', 'n', 'g', 't', 'h', ' '];
+    var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+    push_ascii(&raw mut builder, head.as_ptr(), head.len());
+    sb_push_u64(&raw mut builder, last as u64);
+    push_ascii(&raw mut builder, middle.as_ptr(), middle.len());
+    sb_push_u64(&raw mut builder, len as u64);
+    panic_built_at(&raw mut builder, file, line);
+  }
+
+  unsafe { *first = start; }
+  last - start
+}
+
+/// `count` elements from the element `first` of `data`; a null `data` holds no elements.
+fn slice_make(data: *mut c_void, size: usize, first: usize, count: usize, owner: *mut RawList) -> RawSlice {
+  RawSlice { data: if data.is_null() { data } else { unsafe { (data as *mut u8).add(first * size) as *mut c_void } }, len: count, owner: owner }
+}
+
+@export("sag_slice_list")
+extern "C" fn slice_list(list: *mut RawList, whole: bool, start: usize, end: usize, inclusive: bool, file: *const c_char, line: c_int) -> RawSlice {
+  var first = 0usize;
+  const count = slice_range(unsafe { (*list).len }, whole, start, end, inclusive, &raw mut first, file, line);
+
+  unsafe {
+    sag_object_retain(list as *mut c_void);
+    (*list).lent += 1;
+  }
+
+  slice_make(unsafe { (*list).data } as *mut c_void, unsafe { (*list).size }, first, count, list)
+}
+
+@export("sag_slice_array")
+extern "C" fn slice_array(data: *mut c_void, len: usize, size: usize, whole: bool, start: usize, end: usize, inclusive: bool, file: *const c_char, line: c_int) -> RawSlice {
+  var first = 0usize;
+  const count = slice_range(len, whole, start, end, inclusive, &raw mut first, file, line);
+
+  slice_make(data, size, first, count, 0 as *mut RawList)
+}
+
+@export("sag_slice_sub")
+extern "C" fn slice_sub(slice: RawSlice, size: usize, whole: bool, start: usize, end: usize, inclusive: bool, file: *const c_char, line: c_int) -> RawSlice {
+  var first = 0usize;
+  const count = slice_range(slice.len, whole, start, end, inclusive, &raw mut first, file, line);
+  const part = slice_make(slice.data, size, first, count, slice.owner);
+
+  slice_retain(part);
+  part
+}
+
+@export("sag_slice_retain")
+extern "C" fn slice_retain(slice: RawSlice) {
+  if !slice.owner.is_null() {
+    unsafe {
+      sag_object_retain(slice.owner as *mut c_void);
+      (*slice.owner).lent += 1;
+    }
+  }
+}
+
+@export("sag_slice_release")
+extern "C" fn slice_release(slice: RawSlice) {
+  if !slice.owner.is_null() {
+    unsafe {
+      (*slice.owner).lent -= 1;
+      sag_object_release(slice.owner as *mut c_void);
+    }
+  }
 }
