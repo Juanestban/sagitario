@@ -144,7 +144,8 @@ of strings and parsing. Counts are atomic by object, as Q784 asks
 ([ADR-0128](adr/0128-counts-by-object.md)), and class instances are in the core: allocation,
 destruction with its stack per thread, weak references, `is` and `reflect`. Strings (creation,
 views, their API and parsing), `StringBuilder` and `CString` followed, then lists and slices, then statics (their lock is the one `std::sys` declares, created on
-first use). Next: threads, tasks and the lifecycle;
+first use), then threads (the core starts its own through `std::sys`). Next: tasks and the
+lifecycle;
 formatting floats and `black_box` stay C until the core has `printf`-free float formatting and
 volatile writes.
 

@@ -1324,6 +1324,18 @@ void sag_thread_run(void *thread);
 void sag_thread_finish(void *thread);
 /* Frees a thread the system could not start, which never ran `body`. */
 void sag_thread_abandon(void *thread);
+/* A thread the core starts itself, for the jobs of `task::spawn_blocking`; panics if the system
+ * cannot start one. Joining it also frees it. */
+void *sag_core_thread_start(sag_fnval body);
+void sag_core_thread_join(void *thread);
+/* The threads of `std::thread` and of the core still running: the leak check is only meaningful
+ * without them. */
+size_t sag_threads_running(void);
+/* Calls the function value at `value`, a `sag_fnval` taking no argument, for `std::core`. */
+static inline void sag_fnval_call(void *value) {
+  sag_fnval *function = (sag_fnval *)value;
+  ((void (*)(sag_object *))function->fn)(function->env);
+}
 
 /* ---- Tasks (docs/spec/12-async.md) ----------------------------------------------------- */
 

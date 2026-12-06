@@ -47,6 +47,9 @@ extern "C" {
   fn sag_static_stage(state: *mut c_void) -> c_int;
   fn sag_static_owner(state: *mut c_void) -> usize;
   fn sag_static_set(state: *mut c_void, stage: c_int, owner: usize);
+  fn sag_fnval_call(value: *mut c_void);
+  // The executor of the calling thread, which ends with it: C until the part of tasks.
+  fn sag_task_shutdown();
 }
 
 /// `std::sync::Ordering::SeqCst`, as `Atomic`'s methods take it (docs/adr/0098-locks-orderings-and-threads.md).
@@ -2603,4 +2606,131 @@ extern "C" fn statics_finish() {
     STATIC_RELEASES = 0;
     STATIC_RELEASES_CAP = 0;
   }
+}
+
+// ---- Threads (docs/adr/0087-atomic-storage-and-std-sync.md, Q571) ---------------------------------
+
+/// `sag_fnval` of the header: a function, called with `env` first, and its environment.
+@repr(C)
+pub struct RawFnval {
+  pub function: *const c_void;
+  pub env: *mut RawObject;
+}
+
+/// A thread of `std::thread` or of the core, which `std::sys` starts and joins with the system's
+/// API. Every thread not yet joined is in the list at `THREADS`, so that a thread nobody joins is
+/// not reported as leaked memory.
+@repr(C)
+pub struct RawThread {
+  pub body: RawFnval;
+  /// The system's thread, for the threads the core starts itself.
+  pub system: usize;
+  pub next: *mut RawThread;
+}
+
+static var THREADS: usize = 0;
+/// A spin lock of the list: it is held for a few instructions.
+static THREADS_LOCK: Atomic<bool> = Atomic::new(false);
+/// The threads still running.
+static THREADS_RUNNING: Atomic<usize> = Atomic::new(0);
+
+fn threads_acquire() {
+  while THREADS_LOCK.swap(true, SEQ_CST) {}
+}
+
+fn threads_release() {
+  THREADS_LOCK.store(false, SEQ_CST);
+}
+
+/// A thread that will run `body`, holding a reference to it.
+@export("sag_thread_prepare")
+extern "C" fn thread_prepare(body: RawFnval) -> *mut RawThread {
+  const thread = object_alloc(mem::size_of<RawThread>()) as *mut RawThread;
+
+  unsafe {
+    sag_object_retain(body.env as *mut c_void);
+    (*thread).body = body;
+    (*thread).system = 0;
+  }
+
+  THREADS_RUNNING.fetch_add(1, SEQ_CST);
+  threads_acquire();
+
+  unsafe {
+    (*thread).next = THREADS as *mut RawThread;
+    THREADS = thread as usize;
+  }
+
+  threads_release();
+  thread
+}
+
+/// What the entry of each thread does: runs its body, then ends what belongs to the thread.
+@export("sag_thread_run")
+extern "C" fn thread_run(thread: *mut RawThread) {
+  drop_own();
+
+  unsafe {
+    sag_fnval_call(&raw mut (*thread).body as *mut c_void);
+    sag_object_release((*thread).body.env as *mut c_void);
+  }
+
+  static_locals_finish();
+  unsafe { sag_task_shutdown(); }
+  drop_free();
+  THREADS_RUNNING.fetch_sub(1, SEQ_CST);
+}
+
+/// Takes a joined thread out of the list and frees it.
+@export("sag_thread_finish")
+extern "C" fn thread_finish(thread: *mut RawThread) {
+  threads_acquire();
+
+  var link = &raw mut THREADS as *mut *mut RawThread;
+
+  while !unsafe { *link }.is_null() {
+    if unsafe { *link } == thread {
+      unsafe { *link = (*thread).next; }
+      break;
+    }
+
+    link = unsafe { &raw mut (**link).next };
+  }
+
+  threads_release();
+  unsafe { free(thread as *mut c_void); }
+}
+
+/// Frees a thread the system could not start, which never ran its body.
+@export("sag_thread_abandon")
+extern "C" fn thread_abandon(thread: *mut RawThread) {
+  unsafe { sag_object_release((*thread).body.env as *mut c_void); }
+  THREADS_RUNNING.fetch_sub(1, SEQ_CST);
+  thread_finish(thread);
+}
+
+@export("sag_core_thread_start")
+extern "C" fn core_thread_start(body: RawFnval) -> *mut RawThread {
+  const thread = thread_prepare(body);
+
+  if let Ok(system) = sys::start_thread(thread as *mut c_void, 0) {
+    unsafe { (*thread).system = system; }
+  } else {
+    const message = ['f', 'a', 'i', 'l', 'e', 'd', ' ', 't', 'o', ' ', 's', 'p', 'a', 'w', 'n', ' ', 'a', ' ', 't', 'h', 'r', 'e', 'a', 'd'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+
+  thread
+}
+
+@export("sag_core_thread_join")
+extern "C" fn core_thread_join(thread: *mut RawThread) {
+  sys::join_thread(unsafe { (*thread).system });
+  thread_finish(thread);
+}
+
+@export("sag_threads_running")
+extern "C" fn threads_running() -> usize {
+  THREADS_RUNNING.load(SEQ_CST)
 }

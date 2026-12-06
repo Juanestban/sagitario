@@ -458,126 +458,9 @@ void sag_task_shutdown(void) {
   sag_timers_cap = 0;
 }
 
-/* ---- Standard library: std::thread ----------------------------------------------------- */
-
-/* Threads still running: the leak check is only meaningful without them. */
-static sag_count sag_threads_running;
+/* ---- Threads: in `std::core` ------------------------------------------------------------- */
 
 #ifdef SAG_THREADS
-/* A thread of `std::thread`, which `std::sys` starts and joins with the system's API
- * (docs/adr/0087-atomic-storage-and-std-sync.md, Q571). Every thread not yet joined is in the
- * list `sag_threads`, so that a thread nobody joins is not reported as leaked memory. */
-typedef struct sag_thread {
-  sag_fnval body;
-  /* The system's thread, for the threads the core starts itself (`sag_core_thread_start`). */
-#ifdef _WIN32
-  void *handle;
-#else
-  pthread_t id;
-#endif
-  struct sag_thread *next;
-} sag_thread;
-
-static sag_thread *sag_threads = NULL;
-static atomic_flag sag_threads_lock = ATOMIC_FLAG_INIT;
-
-static void sag_threads_acquire(void) {
-  while (atomic_flag_test_and_set_explicit(&sag_threads_lock, memory_order_acquire)) {
-  }
-}
-
-static void sag_threads_release(void) {
-  atomic_flag_clear_explicit(&sag_threads_lock, memory_order_release);
-}
-
-
-void *sag_thread_prepare(sag_fnval body) {
-  sag_thread *thread = sag_alloc(sizeof(sag_thread));
-  thread->body = body;
-  sag_fnval_retain(body);
-  sag_count_inc(&sag_threads_running, SAG_SEND_SHARED);
-  sag_threads_acquire();
-  thread->next = sag_threads;
-  sag_threads = thread;
-  sag_threads_release();
-  return thread;
-}
-
-void sag_thread_run(void *pointer) {
-  sag_thread *thread = pointer;
-  sag_drop_own();
-  ((void (*)(sag_object *))thread->body.fn)(thread->body.env);
-  sag_fnval_release(thread->body);
-  sag_static_locals_finish();
-  sag_task_shutdown();
-  sag_drop_free();
-  sag_count_dec(&sag_threads_running, SAG_SEND_SHARED);
-}
-
-void sag_thread_finish(void *pointer) {
-  sag_thread *thread = pointer;
-  sag_threads_acquire();
-  for (sag_thread **link = &sag_threads; *link != NULL; link = &(*link)->next) {
-    if (*link == thread) {
-      *link = thread->next;
-      break;
-    }
-  }
-  sag_threads_release();
-  free(thread);
-}
-
-void sag_thread_abandon(void *pointer) {
-  sag_thread *thread = pointer;
-  sag_fnval_release(thread->body);
-  sag_count_dec(&sag_threads_running, SAG_SEND_SHARED);
-  sag_thread_finish(thread);
-}
-
-#ifdef _WIN32
-extern void *SAG_WINAPI CreateThread(void *attributes, size_t stack_size, unsigned long(SAG_WINAPI *start)(void *), void *parameter, unsigned long flags,
-                                     unsigned long *thread_id);
-extern unsigned long SAG_WINAPI WaitForSingleObject(void *handle, unsigned long milliseconds);
-extern int SAG_WINAPI CloseHandle(void *handle);
-
-static unsigned long SAG_WINAPI sag_core_thread_main(void *thread) {
-  sag_thread_run(thread);
-  return 0;
-}
-#else
-static void *sag_core_thread_main(void *thread) {
-  sag_thread_run(thread);
-  return NULL;
-}
-#endif
-
-/* A thread of the core, for the jobs of `task::spawn_blocking`, which stays C with the executor
- * until S3; panics if the system cannot start one. */
-static void *sag_core_thread_start(sag_fnval body) {
-  sag_thread *thread = sag_thread_prepare(body);
-#ifdef _WIN32
-  thread->handle = CreateThread(NULL, 0, sag_core_thread_main, thread, 0, NULL);
-  bool started = thread->handle != NULL;
-#else
-  bool started = pthread_create(&thread->id, NULL, sag_core_thread_main, thread) == 0;
-#endif
-  if (!started) {
-    sag_panic("failed to spawn a thread");
-  }
-  return thread;
-}
-
-static void sag_core_thread_join(void *pointer) {
-  sag_thread *thread = pointer;
-#ifdef _WIN32
-  WaitForSingleObject(thread->handle, 0xFFFFFFFFul);
-  CloseHandle(thread->handle);
-#else
-  pthread_join(thread->id, NULL);
-#endif
-  sag_thread_finish(thread);
-}
-
 /* ---- Locks of the core ------------------------------------------------------------------- */
 
 #ifdef _WIN32
@@ -590,9 +473,6 @@ extern void SAG_WINAPI WakeAllConditionVariable(void **condition);
 
 #define SAG_WIN_INFINITE 0xFFFFFFFFul
 #endif
-
-/* Its address identifies the running thread. */
-static SAG_THREAD_LOCAL char sag_thread_marker;
 
 /* ---- Tasks across threads (docs/adr/0073-spawn-blocking.md) ----------------------------- */
 
@@ -839,7 +719,6 @@ void sag_callback_enter(const char *name) {
 void sag_rt_init(int argc, char **argv) {
   /* The member of each counter the program uses (docs/adr/0128-counts-by-object.md, Q880). */
   sag_count_init(&sag_live_objects, 0, SAG_SEND_SHARED);
-  sag_count_init(&sag_threads_running, 0, SAG_SEND_SHARED);
   sag_on_main_thread = true;
   sag_drop_own();
   sag_has_main_thread = true;
@@ -859,13 +738,13 @@ int sag_rt_finish(void) {
   /* The main thread's `@thread_local` statics end with it. */
   sag_static_locals_finish();
   bool leak_check = getenv("SAG_LEAK_CHECK") != NULL;
-  if (leak_check && sag_count_get(&sag_threads_running, SAG_SEND_SHARED) == 0) {
+  if (leak_check && sag_threads_running() == 0) {
     sag_statics_finish();
   }
   sag_drop_free();
   /* Objects of threads still running are alive. */
   size_t live = sag_count_get(&sag_live_objects, SAG_SEND_SHARED);
-  if (leak_check && live != 0 && sag_count_get(&sag_threads_running, SAG_SEND_SHARED) == 0) {
+  if (leak_check && live != 0 && sag_threads_running() == 0) {
     fprintf(stderr, "leak check: %zu ARC object(s) still alive at exit\n", live);
     return 102;
   }
