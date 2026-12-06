@@ -109,6 +109,9 @@ The sources say 1.1.0.
 
 ### Changed
 
+- In programs using threads, only `Send` objects (and those of `std::thread`, `std::sync`,
+  `std::task` and `std::sys`) count atomically, as Rust's `Arc`; the rest count plainly, as `Rc`
+  ([ADR-0128](docs/adr/0128-counts-by-object.md)).
 - `TypeId` is made of the names of types with their packages, and `is` and `as` read the class an
   instance points to: both agree across a program and its plugins. Instances are one pointer
   larger ([ADR-0123](docs/adr/0123-plugins.md)).

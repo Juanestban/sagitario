@@ -835,6 +835,25 @@ pub class Resolution {
   }
 
   /// Whether the module at this index of `Package::modules` belongs to the standard library.
+  /// Whether the source `source` is a module of `std` whose objects reach other threads:
+  /// `std::thread`, `std::sync`, `std::task`, or `std::sys`, which declares the classes of their
+  /// threads and locks (docs/adr/0128-counts-by-object.md, Q883).
+  pub fn is_threads_source(self, source: usize) -> bool {
+    for module in self.modules {
+      if module.in_std && module.path.len() == 2 && module.path[0] == "std" {
+        if let Some(found) = module.source {
+          if found == source {
+            const name = module.path[1];
+
+            return name == "thread" || name == "sync" || name == "task" || name == "sys";
+          }
+        }
+      }
+    }
+
+    false
+  }
+
   pub fn is_std_source(self, source: usize) -> bool {
     for module in self.modules {
       if module.in_std {

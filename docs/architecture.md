@@ -318,8 +318,11 @@ runs the executor until the task of `main` finishes.
 Minimal C, embedded in the `sag` binary (`include_str!` in `compiler/src/driver/mod.sag`) and
 compiled with every program:
 
-- ARC object header and retain/release, through `sag_count`: atomic when the program uses
-  `std::thread` (`SAG_THREADS`, [ADR-0045](adr/0045-threads-and-send.md)), plain otherwise,
+- ARC object header and retain/release, through `sag_count`, a union atomic or plain by object:
+  in a program using threads (`SAG_THREADS`), `Send` objects and those of `std::thread`,
+  `std::sync`, `std::task` and `std::sys` count atomically, the rest plainly, as Rust's `Arc` and
+  `Rc`; the header's `sag_object` keeps the kind (`shared`), and strings and `CString` are always
+  atomic there ([ADR-0128](adr/0128-counts-by-object.md)),
 - threads for `std::thread` (`sag_thread_start`, `sag_thread_join`: pthreads or Windows'
   `CreateThread`); the stack of objects being destroyed is per thread, and the first thread to
   panic ends the program,

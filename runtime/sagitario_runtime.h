@@ -47,21 +47,88 @@ _Noreturn void sag_panic_at(const char *message, const char *file, int line);
                                         SAG_MEMORY_ORDER(failure))
 #define sag_atomic_thread_fence(order) atomic_thread_fence(SAG_MEMORY_ORDER(order))
 
-/* A program using `std::thread` is compiled with SAG_THREADS: its reference counts are atomic,
- * since objects reachable from `Send` values are shared between threads (ADR-0045). Other
- * programs keep plain counts. */
+/* A reference count, atomic or plain by object (docs/adr/0128-counts-by-object.md): an object
+ * uses `shared`, initialized with `atomic_init`, or `plain`, for its whole life (Q880). */
+typedef union sag_count {
+  size_t plain;
+  atomic_size_t shared;
+} sag_count;
+
+/* A program using threads is compiled with SAG_THREADS: strings and `CString`, always `Send`,
+ * count atomically there (Q881). Without it every count is plain and the kind is ignored. */
 #ifdef SAG_THREADS
-typedef atomic_size_t sag_count;
-/* Inline, so a count costs no call: the C compiler sees through it and keeps the values around
- * it in registers. The release ordering publishes a thread's writes to an object; the acquire
- * ordering lets the thread that drops it see the writes of every other one. */
-#define SAG_COUNT_INC(count) ((void)atomic_fetch_add_explicit((count), 1, memory_order_relaxed))
-#define SAG_COUNT_DEC(count) (atomic_fetch_sub_explicit((count), 1, memory_order_acq_rel) - 1)
+#define SAG_SEND_SHARED true
+#define SAG_THREAD_LOCAL _Thread_local
 #else
-typedef size_t sag_count;
-#define SAG_COUNT_INC(count) ((void)++*(count))
-#define SAG_COUNT_DEC(count) (--*(count))
+#define SAG_SEND_SHARED false
+#define SAG_THREAD_LOCAL
 #endif
+
+static inline void sag_count_init(sag_count *count, size_t value, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    atomic_init(&count->shared, value);
+    return;
+  }
+#endif
+  (void)shared;
+  count->plain = value;
+}
+
+static inline void sag_count_inc(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    atomic_fetch_add_explicit(&count->shared, 1, memory_order_relaxed);
+    return;
+  }
+#endif
+  (void)shared;
+  count->plain++;
+}
+
+/* The new count. The release ordering publishes this thread's writes to the object; the acquire
+ * ordering lets the thread that drops it see the writes of every other one. */
+static inline size_t sag_count_dec(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    return atomic_fetch_sub_explicit(&count->shared, 1, memory_order_acq_rel) - 1;
+  }
+#endif
+  (void)shared;
+  return --count->plain;
+}
+
+static inline size_t sag_count_get(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    return atomic_load_explicit(&count->shared, memory_order_acquire);
+  }
+#endif
+  (void)shared;
+  return count->plain;
+}
+
+/* Adds one unless the count is zero: a weak reference upgraded while another thread drops the
+ * last strong one. */
+static inline bool sag_count_inc_nonzero(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    size_t value = atomic_load_explicit(&count->shared, memory_order_relaxed);
+    while (value != 0) {
+      if (atomic_compare_exchange_weak_explicit(&count->shared, &value, value + 1, memory_order_acquire, memory_order_relaxed)) {
+        return true;
+      }
+    }
+    return false;
+  }
+#endif
+  (void)shared;
+  if (count->plain == 0) {
+    return false;
+  }
+  count->plain++;
+  return true;
+}
 
 /* ---- Strings (ARC) --------------------------------------------------------------------- */
 
@@ -258,6 +325,8 @@ typedef struct sag_class {
 typedef struct sag_object {
   sag_count strong;
   sag_count weak;
+  /* Whether its counts are atomic (docs/adr/0128-counts-by-object.md, Q881). */
+  bool shared;
   void (*drop)(struct sag_object *object);
   const sag_method *vtable;
   /* NULL for the objects that are not class instances: lists, closures, boxes. */
@@ -266,8 +335,8 @@ typedef struct sag_object {
 
 /* Allocates `size` bytes for an object; panics when out of memory. */
 void *sag_object_alloc(size_t size);
-/* Gives a new object one reference, its drop function and its vtable. */
-void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable, const sag_class *class_info);
+/* Gives a new object one reference, its drop function and its vtable, and the kind of its counts. */
+void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable, const sag_class *class_info, bool shared);
 /* Whether `object`, an instance, is of the class whose `TypeId` is `id` or of a subclass. */
 bool sag_class_is(const sag_object *object, uint64_t id);
 /* `reflect::class_of` and `reflect::fields` of an instance: its class, and its fields, those of
@@ -296,12 +365,13 @@ void sag_object_drop_end(sag_object *object, bool dropping);
 
 static inline void sag_object_retain(void *object) {
   if (object != NULL) {
-    SAG_COUNT_INC(&((sag_object *)object)->strong);
+    sag_object *header = (sag_object *)object;
+    sag_count_inc(&header->strong, header->shared);
   }
 }
 
 static inline void sag_object_release(void *object) {
-  if (object != NULL && SAG_COUNT_DEC(&((sag_object *)object)->strong) == 0) {
+  if (object != NULL && sag_count_dec(&((sag_object *)object)->strong, ((sag_object *)object)->shared) == 0) {
     sag_object_destroy((sag_object *)object);
   }
 }

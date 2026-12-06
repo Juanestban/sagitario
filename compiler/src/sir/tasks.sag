@@ -63,6 +63,7 @@ pub fn lower_async(id: u32, decl: FnDecl, sig: FnSig, locals: List<Type>, subst:
   }
 
   lowering.registry.envs.push(copy_types(env_types));
+  lowering.registry.env_sources.push(id);
 
   const env = lowering.registry.envs.len() - 1;
   const body = resume_function(lowering, id, decl, param_count, locals, subst, env, task, result_ty)?;

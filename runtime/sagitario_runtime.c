@@ -22,59 +22,7 @@
 #endif
 #endif
 
-/* ---- Reference counts and thread-local state ------------------------------------------- */
-
-#ifdef SAG_THREADS
-#define SAG_THREAD_LOCAL _Thread_local
-
-static void sag_count_init(sag_count *count, size_t value) {
-  atomic_init(count, value);
-}
-static void sag_count_inc(sag_count *count) {
-  atomic_fetch_add_explicit(count, 1, memory_order_relaxed);
-}
-/* The new count. The release ordering publishes this thread's writes to the object; the acquire
- * ordering lets the thread that drops it see the writes of every other one. */
-static size_t sag_count_dec(sag_count *count) {
-  return atomic_fetch_sub_explicit(count, 1, memory_order_acq_rel) - 1;
-}
-static size_t sag_count_get(sag_count *count) {
-  return atomic_load_explicit(count, memory_order_acquire);
-}
-/* Adds one unless the count is zero: a weak reference upgraded while another thread drops the
- * last strong one. */
-static bool sag_count_inc_nonzero(sag_count *count) {
-  size_t value = atomic_load_explicit(count, memory_order_relaxed);
-  while (value != 0) {
-    if (atomic_compare_exchange_weak_explicit(count, &value, value + 1, memory_order_acquire, memory_order_relaxed)) {
-      return true;
-    }
-  }
-  return false;
-}
-#else
-#define SAG_THREAD_LOCAL
-
-static void sag_count_init(sag_count *count, size_t value) {
-  *count = value;
-}
-static void sag_count_inc(sag_count *count) {
-  (*count)++;
-}
-static size_t sag_count_dec(sag_count *count) {
-  return --*count;
-}
-static size_t sag_count_get(sag_count *count) {
-  return *count;
-}
-static bool sag_count_inc_nonzero(sag_count *count) {
-  if (*count == 0) {
-    return false;
-  }
-  (*count)++;
-  return true;
-}
-#endif
+/* ---- Reference counts and thread-local state: in the header -------------------------------- */
 
 /* ---- Panics ---------------------------------------------------------------------------- */
 
@@ -106,14 +54,14 @@ sag_string sag_string_empty(void) {
 
 void sag_string_retain(sag_string s) {
   if (s.buf != NULL) {
-    sag_count_inc(&s.buf->refcount);
+    sag_count_inc(&s.buf->refcount, SAG_SEND_SHARED);
   }
 }
 
 void sag_string_release(sag_string s) {
-  if (s.buf != NULL && sag_count_dec(&s.buf->refcount) == 0) {
+  if (s.buf != NULL && sag_count_dec(&s.buf->refcount, SAG_SEND_SHARED) == 0) {
     free(s.buf);
-    sag_count_dec(&sag_live_objects);
+    sag_count_dec(&sag_live_objects, SAG_SEND_SHARED);
   }
 }
 
@@ -365,12 +313,12 @@ sag_string sag_sb_finish(sag_sb *sb) {
     return sag_string_empty();
   }
   sag_string_buf *buf = sag_alloc(sizeof(sag_string_buf) + sb->len);
-  sag_count_init(&buf->refcount, 1);
+  sag_count_init(&buf->refcount, 1, SAG_SEND_SHARED);
   buf->len = sb->len;
   memcpy(buf->bytes, sb->data, sb->len);
   free(sb->data);
   sag_sb_init(sb);
-  sag_count_inc(&sag_live_objects);
+  sag_count_inc(&sag_live_objects, SAG_SEND_SHARED);
 
   sag_string s;
   s.ptr = buf->bytes;
@@ -635,23 +583,23 @@ struct sag_builder_obj {
 
 sag_builder sag_builder_new(void) {
   sag_builder builder = sag_alloc(sizeof(struct sag_builder_obj));
-  sag_count_init(&builder->refcount, 1);
+  sag_count_init(&builder->refcount, 1, false);
   sag_sb_init(&builder->sb);
-  sag_count_inc(&sag_live_objects);
+  sag_count_inc(&sag_live_objects, SAG_SEND_SHARED);
   return builder;
 }
 
 void sag_builder_retain(sag_builder builder) {
   if (builder != NULL) {
-    sag_count_inc(&builder->refcount);
+    sag_count_inc(&builder->refcount, false);
   }
 }
 
 void sag_builder_release(sag_builder builder) {
-  if (builder != NULL && sag_count_dec(&builder->refcount) == 0) {
+  if (builder != NULL && sag_count_dec(&builder->refcount, false) == 0) {
     free(builder->sb.data);
     free(builder);
-    sag_count_dec(&sag_live_objects);
+    sag_count_dec(&sag_live_objects, SAG_SEND_SHARED);
   }
 }
 
@@ -783,13 +731,14 @@ void *sag_object_alloc(size_t size) {
   return sag_alloc(size);
 }
 
-void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable, const sag_class *class_info) {
-  sag_count_init(&object->strong, 1);
-  sag_count_init(&object->weak, 1);
+void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable, const sag_class *class_info, bool shared) {
+  object->shared = shared;
+  sag_count_init(&object->strong, 1, shared);
+  sag_count_init(&object->weak, 1, shared);
   object->drop = drop;
   object->vtable = vtable;
   object->class_info = class_info;
-  sag_count_inc(&sag_live_objects);
+  sag_count_inc(&sag_live_objects, SAG_SEND_SHARED);
 }
 
 static size_t sag_class_field_count(const sag_class *class_info) {
@@ -896,17 +845,17 @@ static void sag_drop_push(sag_object *object) {
 bool sag_object_drop_begin(sag_object *object) {
   bool dropping = sag_dropping;
 
-  sag_count_init(&object->strong, 1);
+  sag_count_init(&object->strong, 1, object->shared);
   sag_dropping = false;
   return dropping;
 }
 
 void sag_object_drop_end(sag_object *object, bool dropping) {
   sag_dropping = dropping;
-  if (sag_count_get(&object->strong) != 1) {
+  if (sag_count_get(&object->strong, object->shared) != 1) {
     sag_panic("drop kept a reference to its instance");
   }
-  sag_count_init(&object->strong, 0);
+  sag_count_init(&object->strong, 0, object->shared);
 }
 
 void sag_object_destroy(sag_object *object) {
@@ -934,14 +883,14 @@ void sag_object_destroy(sag_object *object) {
 
 static void sag_object_weak_retain(sag_object *object) {
   if (object != NULL) {
-    sag_count_inc(&object->weak);
+    sag_count_inc(&object->weak, object->shared);
   }
 }
 
 void sag_object_weak_release(sag_object *object) {
-  if (object != NULL && sag_count_dec(&object->weak) == 0) {
+  if (object != NULL && sag_count_dec(&object->weak, object->shared) == 0) {
     free(object);
-    sag_count_dec(&sag_live_objects);
+    sag_count_dec(&sag_live_objects, SAG_SEND_SHARED);
   }
 }
 
@@ -952,7 +901,7 @@ void sag_object_weak_set(sag_object **slot, sag_object *object) {
 }
 
 sag_object *sag_object_upgrade(sag_object *object) {
-  return object != NULL && sag_count_inc_nonzero(&object->strong) ? object : NULL;
+  return object != NULL && sag_count_inc_nonzero(&object->strong, object->shared) ? object : NULL;
 }
 
 /* ---- Lists ------------------------------------------------------------------------------- */
@@ -1000,7 +949,7 @@ sag_object *sag_list_new(size_t size, void (*release)(void *element)) {
   list->data = NULL;
   list->release = release;
   list->lent = 0;
-  sag_object_init(&list->header, sag_list_drop, NULL, NULL);
+  sag_object_init(&list->header, sag_list_drop, NULL, NULL, false);
   return &list->header;
 }
 
@@ -1212,12 +1161,12 @@ bool sag_cstring_new(sag_string text, sag_cstring *out, sag_string *error) {
     sag_panic("capacity overflow");
   }
   sag_cstring c = sag_alloc(sizeof(struct sag_cstring_obj) + text.len + 1);
-  sag_count_init(&c->refcount, 1);
+  sag_count_init(&c->refcount, 1, SAG_SEND_SHARED);
   if (text.len > 0) {
     memcpy(c->bytes, text.ptr, text.len);
   }
   c->bytes[text.len] = '\0';
-  sag_count_inc(&sag_live_objects);
+  sag_count_inc(&sag_live_objects, SAG_SEND_SHARED);
   *out = c;
   *error = sag_string_empty();
   return true;
@@ -1225,14 +1174,14 @@ bool sag_cstring_new(sag_string text, sag_cstring *out, sag_string *error) {
 
 void sag_cstring_retain(sag_cstring c) {
   if (c != NULL) {
-    sag_count_inc(&c->refcount);
+    sag_count_inc(&c->refcount, SAG_SEND_SHARED);
   }
 }
 
 void sag_cstring_release(sag_cstring c) {
-  if (c != NULL && sag_count_dec(&c->refcount) == 0) {
+  if (c != NULL && sag_count_dec(&c->refcount, SAG_SEND_SHARED) == 0) {
     free(c);
-    sag_count_dec(&sag_live_objects);
+    sag_count_dec(&sag_live_objects, SAG_SEND_SHARED);
   }
 }
 
@@ -1544,7 +1493,7 @@ void *sag_thread_prepare(sag_fnval body) {
   sag_thread *thread = sag_alloc(sizeof(sag_thread));
   thread->body = body;
   sag_fnval_retain(body);
-  sag_count_inc(&sag_threads_running);
+  sag_count_inc(&sag_threads_running, SAG_SEND_SHARED);
   sag_threads_acquire();
   thread->next = sag_threads;
   sag_threads = thread;
@@ -1560,7 +1509,7 @@ void sag_thread_run(void *pointer) {
   sag_static_locals_finish();
   sag_task_shutdown();
   sag_drop_free();
-  sag_count_dec(&sag_threads_running);
+  sag_count_dec(&sag_threads_running, SAG_SEND_SHARED);
 }
 
 void sag_thread_finish(void *pointer) {
@@ -1579,7 +1528,7 @@ void sag_thread_finish(void *pointer) {
 void sag_thread_abandon(void *pointer) {
   sag_thread *thread = pointer;
   sag_fnval_release(thread->body);
-  sag_count_dec(&sag_threads_running);
+  sag_count_dec(&sag_threads_running, SAG_SEND_SHARED);
   sag_thread_finish(thread);
 }
 
@@ -1725,7 +1674,7 @@ static sag_task_inbox *sag_task_inbox_get(void) {
     sag_panic("failed to create the inbox of the executor");
   }
 #endif
-  sag_object_init(&inbox->header, sag_task_inbox_drop, NULL, NULL);
+  sag_object_init(&inbox->header, sag_task_inbox_drop, NULL, NULL, SAG_SEND_SHARED);
   sag_inbox = inbox;
   return inbox;
 }
@@ -1774,7 +1723,7 @@ void sag_task_spawn_blocking(sag_fnval body, sag_fnval done) {
   sag_fnval_retain(body);
   sag_fnval_retain(done);
   sag_object_retain(&inbox->header);
-  sag_object_init(&job->header, sag_task_job_drop, NULL, NULL);
+  sag_object_init(&job->header, sag_task_job_drop, NULL, NULL, SAG_SEND_SHARED);
   sag_fnval run;
   run.fn = (sag_method)sag_task_job_run;
   run.env = &job->header;
@@ -2041,6 +1990,9 @@ void sag_callback_enter(const char *name) {
 }
 
 void sag_rt_init(int argc, char **argv) {
+  /* The member of each counter the program uses (docs/adr/0128-counts-by-object.md, Q880). */
+  sag_count_init(&sag_live_objects, 0, SAG_SEND_SHARED);
+  sag_count_init(&sag_threads_running, 0, SAG_SEND_SHARED);
   sag_on_main_thread = true;
   sag_drop_owned = true;
   sag_has_main_thread = true;
@@ -2060,13 +2012,13 @@ int sag_rt_finish(void) {
   /* The main thread's `@thread_local` statics end with it. */
   sag_static_locals_finish();
   bool leak_check = getenv("SAG_LEAK_CHECK") != NULL;
-  if (leak_check && sag_count_get(&sag_threads_running) == 0) {
+  if (leak_check && sag_count_get(&sag_threads_running, SAG_SEND_SHARED) == 0) {
     sag_statics_finish();
   }
   sag_drop_free();
   /* Objects of threads still running are alive. */
-  size_t live = sag_count_get(&sag_live_objects);
-  if (leak_check && live != 0 && sag_count_get(&sag_threads_running) == 0) {
+  size_t live = sag_count_get(&sag_live_objects, SAG_SEND_SHARED);
+  if (leak_check && live != 0 && sag_count_get(&sag_threads_running, SAG_SEND_SHARED) == 0) {
     fprintf(stderr, "leak check: %zu ARC object(s) still alive at exit\n", live);
     return 102;
   }

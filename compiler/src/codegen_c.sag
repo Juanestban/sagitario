@@ -83,6 +83,8 @@ pub fn generate(program: Program) -> GeneratedC {
     threads = true;
   }
 
+  generator.threads = threads;
+
   // The others run on the program's thread, which they check while the counts are plain.
   if !threads {
     generator.thread_checks = program.thread_checks;
@@ -445,6 +447,12 @@ class Generator {
   /// The functions that check the thread C calls them on: none when the counts are atomic
   /// (docs/adr/0122-callbacks-protected-simd-and-packages.md).
   pub var thread_checks: List<u32>;
+  /// Whether the program uses threads, where `Send` objects count atomically
+  /// (docs/adr/0128-counts-by-object.md).
+  pub var threads: bool;
+  prv const shared_classes: List<bool>;
+  prv const shared_envs: List<bool>;
+  prv const shared_boxes: List<bool>;
   /// Every array, `Option`, `Result` and generic struct or enum type used by the program.
   pub const instances: List<Type>;
   pub const instance_keys: Map<String, usize>;
@@ -513,7 +521,11 @@ class Generator {
 
   pub fn new(self, program: Program) {
     self.layouts = program.layouts;
+    self.shared_classes = program.shared_classes;
+    self.shared_envs = program.shared_envs;
+    self.shared_boxes = program.shared_boxes;
     self.thread_checks = new List();
+    self.threads = false;
     self.instances = new List();
     self.instance_keys = new Map<String, usize>();
     self.out = new StringBuilder();
@@ -1071,7 +1083,7 @@ class Generator {
 
           self.out.append(`static sag_dyn sag_todyn_${index}(` + value_ty + " value) {\n");
           self.out.append(`  sag_b${box_index} *box = sag_object_alloc(sizeof(sag_b${box_index}));\n  box->value = value;\n` + retain);
-          self.out.append(`  sag_object_init((sag_object *)box, sag_drop_b${box_index}, NULL, NULL);\n`);
+          self.out.append(`  sag_object_init((sag_object *)box, sag_drop_b${box_index}, NULL, NULL, ${self.shared(self.shared_boxes, box_index)});\n`);
           self.out.append(`  return (sag_dyn){(sag_object *)box, &sag_it_${index}};\n}\n`);
         }
         None => {
@@ -1332,7 +1344,7 @@ class Generator {
     self.out.append(`static sag_object *sag_new_c${index}(void) {\n`);
     self.out.append("  " + name + " *value = sag_object_alloc(sizeof(" + name + "));\n");
     self.out.append("  *value = (" + name + "){0};\n");
-    self.out.append("  sag_object_init((sag_object *)value, " + destroy + ", " + vtable + `, &sag_class_c${index});\n`);
+    self.out.append("  sag_object_init((sag_object *)value, " + destroy + ", " + vtable + `, &sag_class_c${index}, ${self.shared(self.shared_classes, index)});\n`);
     self.out.append("  return (sag_object *)value;\n}\n");
   }
 
@@ -2596,6 +2608,12 @@ class Generator {
     }
   }
 
+  /// `true` when the object at `index` of `kinds` counts atomically: it is shared and the program
+  /// uses threads (docs/adr/0128-counts-by-object.md, Q883).
+  prv fn shared(self, kinds: List<bool>, index: usize) -> String {
+    if self.threads && kinds.get(index).unwrap_or(true) { "true" } else { "false" }
+  }
+
   /// Exported functions and those C calls back are called from the FFI translation unit; the others
   /// stay private.
   pub fn linkage(self, id: u32, function: Function) -> String {
@@ -3740,7 +3758,7 @@ class Generator {
           index += 1;
         }
 
-        self.line(`sag_object_init((sag_object *)sag_closure, sag_drop_env${env_index}, NULL, NULL);`);
+        self.line(`sag_object_init((sag_object *)sag_closure, sag_drop_env${env_index}, NULL, NULL, ${self.shared(self.shared_envs, env_index)});`);
         self.line(dest + " = (sag_fnval){(sag_method)" + fn_name(function) + ", (sag_object *)sag_closure};");
         self.indent -= 1;
         self.line("}");

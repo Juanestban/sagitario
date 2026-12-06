@@ -36,6 +36,11 @@ pub struct Program {
   pub classes: List<ClassInstance>;
   /// The types captured by each closure environment `sag_envN`.
   pub envs: List<List<Type>>;
+  /// Whether the counts of each class instance, environment and box are atomic in a program
+  /// using threads (docs/adr/0128-counts-by-object.md, Q883).
+  pub shared_classes: List<bool>;
+  pub shared_envs: List<bool>;
+  pub shared_boxes: List<bool>;
   /// The named functions used as values, which get a wrapper taking an environment.
   pub wrapped: List<u32>;
   /// `main`; a library has none.
@@ -979,6 +984,8 @@ pub class Registry {
   pub var endless: bool;
   pub var lambdas: List<LambdaFunction>;
   pub var envs: List<List<Type>>;
+  /// The function whose code creates each environment.
+  pub var env_sources: List<u32>;
   pub var wrapped: List<u32>;
   /// For `async fn main`, the function the C `main` calls instead.
   pub var async_main: Option<u32>;
@@ -1012,6 +1019,7 @@ pub class Registry {
     self.endless = false;
     self.lambdas = new List();
     self.envs = new List();
+    self.env_sources = new List();
     self.wrapped = new List();
     self.async_main = None;
     self.debug_types = new List();
@@ -1361,11 +1369,64 @@ pub fn lower(package: Package, resolution: Resolution, typed: TypedModule, sourc
     }
   }
 
+  // The kinds of counts (docs/adr/0128-counts-by-object.md, Q883).
+  const shared_classes: List<bool> = new List();
+  const shared_envs: List<bool> = new List();
+  const shared_boxes: List<bool> = new List();
+
+  // The prelude's `Task`, which `std::task` completes from its threads.
+  const task_class = match resolution.prelude_type("Task") {
+    Some(TypeItem::Class(id)) => Some(id),
+    _ => None,
+  };
+
+  for instance in registry.classes {
+    var declared_in_threads = match resolution.classes.get(instance.class_ref.id as usize) {
+      Some(info) => resolution.is_threads_source(info.module),
+      None => false,
+    };
+
+    if let Some(id) = task_class {
+      if id == instance.class_ref.id {
+        declared_in_threads = true;
+      }
+    }
+
+    shared_classes.push(declared_in_threads || typed.not_send_reason(types::of(TypeKind::Class(instance.class_ref))).is_none());
+  }
+
+  for index in 0..registry.envs.len() {
+    var send = true;
+
+    for ty in registry.envs[index] {
+      if typed.not_send_reason(ty).is_some() {
+        send = false;
+      }
+    }
+
+    const written_in_threads = match registry.env_sources.get(index) {
+      Some(source) => match resolution.functions.get(source as usize) {
+        Some(info) => resolution.is_threads_source(info.module),
+        None => false,
+      },
+      None => false,
+    };
+
+    shared_envs.push(send || written_in_threads);
+  }
+
+  for ty in registry.boxes {
+    shared_boxes.push(typed.not_send_reason(ty).is_none());
+  }
+
   Ok(Program {
     functions: functions,
     layouts: layouts,
     classes: registry.classes,
     envs: registry.envs,
+    shared_classes: shared_classes,
+    shared_envs: shared_envs,
+    shared_boxes: shared_boxes,
     wrapped: registry.wrapped,
     entry: if registry.async_main.is_some() { registry.async_main } else { entry },
     source_paths: source_paths,

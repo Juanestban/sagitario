@@ -140,7 +140,9 @@ with static atomics for `std`); the debug form and printing. From `CString` on, 
 what neither creates nor counts objects, and the rest waits for reference counts
 ([ADR-0127](adr/0127-the-order-of-the-core.md)): moved from `CString` and strings, the null
 pointer panic, UTF-8 decoding and validation, comparisons, searches and `to_digit`. Next: the rest
-of strings and parsing.
+of strings and parsing. Counts are atomic by object, as Q784 asks
+([ADR-0128](adr/0128-counts-by-object.md)); next, moving class instances and what creates objects
+to the core.
 
 **Acceptance:** the runtime is Sagitario code. What stays C is the generated code and the system's C
 library; anything else is listed in S3's record with its reason.

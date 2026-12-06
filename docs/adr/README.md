@@ -135,6 +135,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0125](0125-struct-patterns.md) | Struct patterns | Accepted |
 | [0126](0126-atomic-statics-and-panics-in-the-core.md) | Atomic statics, and panics in the core | Accepted |
 | [0127](0127-the-order-of-the-core.md) | The order of the core's parts | Accepted |
+| [0128](0128-counts-by-object.md) | Reference counts chosen by object | Accepted |
 
 ## Template
 
