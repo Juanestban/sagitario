@@ -375,6 +375,17 @@ static inline void sag_object_release(void *object) {
     sag_object_destroy((sag_object *)object);
   }
 }
+/* Runs the drop function of `object`, with the type C gives it, for `std::core`. */
+static inline void sag_object_run_drop(void *object) {
+  ((sag_object *)object)->drop((sag_object *)object);
+}
+/* The stack of objects being destroyed, per thread: `sag_drop_own` marks a thread the runtime
+ * started, which calls `sag_drop_free` when it ends. */
+void sag_drop_own(void);
+void sag_drop_free(void);
+/* The count of live objects, for the leak check. */
+void sag_live_object_added(void);
+void sag_live_object_removed(void);
 /* Weak references: they keep the memory of an object, not the object, alive. */
 void sag_object_weak_release(sag_object *object);
 /* Makes `*slot` refer weakly to `object` (or NULL), dropping its previous weak reference. */

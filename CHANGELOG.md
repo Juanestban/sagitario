@@ -141,7 +141,8 @@ The sources say 1.1.0.
   ([ADR-0110](docs/adr/0110-the-core-in-sagitario.md)), and so are panics, which a static
   `Atomic` of `std` orders between threads
   ([ADR-0126](docs/adr/0126-atomic-statics-and-panics-in-the-core.md)), the debug form of values
-  (`{:?}`) and printing, and the functions of strings that create no object
+  (`{:?}`) and printing, class instances (their creation, destruction, weak references and
+  `reflect`), and the functions of strings that create no object
   ([ADR-0127](docs/adr/0127-the-order-of-the-core.md)). Every program includes
   `<stdatomic.h>`; with `cl`, `sag` and the bootstrap pass `/experimental:c11atomics`.
 

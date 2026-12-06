@@ -23,6 +23,19 @@ extern "C" {
   // `sag_sb *` as `builder` and `const char *` as `bytes`.
   fn sag_sb_push_bytes(builder: *mut c_void, bytes: *const c_void, len: usize);
   fn sag_sb_push_char(builder: *mut c_void, c: u32);
+  fn malloc(size: usize) -> *mut c_void;
+  // The header's counts, atomic or plain by object (docs/adr/0128-counts-by-object.md): `count` is
+  // a `sag_count *`.
+  fn sag_count_init(count: *mut c_void, value: usize, shared: bool);
+  fn sag_count_inc(count: *mut c_void, shared: bool);
+  fn sag_count_dec(count: *mut c_void, shared: bool) -> usize;
+  fn sag_count_get(count: *mut c_void, shared: bool) -> usize;
+  fn sag_count_inc_nonzero(count: *mut c_void, shared: bool) -> bool;
+  // The runtime's count of live objects, for the leak check, until the lifecycle moves here.
+  fn sag_live_object_added();
+  fn sag_live_object_removed();
+  // Calls the object's `drop`, through its C type.
+  fn sag_object_run_drop(object: *mut c_void);
 }
 
 /// `std::sync::Ordering::SeqCst`, as `Atomic`'s methods take it (docs/adr/0098-locks-orderings-and-threads.md).
@@ -653,4 +666,350 @@ extern "C" fn char_to_digit_at(c: u32, radix: u32, file: *const c_char, line: c_
   }
 
   if digit < radix { digit } else { u32::MAX }
+}
+
+// ---- Class instances ----------------------------------------------------------------------------
+
+/// The header of every object: `sag_object` of the runtime's header (Q789). Its counts are
+/// `sag_count`s, changed only through the header's functions.
+@repr(C)
+pub struct RawObject {
+  pub strong_count: usize;
+  pub weak_count: usize;
+  pub shared: bool;
+  pub drop: extern "C" fn(*mut RawObject);
+  pub vtable: *const c_void;
+  pub class_info: *const RawClass;
+}
+
+/// `sag_field_info`: a field of a class, for `reflect`.
+@repr(C)
+pub struct RawField {
+  pub name: *const c_char;
+  pub owner: u64;
+  pub type_id: u64;
+  pub type_name: *const c_char;
+  pub writable: bool;
+  pub get: extern "C" fn(*mut c_void, u64, *mut c_void) -> bool;
+  pub set: extern "C" fn(*mut c_void, u64, *mut c_void) -> bool;
+}
+
+/// `sag_class`: a class, its parent and its own fields.
+@repr(C)
+pub struct RawClass {
+  pub id: u64;
+  pub parent: *const RawClass;
+  pub name: *const c_char;
+  pub field_count: usize;
+  pub fields: *const RawField;
+}
+
+fn out_of_memory() {
+  const message = ['o', 'u', 't', ' ', 'o', 'f', ' ', 'm', 'e', 'm', 'o', 'r', 'y'];
+
+  panic_ascii(message.as_ptr(), message.len());
+}
+
+/// `size` bytes from `malloc`; panics when out of memory.
+@export("sag_object_alloc")
+extern "C" fn object_alloc(size: usize) -> *mut c_void {
+  const memory = unsafe { malloc(size) };
+
+  if memory.is_null() {
+    out_of_memory();
+  }
+
+  memory
+}
+
+fn strong_of(object: *mut RawObject) -> *mut c_void {
+  unsafe { &raw mut (*object).strong_count as *mut c_void }
+}
+
+fn weak_of(object: *mut RawObject) -> *mut c_void {
+  unsafe { &raw mut (*object).weak_count as *mut c_void }
+}
+
+fn is_shared(object: *mut RawObject) -> bool {
+  unsafe { (*object).shared }
+}
+
+/// Gives a new object one reference, its drop function, its vtable and class, and the kind of its
+/// counts.
+@export("sag_object_init")
+extern "C" fn object_init(object: *mut RawObject, drop: extern "C" fn(*mut RawObject), vtable: *const c_void, class_info: *const RawClass, shared: bool) {
+  unsafe {
+    (*object).shared = shared;
+    sag_count_init(strong_of(object), 1, shared);
+    sag_count_init(weak_of(object), 1, shared);
+    (*object).drop = drop;
+    (*object).vtable = vtable;
+    (*object).class_info = class_info;
+    sag_live_object_added();
+  }
+}
+
+/// The fields of `class_info` and its parents.
+fn class_field_count(class_info: *const RawClass) -> usize {
+  var count = 0usize;
+  var current = class_info;
+
+  while !current.is_null() {
+    count += unsafe { (*current).field_count };
+    current = unsafe { (*current).parent };
+  }
+
+  count
+}
+
+/// Field `index` of `class_info`, counting those of its parents first.
+fn class_field(class_info: *const RawClass, index: usize) -> *const RawField {
+  const inherited = class_field_count(unsafe { (*class_info).parent });
+
+  if index < inherited {
+    return class_field(unsafe { (*class_info).parent }, index);
+  }
+
+  unsafe { (*class_info).fields.add(index - inherited) }
+}
+
+fn class_of(object: *mut c_void) -> *const RawClass {
+  unsafe { (*(object as *mut RawObject)).class_info }
+}
+
+fn reflect_field(object: *mut c_void, index: usize) -> *const RawField {
+  const class_info = class_of(object);
+
+  if class_info.is_null() || index >= class_field_count(class_info) {
+    const message = ['r', 'e', 'f', 'l', 'e', 'c', 't', ':', ' ', 'a', ' ', 'f', 'i', 'e', 'l', 'd', ' ', 'o', 'u', 't', 's', 'i', 'd', 'e', ' ', 't', 'h', 'e', ' ', 'c', 'l', 'a', 's', 's', ' ', 'o', 'f', ' ', 't', 'h', 'e', ' ', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+
+  class_field(class_info, index)
+}
+
+@export("sag_reflect_class_id")
+extern "C" fn reflect_class_id(object: *mut c_void) -> u64 {
+  unsafe { (*class_of(object)).id }
+}
+
+@export("sag_reflect_class_name")
+extern "C" fn reflect_class_name(object: *mut c_void) -> *const c_char {
+  unsafe { (*class_of(object)).name }
+}
+
+@export("sag_reflect_field_count")
+extern "C" fn reflect_field_count(object: *mut c_void) -> usize {
+  class_field_count(class_of(object))
+}
+
+@export("sag_reflect_field_name")
+extern "C" fn reflect_field_name(object: *mut c_void, index: usize) -> *const c_char {
+  unsafe { (*reflect_field(object, index)).name }
+}
+
+@export("sag_reflect_field_owner")
+extern "C" fn reflect_field_owner(object: *mut c_void, index: usize) -> u64 {
+  unsafe { (*reflect_field(object, index)).owner }
+}
+
+@export("sag_reflect_field_type")
+extern "C" fn reflect_field_type(object: *mut c_void, index: usize) -> u64 {
+  unsafe { (*reflect_field(object, index)).type_id }
+}
+
+@export("sag_reflect_field_type_name")
+extern "C" fn reflect_field_type_name(object: *mut c_void, index: usize) -> *const c_char {
+  unsafe { (*reflect_field(object, index)).type_name }
+}
+
+@export("sag_reflect_field_writable")
+extern "C" fn reflect_field_writable(object: *mut c_void, index: usize) -> bool {
+  unsafe { (*reflect_field(object, index)).writable }
+}
+
+@export("sag_reflect_field_getter")
+extern "C" fn reflect_field_getter(object: *mut c_void, index: usize) -> extern "C" fn(*mut c_void, u64, *mut c_void) -> bool {
+  unsafe { (*reflect_field(object, index)).get }
+}
+
+@export("sag_reflect_field_setter")
+extern "C" fn reflect_field_setter(object: *mut c_void, index: usize) -> extern "C" fn(*mut c_void, u64, *mut c_void) -> bool {
+  unsafe { (*reflect_field(object, index)).set }
+}
+
+/// Whether `object`, an instance, is of the class whose `TypeId` is `id` or of a subclass.
+@export("sag_class_is")
+extern "C" fn class_is(object: *const RawObject, id: u64) -> bool {
+  var current = unsafe { (*object).class_info };
+
+  while !current.is_null() {
+    if unsafe { (*current).id } == id {
+      return true;
+    }
+
+    current = unsafe { (*current).parent };
+  }
+
+  false
+}
+
+// The objects whose count reached zero and wait to be destroyed, per thread: each thread destroys
+// the objects it releases. Constants, so that they are C's `_Thread_local` storage without a first
+// use to check. The stack is a `*mut *mut RawObject` kept as its address.
+@thread_local
+static var DROP_STACK: usize = 0;
+@thread_local
+static var DROP_LEN: usize = 0;
+/// The next object to destroy: objects are destroyed in the order their last reference went, so
+/// the elements of a list go first to last, as Rust drops them.
+@thread_local
+static var DROP_HEAD: usize = 0;
+@thread_local
+static var DROP_CAP: usize = 0;
+/// Whether this thread is destroying objects.
+@thread_local
+static var DROPPING: bool = false;
+/// Whether the runtime started this thread (`main` or `std::thread`), which frees the stack when it
+/// ends. A thread C started never tells the runtime it ends, so its stack is freed each time it is
+/// emptied.
+@thread_local
+static var DROP_OWNED: bool = false;
+
+fn drop_stack() -> *mut *mut RawObject {
+  DROP_STACK as *mut *mut RawObject
+}
+
+/// The runtime started this thread.
+@export("sag_drop_own")
+extern "C" fn drop_own() {
+  DROP_OWNED = true;
+}
+
+/// Frees the stack of this thread, when it ends.
+@export("sag_drop_free")
+extern "C" fn drop_free() {
+  unsafe { free(drop_stack() as *mut c_void); }
+  DROP_STACK = 0;
+  DROP_CAP = 0;
+}
+
+fn drop_push(object: *mut RawObject) {
+  if DROP_LEN == DROP_CAP {
+    const cap = if DROP_CAP == 0 { 32usize } else { DROP_CAP * 2 };
+
+    if cap > usize::MAX / 8 {
+      out_of_memory();
+    }
+
+    const stack = unsafe { realloc(drop_stack() as *mut c_void, cap * 8) };
+
+    if stack.is_null() {
+      out_of_memory();
+    }
+
+    DROP_STACK = stack as usize;
+    DROP_CAP = cap;
+  }
+
+  unsafe { *drop_stack().add(DROP_LEN) = object; }
+  DROP_LEN += 1;
+}
+
+/// While a `drop` of the program runs, objects it releases are destroyed at once, by a loop of
+/// their own, so that what held `self` (a list, a closure) lets it go before `drop` returns. The
+/// object has one strong reference meanwhile.
+@export("sag_object_drop_begin")
+extern "C" fn object_drop_begin(object: *mut RawObject) -> bool {
+  const dropping = DROPPING;
+
+  unsafe { sag_count_init(strong_of(object), 1, is_shared(object)); }
+  DROPPING = false;
+  dropping
+}
+
+/// When `drop` returns: a reference left besides its own is `self` kept alive, and panics.
+@export("sag_object_drop_end")
+extern "C" fn object_drop_end(object: *mut RawObject, dropping: bool) {
+  DROPPING = dropping;
+
+  if unsafe { sag_count_get(strong_of(object), is_shared(object)) } != 1 {
+    const message = ['d', 'r', 'o', 'p', ' ', 'k', 'e', 'p', 't', ' ', 'a', ' ', 'r', 'e', 'f', 'e', 'r', 'e', 'n', 'c', 'e', ' ', 't', 'o', ' ', 'i', 't', 's', ' ', 'i', 'n', 's', 't', 'a', 'n', 'c', 'e'];
+
+    panic_ascii(message.as_ptr(), message.len());
+  }
+
+  unsafe { sag_count_init(strong_of(object), 0, is_shared(object)); }
+}
+
+/// Destroys an object whose last strong reference went away. Objects whose last reference goes
+/// away while another is being destroyed are destroyed after it, in a loop, so that long chains of
+/// objects do not exhaust the stack.
+@export("sag_object_destroy")
+extern "C" fn object_destroy(object: *mut RawObject) {
+  drop_push(object);
+
+  if DROPPING {
+    return;
+  }
+
+  DROPPING = true;
+
+  while DROP_HEAD < DROP_LEN {
+    const next = unsafe { *drop_stack().add(DROP_HEAD) };
+
+    DROP_HEAD += 1;
+
+    // An empty queue starts again at its beginning, so a long chain reuses one slot.
+    if DROP_HEAD == DROP_LEN {
+      DROP_HEAD = 0;
+      DROP_LEN = 0;
+    }
+
+    unsafe { sag_object_run_drop(next as *mut c_void); }
+    // The weak reference of the strong ones, kept while the fields were released.
+    object_weak_release(next);
+  }
+
+  DROPPING = false;
+
+  if !DROP_OWNED {
+    drop_free();
+  }
+}
+
+/// Weak references keep the memory of an object, not the object, alive.
+fn object_weak_retain(object: *mut RawObject) {
+  if !object.is_null() {
+    unsafe { sag_count_inc(weak_of(object), is_shared(object)); }
+  }
+}
+
+@export("sag_object_weak_release")
+extern "C" fn object_weak_release(object: *mut RawObject) {
+  if !object.is_null() && unsafe { sag_count_dec(weak_of(object), is_shared(object)) } == 0 {
+    unsafe {
+      free(object as *mut c_void);
+      sag_live_object_removed();
+    }
+  }
+}
+
+/// Makes `*slot` refer weakly to `object` (or null), dropping its previous weak reference.
+@export("sag_object_weak_set")
+extern "C" fn object_weak_set(slot: *mut *mut RawObject, object: *mut RawObject) {
+  object_weak_retain(object);
+  object_weak_release(unsafe { *slot });
+  unsafe { *slot = object; }
+}
+
+/// A new strong reference to `object` while it is alive, or null.
+@export("sag_object_upgrade")
+extern "C" fn object_upgrade(object: *mut RawObject) -> *mut RawObject {
+  if !object.is_null() && unsafe { sag_count_inc_nonzero(strong_of(object), is_shared(object)) } {
+    object
+  } else {
+    0 as *mut RawObject
+  }
 }
