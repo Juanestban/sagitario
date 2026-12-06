@@ -142,7 +142,8 @@ The sources say 1.3.2.
   `Atomic` of `std` orders between threads
   ([ADR-0126](docs/adr/0126-atomic-statics-and-panics-in-the-core.md)), the debug form of values
   (`{:?}`) and printing, class instances (their creation, destruction, weak references and
-  `reflect`), strings, their API and parsing, `StringBuilder`, `CString`, lists, slices, statics and threads
+  `reflect`), strings, their API and parsing, `StringBuilder`, `CString`, lists, slices, statics, threads
+  and tasks (the executor and `spawn_blocking`)
   ([ADR-0127](docs/adr/0127-the-order-of-the-core.md)). Every program includes
   `<stdatomic.h>`; with `cl`, `sag` and the bootstrap pass `/experimental:c11atomics`.
 

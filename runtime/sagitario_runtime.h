@@ -1368,6 +1368,40 @@ void sag_task_shutdown(void);
  * calling thread (docs/adr/0073-spawn-blocking.md). Both are retained. Needs SAG_THREADS. */
 void sag_task_spawn_blocking(sag_fnval body, sag_fnval done);
 
+/* For `std::core`, which keeps the executor: calling its functions through their C types. */
+typedef struct sag_task_frame {
+  sag_object *frame;
+  void (*drop)(sag_object *);
+} sag_task_frame;
+
+static inline void sag_task_frame_drop(void *frame) {
+  sag_task_frame *suspended = (sag_task_frame *)frame;
+  suspended->drop(suspended->frame);
+}
+
+/* A job of `spawn_blocking`: an object whose drop and body are in `std::core`. */
+void sag_task_job_drop_members(void *job);
+void sag_task_job_body(void *job);
+
+static inline void sag_task_job_drop(sag_object *job) {
+  sag_task_job_drop_members(job);
+}
+
+static inline void sag_task_job_run(sag_object *job) {
+  sag_task_job_body(job);
+}
+
+static inline void sag_task_job_init_header(void *job) {
+  sag_object_init((sag_object *)job, sag_task_job_drop, NULL, NULL, SAG_SEND_SHARED);
+}
+
+static inline void *sag_task_job_start(void *job) {
+  sag_fnval run;
+  run.fn = (sag_method)sag_task_job_run;
+  run.env = (sag_object *)job;
+  return sag_core_thread_start(run);
+}
+
 /* ---- Statics (docs/adr/0083-global-state.md) ------------------------------------------ */
 
 /* Where the computation of the value of a `static` stands: 0 before it, 1 while a thread computes

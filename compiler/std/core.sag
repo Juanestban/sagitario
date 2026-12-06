@@ -48,8 +48,12 @@ extern "C" {
   fn sag_static_owner(state: *mut c_void) -> usize;
   fn sag_static_set(state: *mut c_void, stage: c_int, owner: usize);
   fn sag_fnval_call(value: *mut c_void);
-  // The executor of the calling thread, which ends with it: C until the part of tasks.
-  fn sag_task_shutdown();
+  // Calls the `drop` of a `RawFrame` with the frame, through its C type.
+  fn sag_task_frame_drop(frame: *mut c_void);
+  // Initializes the header of a new `RawJob` with its drop function, and starts the thread running
+  // it: a `RawThread`.
+  fn sag_task_job_init_header(job: *mut c_void);
+  fn sag_task_job_start(job: *mut c_void) -> *mut c_void;
 }
 
 /// `std::sync::Ordering::SeqCst`, as `Atomic`'s methods take it (docs/adr/0098-locks-orderings-and-threads.md).
@@ -2676,7 +2680,7 @@ extern "C" fn thread_run(thread: *mut RawThread) {
   }
 
   static_locals_finish();
-  unsafe { sag_task_shutdown(); }
+  task_shutdown();
   drop_free();
   THREADS_RUNNING.fetch_sub(1, SEQ_CST);
 }
@@ -2733,4 +2737,606 @@ extern "C" fn core_thread_join(thread: *mut RawThread) {
 @export("sag_threads_running")
 extern "C" fn threads_running() -> usize {
   THREADS_RUNNING.load(SEQ_CST)
+}
+
+// ---- Tasks (docs/spec/12-async.md) --------------------------------------------------------------
+
+// The executor of each thread: the ready functions, which resume tasks, in order; the timers, by
+// deadline and then by order of creation; and the frames of the suspended tasks.
+
+/// A timer: `resume` becomes ready at `deadline`, a time of `sys::monotonic_nanos`.
+@repr(C)
+struct RawTimer {
+  pub deadline: u64;
+  pub order: u64;
+  pub resume: RawFnval;
+}
+
+/// `sag_task_frame` of the header: the frame of a suspended task, not retained, and the function
+/// releasing what its state owns.
+@repr(C)
+struct RawFrame {
+  pub frame: *mut RawObject;
+  pub drop: extern "C" fn(*mut RawObject);
+}
+
+/// The ready functions are the `RawFnval`s at `READY`, from `READY_HEAD` to `READY_LEN`.
+@thread_local
+static var READY: usize = 0;
+@thread_local
+static var READY_HEAD: usize = 0;
+@thread_local
+static var READY_LEN: usize = 0;
+@thread_local
+static var READY_CAP: usize = 0;
+/// The `RawTimer`s, sorted.
+@thread_local
+static var TIMERS: usize = 0;
+@thread_local
+static var TIMERS_LEN: usize = 0;
+@thread_local
+static var TIMERS_CAP: usize = 0;
+@thread_local
+static var TIMERS_CREATED: u64 = 0;
+/// The `RawFrame`s.
+@thread_local
+static var SUSPENDED: usize = 0;
+@thread_local
+static var SUSPENDED_LEN: usize = 0;
+@thread_local
+static var SUSPENDED_CAP: usize = 0;
+@thread_local
+static var TASK_DEPTH: usize = 0;
+/// The jobs of `spawn_blocking` started by this thread and not yet back in its inbox.
+@thread_local
+static var TASK_JOBS: usize = 0;
+
+/// Room for one more element of `size` bytes in the array at `*items`, which holds `len` of `*cap`.
+fn task_grow(items: *mut usize, cap: *mut usize, len: usize, size: usize) {
+  unsafe {
+    if len < *cap {
+      return;
+    }
+
+    const grown = if *cap == 0 { 8usize } else { *cap * 2 };
+    const moved = realloc(*items as *mut c_void, grown * size);
+
+    if moved.is_null() {
+      out_of_memory();
+    }
+
+    *items = moved as usize;
+    *cap = grown;
+  }
+}
+
+fn ready_at(index: usize) -> *mut RawFnval {
+  unsafe { (READY as *mut RawFnval).add(index) }
+}
+
+fn timer_at(index: usize) -> *mut RawTimer {
+  unsafe { (TIMERS as *mut RawTimer).add(index) }
+}
+
+fn frame_at(index: usize) -> *mut RawFrame {
+  unsafe { (SUSPENDED as *mut RawFrame).add(index) }
+}
+
+/// Queues `resume` (retained) to run after the functions already ready.
+@export("sag_task_schedule")
+extern "C" fn task_schedule(resume: RawFnval) {
+  if READY_HEAD == READY_LEN {
+    READY_HEAD = 0;
+    READY_LEN = 0;
+  }
+
+  task_grow(&raw mut READY, &raw mut READY_CAP, READY_LEN, mem::size_of<RawFnval>());
+
+  unsafe {
+    sag_object_retain(resume.env as *mut c_void);
+    *ready_at(READY_LEN) = resume;
+  }
+
+  READY_LEN += 1;
+}
+
+/// Queues `resume` (retained) to become ready at least `nanos` nanoseconds from now.
+@export("sag_task_timer")
+extern "C" fn task_timer(nanos: u64, resume: RawFnval) {
+  const now = sys::monotonic_nanos();
+  const deadline = if nanos > u64::MAX - now { u64::MAX } else { now + nanos };
+
+  task_grow(&raw mut TIMERS, &raw mut TIMERS_CAP, TIMERS_LEN, mem::size_of<RawTimer>());
+
+  var at = TIMERS_LEN;
+
+  while at > 0 && unsafe { (*timer_at(at - 1)).deadline } > deadline {
+    at -= 1;
+  }
+
+  unsafe {
+    memmove(timer_at(at + 1) as *mut c_void, timer_at(at) as *const c_void, (TIMERS_LEN - at) * mem::size_of<RawTimer>());
+    sag_object_retain(resume.env as *mut c_void);
+    (*timer_at(at)).deadline = deadline;
+    (*timer_at(at)).order = TIMERS_CREATED;
+    (*timer_at(at)).resume = resume;
+  }
+
+  TIMERS_CREATED += 1;
+  TIMERS_LEN += 1;
+}
+
+/// Runs the next ready function, if there is one.
+fn run_ready() -> bool {
+  if READY_HEAD == READY_LEN {
+    return false;
+  }
+
+  const resume = ready_at(READY_HEAD);
+
+  READY_HEAD += 1;
+
+  unsafe {
+    // The queue may grow, and move, while it runs.
+    var taken = *resume;
+
+    sag_fnval_call(&raw mut taken as *mut c_void);
+    sag_object_release(taken.env as *mut c_void);
+  }
+
+  true
+}
+
+/// Makes the first `due` timers ready, in order; the queue takes their references.
+fn timers_fire(due: usize) {
+  for index in 0..due {
+    unsafe {
+      const resume = (*timer_at(index)).resume;
+
+      task_schedule(resume);
+      sag_object_release(resume.env as *mut c_void);
+    }
+  }
+
+  unsafe { memmove(timer_at(0) as *mut c_void, timer_at(due) as *const c_void, (TIMERS_LEN - due) * mem::size_of<RawTimer>()); }
+  TIMERS_LEN -= due;
+}
+
+/// The timers due at `until`.
+fn timers_due(until: u64) -> usize {
+  var due = 0usize;
+
+  while due < TIMERS_LEN && unsafe { (*timer_at(due)).deadline } <= until {
+    due += 1;
+  }
+
+  due
+}
+
+/// Runs the next ready function, or waits for the next timer and makes the timers due ready.
+/// Returns false when there is nothing to run or wait for.
+@export("sag_task_step")
+extern "C" fn task_step() -> bool {
+  task_drain();
+
+  if run_ready() {
+    return true;
+  }
+
+  if TIMERS_LEN == 0 && TASK_JOBS == 0 {
+    return false;
+  }
+
+  var now = sys::monotonic_nanos();
+
+  if TIMERS_LEN == 0 || unsafe { (*timer_at(0)).deadline } > now {
+    // A job may end before the next timer is due.
+    if TASK_JOBS > 0 {
+      task_wait_inbox(if TIMERS_LEN == 0 { u64::MAX } else { (unsafe { (*timer_at(0)).deadline }) - now });
+      return true;
+    }
+
+    sys::sleep_nanos((unsafe { (*timer_at(0)).deadline }) - now);
+    now = sys::monotonic_nanos();
+  }
+
+  const due = timers_due(now);
+
+  // The clock went no further than the deadline: the first timer is due.
+  timers_fire(if due == 0 { 1 } else { due });
+  true
+}
+
+/// Without waiting: runs the next ready function, or makes ready the timers due at `until`.
+/// Returns false when neither is there.
+@export("sag_task_poll")
+extern "C" fn task_poll(until: u64) -> bool {
+  task_drain();
+
+  if run_ready() {
+    return true;
+  }
+
+  const due = timers_due(until);
+
+  timers_fire(due);
+  due > 0
+}
+
+@export("sag_task_pending")
+extern "C" fn task_pending() -> bool {
+  SUSPENDED_LEN > 0 || TIMERS_LEN > 0 || TASK_JOBS > 0 || READY_HEAD < READY_LEN
+}
+
+@export("sag_task_enter")
+extern "C" fn task_enter() {
+  TASK_DEPTH += 1;
+}
+
+@export("sag_task_leave")
+extern "C" fn task_leave() {
+  TASK_DEPTH -= 1;
+}
+
+@export("sag_task_inside")
+extern "C" fn task_inside() -> bool {
+  TASK_DEPTH > 0
+}
+
+/// `frame` is suspended (not retained) until `sag_task_resumed`.
+@export("sag_task_suspended")
+extern "C" fn task_suspended(frame: *mut RawObject, drop: extern "C" fn(*mut RawObject)) {
+  task_grow(&raw mut SUSPENDED, &raw mut SUSPENDED_CAP, SUSPENDED_LEN, mem::size_of<RawFrame>());
+
+  unsafe {
+    (*frame_at(SUSPENDED_LEN)).frame = frame;
+    (*frame_at(SUSPENDED_LEN)).drop = drop;
+  }
+
+  SUSPENDED_LEN += 1;
+}
+
+@export("sag_task_resumed")
+extern "C" fn task_resumed(frame: *mut RawObject) {
+  var index = SUSPENDED_LEN;
+
+  while index > 0 {
+    if unsafe { (*frame_at(index - 1)).frame } == frame {
+      unsafe { memcpy(frame_at(index - 1) as *mut c_void, frame_at(SUSPENDED_LEN - 1) as *const c_void, mem::size_of<RawFrame>()); }
+      SUSPENDED_LEN -= 1;
+      return;
+    }
+
+    index -= 1;
+  }
+}
+
+/// Releases what the executor of this thread holds, without running it.
+@export("sag_task_shutdown")
+extern "C" fn task_shutdown() {
+  task_close_inbox();
+
+  // The suspended frames hold the tasks they await, whose waiters hold the frames: releasing what
+  // each frame owns breaks those cycles. The frames are kept alive until all are done.
+  const frames = SUSPENDED_LEN;
+
+  for index in 0..frames {
+    unsafe { sag_object_retain((*frame_at(index)).frame as *mut c_void); }
+  }
+
+  for index in 0..frames {
+    unsafe { sag_task_frame_drop(frame_at(index) as *mut c_void); }
+  }
+
+  for index in READY_HEAD..READY_LEN {
+    unsafe { sag_object_release((*ready_at(index)).env as *mut c_void); }
+  }
+
+  for index in 0..TIMERS_LEN {
+    unsafe { sag_object_release((*timer_at(index)).resume.env as *mut c_void); }
+  }
+
+  const held = SUSPENDED as *mut RawFrame;
+
+  SUSPENDED = 0;
+  SUSPENDED_LEN = 0;
+  SUSPENDED_CAP = 0;
+
+  for index in 0..frames {
+    unsafe { sag_object_release((*held.add(index)).frame as *mut c_void); }
+  }
+
+  unsafe {
+    free(held as *mut c_void);
+    free(READY as *mut c_void);
+    free(TIMERS as *mut c_void);
+  }
+
+  READY = 0;
+  READY_HEAD = 0;
+  READY_LEN = 0;
+  READY_CAP = 0;
+  TIMERS = 0;
+  TIMERS_LEN = 0;
+  TIMERS_CAP = 0;
+}
+
+// ---- Tasks across threads (docs/adr/0073-spawn-blocking.md) -------------------------------------
+
+/// The inbox of an executor: the jobs of `spawn_blocking` whose body returned, in order. The
+/// executor and the threads of its jobs hold `count` references to it, an atomic `sag_count`. Its lock and condition are
+/// `pthread_mutex_t` and `pthread_cond_t`, or Windows' `SRWLOCK` and `CONDITION_VARIABLE`, which
+/// hold nothing to free on the supported systems, as those of `std::sys`.
+@repr(C)
+struct RawInbox {
+  pub count: usize;
+  pub first: *mut RawJob;
+  pub last: *mut RawJob;
+  /// The executor ended: jobs that end later only release what they hold.
+  pub closed: bool;
+  pub lock: [u64; 8];
+  pub condition: [u64; 8];
+}
+
+/// A call of `spawn_blocking`, an object: `body` runs on `thread`, then `done` on the executor of
+/// `inbox`.
+@repr(C)
+struct RawJob {
+  pub header: RawObject;
+  pub body: RawFnval;
+  pub done: RawFnval;
+  pub inbox: *mut RawInbox;
+  pub thread: *mut RawThread;
+  pub next: *mut RawJob;
+}
+
+/// The `RawInbox` of this thread's executor, created when its first job starts, or 0.
+@thread_local
+static var INBOX: usize = 0;
+
+@cfg(unix)
+fn inbox_lock(inbox: *mut RawInbox) {
+  unsafe { sys::pthread_mutex_lock(&raw mut (*inbox).lock as *mut sys::PthreadBuffer); }
+}
+
+@cfg(windows)
+fn inbox_lock(inbox: *mut RawInbox) {
+  unsafe { sys::AcquireSRWLockExclusive(&raw mut (*inbox).lock as *mut sys::WinLockCell); }
+}
+
+@cfg(unix)
+fn inbox_unlock(inbox: *mut RawInbox) {
+  unsafe { sys::pthread_mutex_unlock(&raw mut (*inbox).lock as *mut sys::PthreadBuffer); }
+}
+
+@cfg(windows)
+fn inbox_unlock(inbox: *mut RawInbox) {
+  unsafe { sys::ReleaseSRWLockExclusive(&raw mut (*inbox).lock as *mut sys::WinLockCell); }
+}
+
+@cfg(unix)
+fn inbox_wake(inbox: *mut RawInbox) {
+  unsafe { sys::pthread_cond_broadcast(&raw mut (*inbox).condition as *mut sys::PthreadBuffer); }
+}
+
+@cfg(windows)
+fn inbox_wake(inbox: *mut RawInbox) {
+  unsafe { sys::WakeAllConditionVariable(&raw mut (*inbox).condition as *mut sys::WinLockCell); }
+}
+
+/// Waits on the condition of `inbox`, whose lock this thread holds, at most `nanos` nanoseconds
+/// (`u64::MAX`: without limit), until a time of the system clock.
+@cfg(unix)
+fn inbox_wait(inbox: *mut RawInbox, nanos: u64) {
+  const condition = unsafe { &raw mut (*inbox).condition as *mut sys::PthreadBuffer };
+  const lock = unsafe { &raw mut (*inbox).lock as *mut sys::PthreadBuffer };
+
+  if nanos == u64::MAX {
+    unsafe { sys::pthread_cond_wait(condition, lock); }
+    return;
+  }
+
+  const now = sys::system_nanos();
+  const deadline = if nanos > u64::MAX - now { u64::MAX } else { now + nanos };
+  const until = sys::Timespec::of(deadline / 1_000_000_000, deadline % 1_000_000_000);
+
+  unsafe { sys::pthread_cond_timedwait(condition, lock, &until); }
+}
+
+/// Whole milliseconds, rounded up, below `INFINITE`.
+@cfg(windows)
+fn inbox_wait(inbox: *mut RawInbox, nanos: u64) {
+  const infinite = 0xFFFF_FFFFu32;
+  const millis = nanos / 1_000_000 + if nanos % 1_000_000 != 0 { 1 } else { 0 };
+  const bounded = if nanos == u64::MAX || millis >= infinite as u64 { infinite } else { millis as u32 };
+
+  unsafe { sys::SleepConditionVariableSRW(&raw mut (*inbox).condition as *mut sys::WinLockCell, &raw mut (*inbox).lock as *mut sys::WinLockCell, bounded, 0); }
+}
+
+@cfg(unix)
+fn inbox_init(inbox: *mut RawInbox) {
+  unsafe {
+    if sys::pthread_mutex_init(&raw mut (*inbox).lock as *mut sys::PthreadBuffer, 0 as *const c_void) != 0 || sys::pthread_cond_init(&raw mut (*inbox).condition as *mut sys::PthreadBuffer, 0 as *const c_void) != 0 {
+      const message = ['f', 'a', 'i', 'l', 'e', 'd', ' ', 't', 'o', ' ', 'c', 'r', 'e', 'a', 't', 'e', ' ', 't', 'h', 'e', ' ', 'i', 'n', 'b', 'o', 'x', ' ', 'o', 'f', ' ', 't', 'h', 'e', ' ', 'e', 'x', 'e', 'c', 'u', 't', 'o', 'r'];
+
+      panic_ascii(message.as_ptr(), message.len());
+    }
+  }
+}
+
+/// Windows' locks start as zero.
+@cfg(windows)
+fn inbox_init(inbox: *mut RawInbox) {}
+
+fn inbox_release(inbox: *mut RawInbox) {
+  if unsafe { sag_count_dec(&raw mut (*inbox).count as *mut c_void, true) } == 0 {
+    unsafe { free(inbox as *mut c_void); }
+  }
+}
+
+/// The inbox of this thread's executor, created when its first job starts.
+fn inbox_get() -> *mut RawInbox {
+  if INBOX != 0 {
+    return INBOX as *mut RawInbox;
+  }
+
+  const inbox = unsafe { calloc(1, mem::size_of<RawInbox>()) } as *mut RawInbox;
+
+  if inbox.is_null() {
+    out_of_memory();
+  }
+
+  inbox_init(inbox);
+  unsafe { sag_count_init(&raw mut (*inbox).count as *mut c_void, 1, true); }
+  INBOX = inbox as usize;
+  inbox
+}
+
+/// On the job's thread: runs its body, then hands the job to the executor and wakes it.
+@export("sag_task_job_body")
+extern "C" fn task_job_body(job: *mut RawJob) {
+  const inbox = unsafe { (*job).inbox };
+
+  unsafe { sag_fnval_call(&raw mut (*job).body as *mut c_void); }
+  inbox_lock(inbox);
+
+  const closed = unsafe { (*inbox).closed };
+
+  if !closed {
+    unsafe {
+      sag_object_retain(job as *mut c_void);
+      (*job).next = 0 as *mut RawJob;
+
+      if (*inbox).last.is_null() {
+        (*inbox).first = job;
+      } else {
+        (*(*inbox).last).next = job;
+      }
+
+      (*inbox).last = job;
+    }
+
+    inbox_wake(inbox);
+  }
+
+  inbox_unlock(inbox);
+
+  // The executor ended, so nobody will join this thread.
+  if closed {
+    sys::detach_thread();
+  }
+}
+
+/// What the drop of a job releases.
+@export("sag_task_job_drop_members")
+extern "C" fn task_job_drop_members(job: *mut RawJob) {
+  unsafe {
+    sag_object_release((*job).body.env as *mut c_void);
+    sag_object_release((*job).done.env as *mut c_void);
+    inbox_release((*job).inbox);
+  }
+}
+
+/// Runs `body` on a new thread and then, once that thread is joined, `done` on the executor of the
+/// calling thread. Both are retained.
+@export("sag_task_spawn_blocking")
+extern "C" fn task_spawn_blocking(body: RawFnval, done: RawFnval) {
+  const inbox = inbox_get();
+  const job = object_alloc(mem::size_of<RawJob>()) as *mut RawJob;
+
+  unsafe {
+    sag_object_retain(body.env as *mut c_void);
+    sag_object_retain(done.env as *mut c_void);
+    (*job).body = body;
+    (*job).done = done;
+    (*job).inbox = inbox;
+    (*job).thread = 0 as *mut RawThread;
+    (*job).next = 0 as *mut RawJob;
+    sag_count_inc(&raw mut (*inbox).count as *mut c_void, true);
+    sag_task_job_init_header(job as *mut c_void);
+    // The thread holds its own reference while it runs.
+    (*job).thread = sag_task_job_start(job as *mut c_void) as *mut RawThread;
+    sag_object_release(job as *mut c_void);
+  }
+
+  TASK_JOBS += 1;
+}
+
+/// Takes the jobs of `inbox` that ended.
+fn inbox_take(inbox: *mut RawInbox) -> *mut RawJob {
+  inbox_lock(inbox);
+
+  const first = unsafe { (*inbox).first };
+
+  unsafe {
+    (*inbox).first = 0 as *mut RawJob;
+    (*inbox).last = 0 as *mut RawJob;
+  }
+
+  inbox_unlock(inbox);
+  first
+}
+
+/// Takes the jobs that ended: joins their threads and makes their `done` ready, in order.
+fn task_drain() {
+  if INBOX == 0 {
+    return;
+  }
+
+  var job = inbox_take(INBOX as *mut RawInbox);
+
+  while !job.is_null() {
+    const next = unsafe { (*job).next };
+
+    core_thread_join(unsafe { (*job).thread });
+    TASK_JOBS -= 1;
+    task_schedule(unsafe { (*job).done });
+    unsafe { sag_object_release(job as *mut c_void); }
+    job = next;
+  }
+}
+
+/// Waits until a job ends, or at most `nanos` nanoseconds (`u64::MAX`: without limit).
+fn task_wait_inbox(nanos: u64) {
+  if INBOX == 0 {
+    return;
+  }
+
+  const inbox = INBOX as *mut RawInbox;
+
+  inbox_lock(inbox);
+
+  if unsafe { (*inbox).first }.is_null() {
+    inbox_wait(inbox, nanos);
+  }
+
+  inbox_unlock(inbox);
+}
+
+/// The executor ends: jobs that ended are joined and released without running their `done`, and
+/// those still running will only release what they hold.
+fn task_close_inbox() {
+  if INBOX == 0 {
+    return;
+  }
+
+  const inbox = INBOX as *mut RawInbox;
+
+  INBOX = 0;
+  inbox_lock(inbox);
+  unsafe { (*inbox).closed = true; }
+  inbox_unlock(inbox);
+
+  var job = inbox_take(inbox);
+
+  while !job.is_null() {
+    const next = unsafe { (*job).next };
+
+    core_thread_join(unsafe { (*job).thread });
+    unsafe { sag_object_release(job as *mut c_void); }
+    job = next;
+  }
+
+  TASK_JOBS = 0;
+  inbox_release(inbox);
 }

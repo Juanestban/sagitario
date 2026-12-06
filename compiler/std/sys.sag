@@ -3158,7 +3158,7 @@ extern "C" {
   pub fn pthread_mutex_unlock(mutex: *mut PthreadBuffer) -> c_int;
   pub fn pthread_cond_init(condition: *mut PthreadBuffer, attributes: *const c_void) -> c_int;
   pub fn pthread_cond_wait(condition: *mut PthreadBuffer, mutex: *mut PthreadBuffer) -> c_int;
-  fn pthread_cond_timedwait(condition: *mut PthreadBuffer, mutex: *mut PthreadBuffer, deadline: *const Timespec) -> c_int;
+  pub fn pthread_cond_timedwait(condition: *mut PthreadBuffer, mutex: *mut PthreadBuffer, deadline: *const Timespec) -> c_int;
   fn pthread_cond_signal(condition: *mut PthreadBuffer) -> c_int;
   pub fn pthread_cond_broadcast(condition: *mut PthreadBuffer) -> c_int;
   fn pthread_rwlock_init(lock: *mut RwLockBuffer, attributes: *const c_void) -> c_int;
@@ -3668,6 +3668,7 @@ struct ThreadAttributes {
 extern "C" {
   fn pthread_create(thread: *mut usize, attributes: *const ThreadAttributes, start: extern "C" fn(*mut c_void) -> *mut c_void, argument: *mut c_void) -> c_int;
   fn pthread_join(thread: usize, result: *mut *mut c_void) -> c_int;
+  fn pthread_detach(thread: usize) -> c_int;
   fn pthread_attr_init(attributes: *mut ThreadAttributes) -> c_int;
   fn pthread_attr_setstacksize(attributes: *mut ThreadAttributes, size: usize) -> c_int;
   fn pthread_attr_destroy(attributes: *mut ThreadAttributes) -> c_int;
@@ -3793,6 +3794,13 @@ pub fn join_thread(system: usize) {
   unsafe { pthread_join(system, 0 as *mut *mut c_void); }
 }
 
+/// Lets the calling thread end without being joined: for the core's threads nobody will join, so
+/// that ThreadSanitizer does not report them as leaked.
+@cfg(unix)
+pub fn detach_thread() {
+  unsafe { pthread_detach(thread_id()); }
+}
+
 /// The number of logical processors, at least 1.
 @cfg(unix)
 pub fn processors() -> usize {
@@ -3853,6 +3861,10 @@ pub fn join_thread(system: usize) {
     CloseHandle(handle);
   }
 }
+
+/// The handle of a thread nobody joins is never closed, which only matters until the process ends.
+@cfg(windows)
+pub fn detach_thread() {}
 
 /// The number of logical processors of every processor group, at least 1.
 @cfg(windows)
