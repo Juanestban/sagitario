@@ -146,8 +146,12 @@ destruction with its stack per thread, weak references, `is` and `reflect`. Stri
 views, their API and parsing), `StringBuilder` and `CString` followed, then lists and slices, then statics (their lock is the one `std::sys` declares, created on
 first use), then threads (the core starts its own through `std::sys`), then tasks: the executor of
 each thread and the jobs of `spawn_blocking`, whose inbox locks through `std::sys`, then the
-lifecycle: starting and ending the program, the leak check, `exit` and `abort`. Formatting floats and `black_box` stay C until the core has `printf`-free float formatting and
-volatile writes.
+lifecycle: starting and ending the program, the leak check, `exit` and `abort`, and last
+formatting floats (through C's `snprintf` and `strtod`, of the system's C library) and
+`black_box` (still opaque to C: the generated code calls it through the function `@export` writes
+in another translation unit). `runtime/sagitario_runtime.c` is now empty; what stays C besides
+the generated code is the header's inline functions: the counts, atomic or plain by object, and the
+shims that call the core's functions through their C types. Next: listing them in S3's record.
 
 **Acceptance:** the runtime is Sagitario code. What stays C is the generated code and the system's C
 library; anything else is listed in S3's record with its reason.

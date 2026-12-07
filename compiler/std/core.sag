@@ -24,6 +24,7 @@ extern "C" {
   fn memmove(target: *mut c_void, source: *const c_void, count: usize) -> *mut c_void;
   fn memchr(memory: *const c_void, byte: c_int, count: usize) -> *mut c_void;
   fn strtod(text: *const c_char, end: *mut *mut c_char) -> f64;
+  fn snprintf(buffer: *mut c_char, size: usize, format: *const c_char, ...) -> c_int;
   // Whether `Send` objects count atomically: the program uses threads.
   fn sag_send_shared() -> bool;
   fn malloc(size: usize) -> *mut c_void;
@@ -3500,4 +3501,253 @@ extern "C" fn rt_finish() -> c_int {
   }
 
   0
+}
+
+// ---- Formatting floats --------------------------------------------------------------------------
+
+// C's `snprintf` writes the digits, and `strtod` reads them back: they round the exact value to the
+// nearest, as Rust does.
+
+/// `%.*e` and `%.*f`, ended by NUL.
+const FORMAT_E: [u8; 5] = [37, 46, 42, 101, 0];
+const FORMAT_F: [u8; 5] = [37, 46, 42, 102, 0];
+
+fn bits_of(value: f64) -> u64 {
+  var bits = 0u64;
+
+  unsafe { memcpy(&raw mut bits as *mut c_void, &raw const value as *const c_void, 8); }
+  bits
+}
+
+fn from_bits(bits: u64) -> f64 {
+  var value = 0.0;
+
+  unsafe { memcpy(&raw mut value as *mut c_void, &raw const bits as *const c_void, 8); }
+  value
+}
+
+fn is_infinite(value: f64) -> bool {
+  bits_of(value) << 1 == 0x7FF0_0000_0000_0000u64 << 1
+}
+
+/// Writes `value` with `C` format `%.*e` and `digits - 1` decimals to `text`, of `size` bytes.
+fn print_e(text: *mut u8, size: usize, digits: c_int, value: f64) -> c_int {
+  const format = FORMAT_E;
+
+  unsafe { snprintf(text as *mut c_char, size, format.as_ptr() as *const c_char, digits - 1, value) }
+}
+
+/// Writes to `text` the fewest significant digits, at most `max_digits`, that read back as `value`.
+fn print_shortest(text: *mut u8, size: usize, value: f64, max_digits: c_int, is_f32: bool) {
+  var digits = 1;
+
+  while digits <= max_digits {
+    print_e(text, size, digits, value);
+
+    const back = unsafe { strtod(text as *const c_char, 0 as *mut *mut c_char) };
+
+    if if is_f32 { back as f32 == value as f32 } else { back == value } {
+      return;
+    }
+
+    digits += 1;
+  }
+}
+
+/// The integer C writes at `text`, with an optional sign, as `atoi`.
+fn read_exponent(text: *const u8) -> i64 {
+  var cursor = text;
+  var negative = false;
+  var value = 0i64;
+
+  if unsafe { *cursor } == 45 || unsafe { *cursor } == 43 {
+    negative = unsafe { *cursor } == 45;
+    cursor = unsafe { cursor.add(1) };
+  }
+
+  while unsafe { *cursor } >= 48 && unsafe { *cursor } <= 57 {
+    value = value * 10 + (unsafe { *cursor } - 48) as i64;
+    cursor = unsafe { cursor.add(1) };
+  }
+
+  if negative { -value } else { value }
+}
+
+fn push_zeros(builder: *mut RawBuilder, count: i64) {
+  for _ in 0..count {
+    push_byte(builder, 48);
+  }
+}
+
+/// The fewest significant digits that read back as the same value, in positional notation (Rust's
+/// `Display` for floats).
+fn push_float(builder: *mut RawBuilder, value: f64, max_digits: c_int, is_f32: bool) {
+  if value != value {
+    const nan = ['N', 'a', 'N'];
+
+    push_ascii(builder, nan.as_ptr(), nan.len());
+    return;
+  }
+
+  const negative = bits_of(value) >> 63 != 0;
+
+  if is_infinite(value) || value == 0.0 {
+    const inf = ['i', 'n', 'f'];
+
+    if negative {
+      push_byte(builder, 45);
+    }
+
+    if value == 0.0 {
+      push_byte(builder, 48);
+    } else {
+      push_ascii(builder, inf.as_ptr(), inf.len());
+    }
+
+    return;
+  }
+
+  var text = [0u8; 64];
+
+  print_shortest(text.as_mut_ptr(), 64, value, max_digits, is_f32);
+
+  // `text` looks like -1.2345e+02: the digits and the exponent.
+  var digits = [0u8; 32];
+  var count = 0usize;
+  var at = 0usize;
+
+  while text[at] != 0 && text[at] != 101 && count < 32 {
+    if text[at] >= 48 && text[at] <= 57 {
+      digits[count] = text[at];
+      count += 1;
+    }
+
+    at += 1;
+  }
+
+  const exponent = if text[at] == 101 { read_exponent(unsafe { text.as_ptr().add(at + 1) }) } else { 0 };
+
+  while count > 1 && digits[count - 1] == 48 {
+    count -= 1;
+  }
+
+  // The decimal point goes after `point` digits.
+  const point = exponent + 1;
+  const all = digits.as_ptr() as *const c_char;
+
+  if negative {
+    push_byte(builder, 45);
+  }
+
+  if point <= 0 {
+    push_byte(builder, 48);
+    push_byte(builder, 46);
+    push_zeros(builder, -point);
+    sb_push_bytes(builder, all, count);
+  } else if point >= count as i64 {
+    sb_push_bytes(builder, all, count);
+    push_zeros(builder, point - count as i64);
+  } else {
+    sb_push_bytes(builder, all, point as usize);
+    push_byte(builder, 46);
+    sb_push_bytes(builder, unsafe { all.add(point as usize) }, count - point as usize);
+  }
+}
+
+@export("sag_sb_push_f64")
+extern "C" fn sb_push_f64(builder: *mut RawBuilder, value: f64) {
+  push_float(builder, value, 17, false);
+}
+
+@export("sag_sb_push_f32")
+extern "C" fn sb_push_f32(builder: *mut RawBuilder, value: f32) {
+  push_float(builder, value as f64, 9, true);
+}
+
+/// A float with a precision (`precision` decimals, or the fewest digits with -1), in positional
+/// or scientific notation, without its sign.
+@export("sag_float_format")
+extern "C" fn float_format(value: f64, precision: i32, scientific: bool, upper: bool, is_f32: bool) -> RawString {
+  var builder = RawBuilder { data: 0 as *mut u8, len: 0, cap: 0 };
+
+  if value != value {
+    const nan = ['N', 'a', 'N'];
+
+    push_ascii(&raw mut builder, nan.as_ptr(), nan.len());
+    return sb_finish(&raw mut builder);
+  }
+
+  const magnitude = from_bits(bits_of(value) & !(1u64 << 63));
+
+  if is_infinite(magnitude) {
+    const inf = ['i', 'n', 'f'];
+
+    push_ascii(&raw mut builder, inf.as_ptr(), inf.len());
+    return sb_finish(&raw mut builder);
+  }
+
+  const max_digits = if is_f32 { 9 } else { 17 };
+
+  if !scientific {
+    if precision < 0 {
+      push_float(&raw mut builder, magnitude, max_digits, is_f32);
+    } else {
+      const format = FORMAT_F;
+      const count = unsafe { snprintf(0 as *mut c_char, 0, format.as_ptr() as *const c_char, precision as c_int, magnitude) } as usize;
+      const text = object_alloc(count + 1) as *mut c_char;
+
+      unsafe { snprintf(text, count + 1, format.as_ptr() as *const c_char, precision as c_int, magnitude); }
+      sb_push_bytes(&raw mut builder, text, count);
+      unsafe { free(text as *mut c_void); }
+    }
+
+    return sb_finish(&raw mut builder);
+  }
+
+  // Scientific: the fewest digits that read back as the value, or `precision` decimals.
+  var text = [0u8; 512];
+
+  if precision < 0 {
+    print_shortest(text.as_mut_ptr(), 512, magnitude, max_digits, is_f32);
+  } else {
+    print_e(text.as_mut_ptr(), 512, if precision > 400 { 401 } else { precision as c_int + 1 }, magnitude);
+  }
+
+  // `text` looks like 1.2340e+02: the mantissa, without trailing zeros unless a precision asks for
+  // them, then `e` and the exponent without `+` or leading zeros.
+  var mark = 0usize;
+
+  while text[mark] != 0 && text[mark] != 101 {
+    mark += 1;
+  }
+
+  var mantissa = mark;
+
+  if precision < 0 && !unsafe { memchr(text.as_ptr() as *const c_void, 46, mantissa) }.is_null() {
+    while mantissa > 0 && text[mantissa - 1] == 48 {
+      mantissa -= 1;
+    }
+
+    if mantissa > 0 && text[mantissa - 1] == 46 {
+      mantissa -= 1;
+    }
+  }
+
+  sb_push_bytes(&raw mut builder, text.as_ptr() as *const c_char, mantissa);
+  push_byte(&raw mut builder, if upper { 69 } else { 101 });
+  sb_push_i64(&raw mut builder, if text[mark] == 101 { read_exponent(unsafe { text.as_ptr().add(mark + 1) }) } else { 0 });
+  sb_finish(&raw mut builder)
+}
+
+// ---- std::hint (docs/adr/0090-benchmarks.md, Q596) ----------------------------------------------
+
+/// The last address given to `black_box`.
+static BLACK_BOX: Atomic<usize> = Atomic::new(0);
+
+/// The generated code calls it through the function `@export` writes in another translation unit,
+/// which C cannot see into without link-time optimization: it must assume the value at `value`
+/// read and changed. The store, relaxed as a `volatile` one, keeps the call from being empty.
+@export("sag_black_box")
+extern "C" fn black_box(value: *const c_void) {
+  BLACK_BOX.store(value as usize, 0);
 }
