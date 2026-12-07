@@ -152,6 +152,9 @@ The sources say 1.3.2.
 
 ### Fixed
 
+- The generated C passes the pointer itself where it took the address of what a pointer points
+  to (`&*p`): MSVC's C11 atomics (`cl /experimental:c11atomics`) read `*p` of an `_Atomic` value
+  as a value, so the atomic statics of `std::core` did not compile with `cl`.
 - `sag fmt` and the language server format files with `\r\n` line endings (a Windows checkout)
   as those with `\n`, keeping their line endings; before, the `\r` broke comments and the order
   of imports. Diagnostics no longer underline the `\r` of a line.

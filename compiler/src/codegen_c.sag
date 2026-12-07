@@ -3443,9 +3443,16 @@ class Generator {
   }
 
   prv fn place(self, place: Place) -> String {
+    self.place_prefix(place, place.projections.len())
+  }
+
+  /// `place` with only its first `count` projections.
+  prv fn place_prefix(self, place: Place, count: usize) -> String {
     var out = self.local(place.local);
 
-    for projection in place.projections {
+    for position in 0..count {
+      const projection = place.projections[position];
+
       match projection {
         Projection::Field(index) => {
           out = out + `.f${index}`;
@@ -3497,7 +3504,19 @@ class Generator {
     match operand {
       Operand::Local(target) => self.local(target),
       Operand::Place(place) => self.place(place),
-      Operand::Ref(place) => "(&" + self.place(place) + ")",
+      Operand::Ref(place) => {
+        const count = place.projections.len();
+
+        // `&*p` is `p`, which MSVC's C11 atomics need: `cl` reads `*p` of an `_Atomic` pointee as a
+        // value, whose address cannot be taken.
+        if count > 0 {
+          if let Projection::Borrowed = place.projections[count - 1] {
+            return self.place_prefix(place, count - 1);
+          }
+        }
+
+        "(&" + self.place(place) + ")"
+      }
       Operand::Const(value) => {
         if let Const::Str(text) = value {
           if text.len() > MAX_LITERAL {
