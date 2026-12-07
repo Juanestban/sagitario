@@ -48,6 +48,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      # The STL of the runner's Visual Studio may need a newer clang than the runner's LLVM
+      # ("error STL1000: Unexpected compiler version"): the latest official LLVM, as ci.yml.
+      - name: Update LLVM
+        if: runner.os == 'Windows'
+        run: choco upgrade llvm -y --no-progress
       # Windows: CMake builds LLVM with clang-cl in the environment of a Developer Command Prompt,
       # so that MSVC's linker and C library are found.
       - name: Set up the MSVC environment
