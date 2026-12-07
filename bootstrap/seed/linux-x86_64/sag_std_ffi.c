@@ -3,224 +3,377 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct sag_s126 sag_s126;
-typedef struct sag_s127 sag_s127;
-typedef struct sag_s130 sag_s130;
-typedef void (*sag_p0)(int32_t);
-typedef void* (*sag_p1)(void*);
+typedef struct sag_s152 sag_s152;
+typedef struct sag_s153 sag_s153;
+typedef struct sag_s156 sag_s156;
+typedef struct sag_s157 sag_s157;
+typedef struct sag_s161 sag_s161;
+typedef struct sag_s6 sag_s6;
+typedef void (*sag_p0)(sag_s6*);
+typedef bool (*sag_p1)(void*, uint64_t, void*);
+typedef void (*sag_p2)(void*);
+typedef void (*sag_p3)(void);
+typedef void* (*sag_p4)(void*);
+typedef void (*sag_p5)(int32_t);
 struct Timespec;
 struct StatBuffer;
 struct PollFd;
+struct PthreadBuffer;
+struct ThreadAttributes;
 typedef void (*sag_cp0)(int);
+typedef void* (*sag_cp1)(void*);
 
 extern void* memcpy(void* a0, void const* a1, size_t a2);
 void* sag_ffi_1(void* a0, void const* a1, size_t a2) {
   return (void*)memcpy((void*)a0, (void const*)a1, a2);
 }
 
+extern int memcmp(void const* a0, void const* a1, size_t a2);
+int32_t sag_ffi_2(void const* a0, void const* a1, size_t a2) {
+  return memcmp((void const*)a0, (void const*)a1, a2);
+}
+
+extern size_t strlen(char const* a0);
+size_t sag_ffi_3(int8_t const* a0) {
+  return strlen((char const*)a0);
+}
+
+extern void exit(int a0);
+void sag_ffi_4(int32_t a0) {
+  exit(a0);
+}
+
+extern void* realloc(void* a0, size_t a1);
+void* sag_ffi_5(void* a0, size_t a1) {
+  return (void*)realloc((void*)a0, a1);
+}
+
+extern void free(void* a0);
+void sag_ffi_6(void* a0) {
+  free((void*)a0);
+}
+
+extern void* calloc(size_t a0, size_t a1);
+void* sag_ffi_7(size_t a0, size_t a1) {
+  return (void*)calloc(a0, a1);
+}
+
+extern void* memmove(void* a0, void const* a1, size_t a2);
+void* sag_ffi_8(void* a0, void const* a1, size_t a2) {
+  return (void*)memmove((void*)a0, (void const*)a1, a2);
+}
+
+extern void* memchr(void const* a0, int a1, size_t a2);
+void* sag_ffi_9(void const* a0, int32_t a1, size_t a2) {
+  return (void*)memchr((void const*)a0, a1, a2);
+}
+
+extern double strtod(char const* a0, char** a1);
+double sag_ffi_10(int8_t const* a0, int8_t** a1) {
+  return strtod((char const*)a0, (char**)a1);
+}
+
+extern void* malloc(size_t a0);
+void* sag_ffi_13(size_t a0) {
+  return (void*)malloc(a0);
+}
+
+extern char const* getenv(char const* a0);
+int8_t const* sag_ffi_19(int8_t const* a0) {
+  return (int8_t const*)getenv((char const*)a0);
+}
+
+extern void abort(void);
+void sag_ffi_20(void) {
+  abort();
+}
+
+extern void _Exit(int a0);
+void sag_ffi_21(int32_t a0) {
+  _Exit(a0);
+}
+
 extern int* __errno_location(void);
-int32_t* sag_ffi_2(void) {
+int32_t* sag_ffi_33(void) {
   return (int32_t*)__errno_location();
 }
 
 extern char* strerror(int a0);
-int8_t* sag_ffi_3(int32_t a0) {
+int8_t* sag_ffi_34(int32_t a0) {
   return (int8_t*)strerror(a0);
 }
 
 extern int clock_gettime(int a0, struct Timespec* a1);
-int32_t sag_ffi_4(int32_t a0, sag_s126* a1) {
+int32_t sag_ffi_35(int32_t a0, sag_s152* a1) {
   return clock_gettime(a0, (struct Timespec*)a1);
 }
 
 extern int nanosleep(struct Timespec const* a0, struct Timespec* a1);
-int32_t sag_ffi_5(sag_s126 const* a0, sag_s126* a1) {
+int32_t sag_ffi_36(sag_s152 const* a0, sag_s152* a1) {
   return nanosleep((struct Timespec const*)a0, (struct Timespec*)a1);
 }
-
-extern char const* getenv(char const* a0);
-int8_t const* sag_ffi_6(int8_t const* a0) {
+int8_t const* sag_ffi_37(int8_t const* a0) {
   return (int8_t const*)getenv((char const*)a0);
 }
 
 extern int chdir(char const* a0);
-int32_t sag_ffi_9(int8_t const* a0) {
+int32_t sag_ffi_40(int8_t const* a0) {
   return chdir((char const*)a0);
 }
 
 extern intptr_t readlink(char const* a0, char* a1, size_t a2);
-intptr_t sag_ffi_13(int8_t const* a0, int8_t* a1, size_t a2) {
+intptr_t sag_ffi_44(int8_t const* a0, int8_t* a1, size_t a2) {
   return readlink((char const*)a0, (char*)a1, a2);
 }
 
 extern size_t fwrite(void const* a0, size_t a1, size_t a2, void* a3);
-size_t sag_ffi_14(void const* a0, size_t a1, size_t a2, void* a3) {
+size_t sag_ffi_45(void const* a0, size_t a1, size_t a2, void* a3) {
   return fwrite((void const*)a0, a1, a2, (void*)a3);
 }
 
 extern int fputc(int a0, void* a1);
-int32_t sag_ffi_15(int32_t a0, void* a1) {
+int32_t sag_ffi_46(int32_t a0, void* a1) {
   return fputc(a0, (void*)a1);
 }
 
 extern int fflush(void* a0);
-int32_t sag_ffi_16(void* a0) {
+int32_t sag_ffi_47(void* a0) {
   return fflush((void*)a0);
 }
 
 extern int getc(void* a0);
-int32_t sag_ffi_17(void* a0) {
+int32_t sag_ffi_48(void* a0) {
   return getc((void*)a0);
 }
 
 extern size_t fread(void* a0, size_t a1, size_t a2, void* a3);
-size_t sag_ffi_18(void* a0, size_t a1, size_t a2, void* a3) {
+size_t sag_ffi_49(void* a0, size_t a1, size_t a2, void* a3) {
   return fread((void*)a0, a1, a2, (void*)a3);
 }
 
 extern int ferror(void* a0);
-int32_t sag_ffi_19(void* a0) {
+int32_t sag_ffi_50(void* a0) {
   return ferror((void*)a0);
 }
 
 extern void clearerr(void* a0);
-void sag_ffi_20(void* a0) {
+void sag_ffi_51(void* a0) {
   clearerr((void*)a0);
 }
 
 extern int isatty(int a0);
-int32_t sag_ffi_23(int32_t a0) {
+int32_t sag_ffi_54(int32_t a0) {
   return isatty(a0);
 }
 
 extern void* fopen(char const* a0, char const* a1);
-void* sag_ffi_24(int8_t const* a0, int8_t const* a1) {
+void* sag_ffi_55(int8_t const* a0, int8_t const* a1) {
   return (void*)fopen((char const*)a0, (char const*)a1);
 }
 
 extern int fclose(void* a0);
-int32_t sag_ffi_25(void* a0) {
+int32_t sag_ffi_56(void* a0) {
   return fclose((void*)a0);
 }
 
 extern int mkdir(char const* a0, uint32_t a1);
-int32_t sag_ffi_26(int8_t const* a0, uint32_t a1) {
+int32_t sag_ffi_57(int8_t const* a0, uint32_t a1) {
   return mkdir((char const*)a0, a1);
 }
 
 extern int rmdir(char const* a0);
-int32_t sag_ffi_27(int8_t const* a0) {
+int32_t sag_ffi_58(int8_t const* a0) {
   return rmdir((char const*)a0);
 }
 
 extern int unlink(char const* a0);
-int32_t sag_ffi_28(int8_t const* a0) {
+int32_t sag_ffi_59(int8_t const* a0) {
   return unlink((char const*)a0);
 }
 
 extern int stat(char const* a0, struct StatBuffer* a1);
-int32_t sag_ffi_31(int8_t const* a0, sag_s127* a1) {
+int32_t sag_ffi_62(int8_t const* a0, sag_s153* a1) {
   return stat((char const*)a0, (struct StatBuffer*)a1);
 }
 
 extern void* opendir(char const* a0);
-void* sag_ffi_32(int8_t const* a0) {
+void* sag_ffi_63(int8_t const* a0) {
   return (void*)opendir((char const*)a0);
 }
 
 extern uint8_t const* readdir(void* a0);
-uint8_t const* sag_ffi_33(void* a0) {
+uint8_t const* sag_ffi_64(void* a0) {
   return (uint8_t const*)readdir((void*)a0);
 }
 
 extern int closedir(void* a0);
-int32_t sag_ffi_34(void* a0) {
+int32_t sag_ffi_65(void* a0) {
   return closedir((void*)a0);
 }
 
 extern int close(int a0);
-int32_t sag_ffi_35(int32_t a0) {
+int32_t sag_ffi_66(int32_t a0) {
   return close(a0);
 }
 
 extern intptr_t read(int a0, void* a1, size_t a2);
-intptr_t sag_ffi_36(int32_t a0, void* a1, size_t a2) {
+intptr_t sag_ffi_67(int32_t a0, void* a1, size_t a2) {
   return read(a0, (void*)a1, a2);
 }
 
 extern intptr_t write(int a0, void const* a1, size_t a2);
-intptr_t sag_ffi_37(int32_t a0, void const* a1, size_t a2) {
+intptr_t sag_ffi_68(int32_t a0, void const* a1, size_t a2) {
   return write(a0, (void const*)a1, a2);
 }
 
 extern int access(char const* a0, int a1);
-int32_t sag_ffi_38(int8_t const* a0, int32_t a1) {
+int32_t sag_ffi_69(int8_t const* a0, int32_t a1) {
   return access((char const*)a0, a1);
 }
 
 extern int waitpid(int a0, int* a1, int a2);
-int32_t sag_ffi_39(int32_t a0, int32_t* a1, int32_t a2) {
+int32_t sag_ffi_70(int32_t a0, int32_t* a1, int32_t a2) {
   return waitpid(a0, (int*)a1, a2);
 }
 
 extern sag_cp0 signal(int a0, sag_cp0 a1);
-sag_p0 sag_ffi_41(int32_t a0, sag_p0 a1) {
-  return (sag_p0)signal(a0, (sag_cp0)a1);
+sag_p5 sag_ffi_72(int32_t a0, sag_p5 a1) {
+  return (sag_p5)signal(a0, (sag_cp0)a1);
 }
 
 extern int poll(struct PollFd* a0, size_t a1, int a2);
-int32_t sag_ffi_42(sag_s130* a0, size_t a1, int32_t a2) {
+int32_t sag_ffi_73(sag_s156* a0, size_t a1, int32_t a2) {
   return poll((struct PollFd*)a0, a1, a2);
 }
 
 extern int pipe2(int* a0, int a1);
-int32_t sag_ffi_43(int32_t* a0, int32_t a1) {
+int32_t sag_ffi_74(int32_t* a0, int32_t a1) {
   return pipe2((int*)a0, a1);
 }
 
 extern int fork(void);
-int32_t sag_ffi_44(void) {
+int32_t sag_ffi_75(void) {
   return fork();
 }
 
 extern int dup2(int a0, int a1);
-int32_t sag_ffi_45(int32_t a0, int32_t a1) {
+int32_t sag_ffi_76(int32_t a0, int32_t a1) {
   return dup2(a0, a1);
 }
 
 extern int execve(char const* a0, char* const* a1, char* const* a2);
-int32_t sag_ffi_46(int8_t const* a0, int8_t* const* a1, int8_t* const* a2) {
+int32_t sag_ffi_77(int8_t const* a0, int8_t* const* a1, int8_t* const* a2) {
   return execve((char const*)a0, (char* const*)a1, (char* const*)a2);
 }
 
 extern void _exit(int a0);
-void sag_ffi_47(int32_t a0) {
+void sag_ffi_78(int32_t a0) {
   _exit(a0);
 }
 
+extern int pthread_mutex_init(struct PthreadBuffer* a0, void const* a1);
+int32_t sag_ffi_82(sag_s157* a0, void const* a1) {
+  return pthread_mutex_init((struct PthreadBuffer*)a0, (void const*)a1);
+}
+
+extern int pthread_mutex_lock(struct PthreadBuffer* a0);
+int32_t sag_ffi_83(sag_s157* a0) {
+  return pthread_mutex_lock((struct PthreadBuffer*)a0);
+}
+
+extern int pthread_mutex_unlock(struct PthreadBuffer* a0);
+int32_t sag_ffi_85(sag_s157* a0) {
+  return pthread_mutex_unlock((struct PthreadBuffer*)a0);
+}
+
+extern int pthread_cond_init(struct PthreadBuffer* a0, void const* a1);
+int32_t sag_ffi_86(sag_s157* a0, void const* a1) {
+  return pthread_cond_init((struct PthreadBuffer*)a0, (void const*)a1);
+}
+
+extern int pthread_cond_wait(struct PthreadBuffer* a0, struct PthreadBuffer* a1);
+int32_t sag_ffi_87(sag_s157* a0, sag_s157* a1) {
+  return pthread_cond_wait((struct PthreadBuffer*)a0, (struct PthreadBuffer*)a1);
+}
+
+extern int pthread_cond_timedwait(struct PthreadBuffer* a0, struct PthreadBuffer* a1, struct Timespec const* a2);
+int32_t sag_ffi_88(sag_s157* a0, sag_s157* a1, sag_s152 const* a2) {
+  return pthread_cond_timedwait((struct PthreadBuffer*)a0, (struct PthreadBuffer*)a1, (struct Timespec const*)a2);
+}
+
+extern int pthread_cond_broadcast(struct PthreadBuffer* a0);
+int32_t sag_ffi_90(sag_s157* a0) {
+  return pthread_cond_broadcast((struct PthreadBuffer*)a0);
+}
+
 extern size_t pthread_self(void);
-size_t sag_ffi_66(void) {
+size_t sag_ffi_97(void) {
   return pthread_self();
 }
 
+extern int pthread_create(size_t* a0, struct ThreadAttributes const* a1, sag_cp1 a2, void* a3);
+int32_t sag_ffi_99(size_t* a0, sag_s161 const* a1, sag_p4 a2, void* a3) {
+  return pthread_create((size_t*)a0, (struct ThreadAttributes const*)a1, (sag_cp1)a2, (void*)a3);
+}
+
+extern int pthread_join(size_t a0, void** a1);
+int32_t sag_ffi_100(size_t a0, void** a1) {
+  return pthread_join(a0, (void**)a1);
+}
+
+extern int pthread_detach(size_t a0);
+int32_t sag_ffi_101(size_t a0) {
+  return pthread_detach(a0);
+}
+
+extern int pthread_attr_init(struct ThreadAttributes* a0);
+int32_t sag_ffi_102(sag_s161* a0) {
+  return pthread_attr_init((struct ThreadAttributes*)a0);
+}
+
+extern int pthread_attr_setstacksize(struct ThreadAttributes* a0, size_t a1);
+int32_t sag_ffi_103(sag_s161* a0, size_t a1) {
+  return pthread_attr_setstacksize((struct ThreadAttributes*)a0, a1);
+}
+
+extern int pthread_attr_destroy(struct ThreadAttributes* a0);
+int32_t sag_ffi_104(sag_s161* a0) {
+  return pthread_attr_destroy((struct ThreadAttributes*)a0);
+}
+
+extern long sysconf(int a0);
+int64_t sag_ffi_106(int32_t a0) {
+  return sysconf(a0);
+}
+
 extern int fileno(void* a0);
-int32_t sag_ffi_76(void* a0) {
+int32_t sag_ffi_108(void* a0) {
   return fileno((void*)a0);
 }
 
 extern int dup(int a0);
-int32_t sag_ffi_77(int32_t a0) {
+int32_t sag_ffi_109(int32_t a0) {
   return dup(a0);
 }
 
+extern char* realpath(char const* a0, char* a1);
+int8_t* sag_ffi_115(int8_t const* a0, int8_t* a1) {
+  return (int8_t*)realpath((char const*)a0, (char*)a1);
+}
+
+extern int snprintf(char* a0, size_t a1, char const* a2, ...);
+int32_t sag_ffi_135(int8_t* a0, size_t a1, int8_t const* a2, int32_t a3, double a4) {
+  return snprintf((char*)a0, a1, (char const*)a2, a3, a4);
+}
+
 extern void* stdin;
-void* *sag_ffi_static_3(void) { return (void* *)&stdin; }
+void* *sag_ffi_static_43(void) { return (void* *)&stdin; }
 
 extern void* stdout;
-void* *sag_ffi_static_4(void) { return (void* *)&stdout; }
+void* *sag_ffi_static_44(void) { return (void* *)&stdout; }
 
 extern void* stderr;
-void* *sag_ffi_static_5(void) { return (void* *)&stderr; }
+void* *sag_ffi_static_45(void) { return (void* *)&stderr; }
 
 extern char* const* environ;
-int8_t* const* *sag_ffi_static_6(void) { return (int8_t* const* *)&environ; }
+int8_t* const* *sag_ffi_static_46(void) { return (int8_t* const* *)&environ; }

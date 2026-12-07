@@ -113,7 +113,7 @@ if (-not (Test-Path "$seed\sag.c")) {
 
 Step "stage 0: the seed, with $cc"
 $name = [IO.Path]::GetFileNameWithoutExtension($cc).ToLowerInvariant()
-$sources = @("$seed\sag.c", 'bootstrap\sagitario_runtime.c')
+$sources = @("$seed\sag.c")
 # The units of the FFI are translation units of their own, as `sag` compiles them. They declare the
 # C library's functions without its headers, which clang asks for those that take a `FILE`
 # (`fwrite`, `fread`): its own declarations of them are left out (`cl` has none).
@@ -203,7 +203,7 @@ if ($updateSeed) {
     }
   }
 
-  Copy-Item 'runtime\sagitario_runtime.c', 'runtime\sagitario_runtime.h' 'bootstrap\'
+  Copy-Item 'runtime\sagitario_runtime.h' 'bootstrap\'
 }
 
 if ($install) {

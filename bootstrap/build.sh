@@ -120,7 +120,7 @@ done
 
 # The flags `sag` uses for the generated C in release mode.
 "$SAG_CC" -std=c11 -pedantic-errors -O2 -DSAG_RELEASE -I bootstrap -o build/stage0/sag$exe \
-  "$seed/sag.c" bootstrap/sagitario_runtime.c $ffi_objects $link
+  "$seed/sag.c" $ffi_objects $link
 
 step "stage 1"
 build/stage0/sag$exe build $mode compiler/src/main.sag --output build/stage1/sag$exe
@@ -170,7 +170,7 @@ if [ "$update_seed" = 1 ]; then
     ' "build/seed-$target.c"
   done
 
-  cp runtime/sagitario_runtime.c runtime/sagitario_runtime.h bootstrap/
+  cp runtime/sagitario_runtime.h bootstrap/
 fi
 
 if [ "$install" = 1 ]; then

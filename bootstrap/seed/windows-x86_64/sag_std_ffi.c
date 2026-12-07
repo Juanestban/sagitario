@@ -3,250 +3,362 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct sag_s126 sag_s126;
-typedef struct sag_s127 sag_s127;
-typedef struct sag_s133 sag_s133;
-typedef struct sag_s131 sag_s131;
-typedef struct sag_s132 sag_s132;
-typedef void (*sag_p0)(void);
-typedef uint32_t (*sag_p1)(void*);
+typedef struct sag_s152 sag_s152;
+typedef struct sag_s153 sag_s153;
+typedef struct sag_s159 sag_s159;
+typedef struct sag_s157 sag_s157;
+typedef struct sag_s158 sag_s158;
+typedef struct sag_s161 sag_s161;
+typedef struct sag_s6 sag_s6;
+typedef void (*sag_p0)(sag_s6*);
+typedef bool (*sag_p1)(void*, uint64_t, void*);
+typedef void (*sag_p2)(void*);
+typedef void (*sag_p3)(void);
+typedef uint32_t (*sag_p4)(void*);
 struct FileTime;
 struct FindData;
 struct Overlapped;
 struct StartupInfo;
 struct ProcessInformation;
+struct WinLockCell;
+typedef uint32_t (*sag_cp0)(void*);
 
 extern void* memcpy(void* a0, void const* a1, size_t a2);
 void* sag_ffi_1(void* a0, void const* a1, size_t a2) {
   return (void*)memcpy((void*)a0, (void const*)a1, a2);
 }
 
+extern int memcmp(void const* a0, void const* a1, size_t a2);
+int32_t sag_ffi_2(void const* a0, void const* a1, size_t a2) {
+  return memcmp((void const*)a0, (void const*)a1, a2);
+}
+
+extern size_t strlen(char const* a0);
+size_t sag_ffi_3(int8_t const* a0) {
+  return strlen((char const*)a0);
+}
+
+extern void exit(int a0);
+void sag_ffi_4(int32_t a0) {
+  exit(a0);
+}
+
+extern void* realloc(void* a0, size_t a1);
+void* sag_ffi_5(void* a0, size_t a1) {
+  return (void*)realloc((void*)a0, a1);
+}
+
+extern void free(void* a0);
+void sag_ffi_6(void* a0) {
+  free((void*)a0);
+}
+
+extern void* calloc(size_t a0, size_t a1);
+void* sag_ffi_7(size_t a0, size_t a1) {
+  return (void*)calloc(a0, a1);
+}
+
+extern void* memmove(void* a0, void const* a1, size_t a2);
+void* sag_ffi_8(void* a0, void const* a1, size_t a2) {
+  return (void*)memmove((void*)a0, (void const*)a1, a2);
+}
+
+extern void* memchr(void const* a0, int a1, size_t a2);
+void* sag_ffi_9(void const* a0, int32_t a1, size_t a2) {
+  return (void*)memchr((void const*)a0, a1, a2);
+}
+
+extern double strtod(char const* a0, char** a1);
+double sag_ffi_10(int8_t const* a0, int8_t** a1) {
+  return strtod((char const*)a0, (char**)a1);
+}
+
+extern void* malloc(size_t a0);
+void* sag_ffi_13(size_t a0) {
+  return (void*)malloc(a0);
+}
+
+extern char const* getenv(char const* a0);
+int8_t const* sag_ffi_19(int8_t const* a0) {
+  return (int8_t const*)getenv((char const*)a0);
+}
+
+extern void abort(void);
+void sag_ffi_20(void) {
+  abort();
+}
+
+extern void _Exit(int a0);
+void sag_ffi_21(int32_t a0) {
+  _Exit(a0);
+}
+
+extern int _setmode(int a0, int a1);
+int32_t sag_ffi_33(int32_t a0, int32_t a1) {
+  return _setmode(a0, a1);
+}
+
 extern int* _errno(void);
-int32_t* sag_ffi_2(void) {
+int32_t* sag_ffi_34(void) {
   return (int32_t*)_errno();
 }
 
 extern char* strerror(int a0);
-int8_t* sag_ffi_3(int32_t a0) {
+int8_t* sag_ffi_35(int32_t a0) {
   return (int8_t*)strerror(a0);
 }
 
 extern int QueryPerformanceCounter(int64_t* a0);
-int32_t sag_ffi_4(int64_t* a0) {
+int32_t sag_ffi_36(int64_t* a0) {
   return QueryPerformanceCounter((int64_t*)a0);
 }
 
 extern int QueryPerformanceFrequency(int64_t* a0);
-int32_t sag_ffi_5(int64_t* a0) {
+int32_t sag_ffi_37(int64_t* a0) {
   return QueryPerformanceFrequency((int64_t*)a0);
 }
 
 extern void GetSystemTimePreciseAsFileTime(struct FileTime* a0);
-void sag_ffi_6(sag_s126* a0) {
+void sag_ffi_38(sag_s152* a0) {
   GetSystemTimePreciseAsFileTime((struct FileTime*)a0);
 }
 
 extern void Sleep(uint32_t a0);
-void sag_ffi_7(uint32_t a0) {
+void sag_ffi_39(uint32_t a0) {
   Sleep(a0);
 }
 
 extern uint16_t const* GetCommandLineW(void);
-uint16_t const* sag_ffi_8(void) {
+uint16_t const* sag_ffi_40(void) {
   return (uint16_t const*)GetCommandLineW();
 }
 
 extern uint32_t GetEnvironmentVariableW(uint16_t const* a0, uint16_t* a1, uint32_t a2);
-uint32_t sag_ffi_9(uint16_t const* a0, uint16_t* a1, uint32_t a2) {
+uint32_t sag_ffi_41(uint16_t const* a0, uint16_t* a1, uint32_t a2) {
   return GetEnvironmentVariableW((uint16_t const*)a0, (uint16_t*)a1, a2);
 }
 
 extern uint32_t GetModuleFileNameW(void* a0, uint16_t* a1, uint32_t a2);
-uint32_t sag_ffi_12(void* a0, uint16_t* a1, uint32_t a2) {
+uint32_t sag_ffi_44(void* a0, uint16_t* a1, uint32_t a2) {
   return GetModuleFileNameW((void*)a0, (uint16_t*)a1, a2);
 }
 
 extern void* __acrt_iob_func(uint32_t a0);
-void* sag_ffi_14(uint32_t a0) {
+void* sag_ffi_46(uint32_t a0) {
   return (void*)__acrt_iob_func(a0);
 }
 
 extern size_t fwrite(void const* a0, size_t a1, size_t a2, void* a3);
-size_t sag_ffi_15(void const* a0, size_t a1, size_t a2, void* a3) {
+size_t sag_ffi_47(void const* a0, size_t a1, size_t a2, void* a3) {
   return fwrite((void const*)a0, a1, a2, (void*)a3);
 }
 
 extern int fputc(int a0, void* a1);
-int32_t sag_ffi_16(int32_t a0, void* a1) {
+int32_t sag_ffi_48(int32_t a0, void* a1) {
   return fputc(a0, (void*)a1);
 }
 
 extern int fflush(void* a0);
-int32_t sag_ffi_17(void* a0) {
+int32_t sag_ffi_49(void* a0) {
   return fflush((void*)a0);
 }
 
 extern int getc(void* a0);
-int32_t sag_ffi_18(void* a0) {
+int32_t sag_ffi_50(void* a0) {
   return getc((void*)a0);
 }
 
 extern size_t fread(void* a0, size_t a1, size_t a2, void* a3);
-size_t sag_ffi_19(void* a0, size_t a1, size_t a2, void* a3) {
+size_t sag_ffi_51(void* a0, size_t a1, size_t a2, void* a3) {
   return fread((void*)a0, a1, a2, (void*)a3);
 }
 
 extern int ferror(void* a0);
-int32_t sag_ffi_20(void* a0) {
+int32_t sag_ffi_52(void* a0) {
   return ferror((void*)a0);
 }
 
 extern void clearerr(void* a0);
-void sag_ffi_21(void* a0) {
+void sag_ffi_53(void* a0) {
   clearerr((void*)a0);
 }
 
 extern void* GetStdHandle(uint32_t a0);
-void* sag_ffi_24(uint32_t a0) {
+void* sag_ffi_56(uint32_t a0) {
   return (void*)GetStdHandle(a0);
 }
 
 extern int GetConsoleMode(void* a0, uint32_t* a1);
-int32_t sag_ffi_25(void* a0, uint32_t* a1) {
+int32_t sag_ffi_57(void* a0, uint32_t* a1) {
   return GetConsoleMode((void*)a0, (uint32_t*)a1);
 }
 
 extern void* CreateFileW(uint16_t const* a0, uint32_t a1, uint32_t a2, void* a3, uint32_t a4, uint32_t a5, void* a6);
-void* sag_ffi_26(uint16_t const* a0, uint32_t a1, uint32_t a2, void* a3, uint32_t a4, uint32_t a5, void* a6) {
+void* sag_ffi_58(uint16_t const* a0, uint32_t a1, uint32_t a2, void* a3, uint32_t a4, uint32_t a5, void* a6) {
   return (void*)CreateFileW((uint16_t const*)a0, a1, a2, (void*)a3, a4, a5, (void*)a6);
 }
 
 extern int ReadFile(void* a0, uint8_t* a1, uint32_t a2, uint32_t* a3, void* a4);
-int32_t sag_ffi_27(void* a0, uint8_t* a1, uint32_t a2, uint32_t* a3, void* a4) {
+int32_t sag_ffi_59(void* a0, uint8_t* a1, uint32_t a2, uint32_t* a3, void* a4) {
   return ReadFile((void*)a0, (uint8_t*)a1, a2, (uint32_t*)a3, (void*)a4);
 }
 
 extern int WriteFile(void* a0, uint8_t const* a1, uint32_t a2, uint32_t* a3, void* a4);
-int32_t sag_ffi_28(void* a0, uint8_t const* a1, uint32_t a2, uint32_t* a3, void* a4) {
+int32_t sag_ffi_60(void* a0, uint8_t const* a1, uint32_t a2, uint32_t* a3, void* a4) {
   return WriteFile((void*)a0, (uint8_t const*)a1, a2, (uint32_t*)a3, (void*)a4);
 }
 
 extern int CloseHandle(void* a0);
-int32_t sag_ffi_29(void* a0) {
+int32_t sag_ffi_61(void* a0) {
   return CloseHandle((void*)a0);
 }
 
 extern uint32_t GetFileAttributesW(uint16_t const* a0);
-uint32_t sag_ffi_30(uint16_t const* a0) {
+uint32_t sag_ffi_62(uint16_t const* a0) {
   return GetFileAttributesW((uint16_t const*)a0);
 }
 
 extern int CreateDirectoryW(uint16_t const* a0, void* a1);
-int32_t sag_ffi_31(uint16_t const* a0, void* a1) {
+int32_t sag_ffi_63(uint16_t const* a0, void* a1) {
   return CreateDirectoryW((uint16_t const*)a0, (void*)a1);
 }
 
 extern int RemoveDirectoryW(uint16_t const* a0);
-int32_t sag_ffi_32(uint16_t const* a0) {
+int32_t sag_ffi_64(uint16_t const* a0) {
   return RemoveDirectoryW((uint16_t const*)a0);
 }
 
 extern int DeleteFileW(uint16_t const* a0);
-int32_t sag_ffi_33(uint16_t const* a0) {
+int32_t sag_ffi_65(uint16_t const* a0) {
   return DeleteFileW((uint16_t const*)a0);
 }
 
 extern void* FindFirstFileW(uint16_t const* a0, struct FindData* a1);
-void* sag_ffi_36(uint16_t const* a0, sag_s127* a1) {
+void* sag_ffi_68(uint16_t const* a0, sag_s153* a1) {
   return (void*)FindFirstFileW((uint16_t const*)a0, (struct FindData*)a1);
 }
 
 extern int FindNextFileW(void* a0, struct FindData* a1);
-int32_t sag_ffi_37(void* a0, sag_s127* a1) {
+int32_t sag_ffi_69(void* a0, sag_s153* a1) {
   return FindNextFileW((void*)a0, (struct FindData*)a1);
 }
 
 extern int FindClose(void* a0);
-int32_t sag_ffi_38(void* a0) {
+int32_t sag_ffi_70(void* a0) {
   return FindClose((void*)a0);
 }
 
 extern uint32_t GetLastError(void);
-uint32_t sag_ffi_40(void) {
+uint32_t sag_ffi_72(void) {
   return GetLastError();
 }
 
 extern void* CreateNamedPipeW(uint16_t const* a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6, void* a7);
-void* sag_ffi_41(uint16_t const* a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6, void* a7) {
+void* sag_ffi_73(uint16_t const* a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6, void* a7) {
   return (void*)CreateNamedPipeW((uint16_t const*)a0, a1, a2, a3, a4, a5, a6, (void*)a7);
 }
 
 extern void* CreateEventW(void* a0, int a1, int a2, uint16_t const* a3);
-void* sag_ffi_42(void* a0, int32_t a1, int32_t a2, uint16_t const* a3) {
+void* sag_ffi_74(void* a0, int32_t a1, int32_t a2, uint16_t const* a3) {
   return (void*)CreateEventW((void*)a0, a1, a2, (uint16_t const*)a3);
 }
 
 extern int GetOverlappedResult(void* a0, struct Overlapped* a1, uint32_t* a2, int a3);
-int32_t sag_ffi_43(void* a0, sag_s133* a1, uint32_t* a2, int32_t a3) {
+int32_t sag_ffi_75(void* a0, sag_s159* a1, uint32_t* a2, int32_t a3) {
   return GetOverlappedResult((void*)a0, (struct Overlapped*)a1, (uint32_t*)a2, a3);
 }
 
 extern int CancelIo(void* a0);
-int32_t sag_ffi_44(void* a0) {
+int32_t sag_ffi_76(void* a0) {
   return CancelIo((void*)a0);
 }
 
 extern uint32_t WaitForMultipleObjects(uint32_t a0, void* const* a1, int a2, uint32_t a3);
-uint32_t sag_ffi_45(uint32_t a0, void* const* a1, int32_t a2, uint32_t a3) {
+uint32_t sag_ffi_77(uint32_t a0, void* const* a1, int32_t a2, uint32_t a3) {
   return WaitForMultipleObjects(a0, (void* const*)a1, a2, a3);
 }
 
 extern uint32_t WaitForSingleObject(void* a0, uint32_t a1);
-uint32_t sag_ffi_46(void* a0, uint32_t a1) {
+uint32_t sag_ffi_78(void* a0, uint32_t a1) {
   return WaitForSingleObject((void*)a0, a1);
 }
 
 extern int GetExitCodeProcess(void* a0, uint32_t* a1);
-int32_t sag_ffi_47(void* a0, uint32_t* a1) {
+int32_t sag_ffi_79(void* a0, uint32_t* a1) {
   return GetExitCodeProcess((void*)a0, (uint32_t*)a1);
 }
 
 extern int CreateProcessW(uint16_t const* a0, uint16_t* a1, void* a2, void* a3, int a4, uint32_t a5, void* a6, uint16_t const* a7, struct StartupInfo* a8, struct ProcessInformation* a9);
-int32_t sag_ffi_48(uint16_t const* a0, uint16_t* a1, void* a2, void* a3, int32_t a4, uint32_t a5, void* a6, uint16_t const* a7, sag_s131* a8, sag_s132* a9) {
+int32_t sag_ffi_80(uint16_t const* a0, uint16_t* a1, void* a2, void* a3, int32_t a4, uint32_t a5, void* a6, uint16_t const* a7, sag_s157* a8, sag_s158* a9) {
   return CreateProcessW((uint16_t const*)a0, (uint16_t*)a1, (void*)a2, (void*)a3, a4, a5, (void*)a6, (uint16_t const*)a7, (struct StartupInfo*)a8, (struct ProcessInformation*)a9);
 }
 
 extern uint16_t* GetEnvironmentStringsW(void);
-uint16_t* sag_ffi_49(void) {
+uint16_t* sag_ffi_81(void) {
   return (uint16_t*)GetEnvironmentStringsW();
 }
 
 extern int FreeEnvironmentStringsW(uint16_t* a0);
-int32_t sag_ffi_50(uint16_t* a0) {
+int32_t sag_ffi_82(uint16_t* a0) {
   return FreeEnvironmentStringsW((uint16_t*)a0);
 }
 
 extern void* GetCurrentProcess(void);
-void* sag_ffi_51(void) {
+void* sag_ffi_83(void) {
   return (void*)GetCurrentProcess();
 }
 
 extern uint32_t GetCurrentProcessId(void);
-uint32_t sag_ffi_52(void) {
+uint32_t sag_ffi_84(void) {
   return GetCurrentProcessId();
 }
 
 extern uint32_t GetCurrentThreadId(void);
-uint32_t sag_ffi_53(void) {
+uint32_t sag_ffi_85(void) {
   return GetCurrentThreadId();
 }
 
 extern int DuplicateHandle(void* a0, void* a1, void* a2, void** a3, uint32_t a4, int a5, uint32_t a6);
-int32_t sag_ffi_54(void* a0, void* a1, void* a2, void** a3, uint32_t a4, int32_t a5, uint32_t a6) {
+int32_t sag_ffi_86(void* a0, void* a1, void* a2, void** a3, uint32_t a4, int32_t a5, uint32_t a6) {
   return DuplicateHandle((void*)a0, (void*)a1, (void*)a2, (void**)a3, a4, a5, a6);
 }
 
+extern void AcquireSRWLockExclusive(struct WinLockCell* a0);
+void sag_ffi_90(sag_s161* a0) {
+  AcquireSRWLockExclusive((struct WinLockCell*)a0);
+}
+
+extern void ReleaseSRWLockExclusive(struct WinLockCell* a0);
+void sag_ffi_92(sag_s161* a0) {
+  ReleaseSRWLockExclusive((struct WinLockCell*)a0);
+}
+
+extern int SleepConditionVariableSRW(struct WinLockCell* a0, struct WinLockCell* a1, uint32_t a2, uint32_t a3);
+int32_t sag_ffi_96(sag_s161* a0, sag_s161* a1, uint32_t a2, uint32_t a3) {
+  return SleepConditionVariableSRW((struct WinLockCell*)a0, (struct WinLockCell*)a1, a2, a3);
+}
+
+extern void WakeAllConditionVariable(struct WinLockCell* a0);
+void sag_ffi_98(sag_s161* a0) {
+  WakeAllConditionVariable((struct WinLockCell*)a0);
+}
+
+extern void* CreateThread(void* a0, size_t a1, sag_cp0 a2, void* a3, uint32_t a4, uint32_t* a5);
+void* sag_ffi_100(void* a0, size_t a1, sag_p4 a2, void* a3, uint32_t a4, uint32_t* a5) {
+  return (void*)CreateThread((void*)a0, a1, (sag_cp0)a2, (void*)a3, a4, (uint32_t*)a5);
+}
+
+extern uint32_t GetFinalPathNameByHandleW(void* a0, uint16_t* a1, uint32_t a2, uint32_t a3);
+uint32_t sag_ffi_110(void* a0, uint16_t* a1, uint32_t a2, uint32_t a3) {
+  return GetFinalPathNameByHandleW((void*)a0, (uint16_t*)a1, a2, a3);
+}
+
 extern uint32_t FormatMessageW(uint32_t a0, void const* a1, uint32_t a2, uint32_t a3, uint16_t* a4, uint32_t a5, void* a6);
-uint32_t sag_ffi_95(uint32_t a0, void const* a1, uint32_t a2, uint32_t a3, uint16_t* a4, uint32_t a5, void* a6) {
+uint32_t sag_ffi_127(uint32_t a0, void const* a1, uint32_t a2, uint32_t a3, uint16_t* a4, uint32_t a5, void* a6) {
   return FormatMessageW(a0, (void const*)a1, a2, a3, (uint16_t*)a4, a5, (void*)a6);
+}
+
+extern int snprintf(char* a0, size_t a1, char const* a2, ...);
+int32_t sag_ffi_136(int8_t* a0, size_t a1, int8_t const* a2, int32_t a3, double a4) {
+  return snprintf((char*)a0, a1, (char const*)a2, a3, a4);
 }

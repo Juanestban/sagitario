@@ -131,7 +131,8 @@ program.
 - Question: how the bootstrap builds a compiler whose own runtime is Sagitario code, and which
   checks keep a fault in the core from breaking the compiler.
 
-**Status:** in progress. Its record is [ADR-0110](adr/0110-the-core-in-sagitario.md): the core is
+**Status:** done on macOS; the CI of Linux and Windows is the first to build it there. Its record
+is [ADR-0110](adr/0110-the-core-in-sagitario.md): the core is
 `std::core`, exporting the symbols the generated code calls, without reference counting inside it;
 its C is in the seed with the rest of `std`; the harness with sanitizers and a compiler that
 reproduces itself accept each part; and counts are atomic by type, as Rust's `Rc` and `Arc`.
@@ -149,9 +150,9 @@ each thread and the jobs of `spawn_blocking`, whose inbox locks through `std::sy
 lifecycle: starting and ending the program, the leak check, `exit` and `abort`, and last
 formatting floats (through C's `snprintf` and `strtod`, of the system's C library) and
 `black_box` (still opaque to C: the generated code calls it through the function `@export` writes
-in another translation unit). `runtime/sagitario_runtime.c` is now empty; what stays C besides
-the generated code is the header's inline functions: the counts, atomic or plain by object, and the
-shims that call the core's functions through their C types. Next: listing them in S3's record.
+in another translation unit). `runtime/sagitario_runtime.c` is deleted; what stays C besides the
+generated code and the C library is the header and its inline functions, listed with their reasons
+in [ADR-0129](adr/0129-the-core-complete.md).
 
 **Acceptance:** the runtime is Sagitario code. What stays C is the generated code and the system's C
 library; anything else is listed in S3's record with its reason.

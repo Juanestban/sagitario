@@ -19,18 +19,10 @@ _Noreturn void sag_panic_at(const char *message, const char *file, int line);
 
 /* ---- Reference counts ------------------------------------------------------------------ */
 
-/* A program using `std::thread` is compiled with SAG_THREADS: its reference counts are atomic,
- * since objects reachable from `Send` values are shared between threads (ADR-0045). Other
- * programs keep plain counts. */
-#ifdef SAG_THREADS
+/* The operations of `std::sys::Atomic`, in every program: the core's statics use them
+ * (docs/adr/0126-atomic-statics-and-panics-in-the-core.md, Q875). */
 #include <stdatomic.h>
-typedef atomic_size_t sag_count;
-/* Inline, so a count costs no call: the C compiler sees through it and keeps the values around
- * it in registers. The release ordering publishes a thread's writes to an object; the acquire
- * ordering lets the thread that drops it see the writes of every other one. */
-#define SAG_COUNT_INC(count) ((void)atomic_fetch_add_explicit((count), 1, memory_order_relaxed))
-#define SAG_COUNT_DEC(count) (atomic_fetch_sub_explicit((count), 1, memory_order_acq_rel) - 1)
-/* The operations of `std::sys::Atomic`, with an ordering of `std::sync::Ordering` as a number:
+/* With an ordering of `std::sync::Ordering` as a number:
  * 0 `Relaxed`, 1 `Release`, 2 `Acquire`, 3 `AcqRel`, 4 `SeqCst`; `std::sync` rejects those an
  * operation does not allow (docs/adr/0098-locks-orderings-and-threads.md, Q676). */
 #define SAG_MEMORY_ORDER(order)                                                                \
@@ -54,11 +46,89 @@ typedef atomic_size_t sag_count;
   atomic_compare_exchange_weak_explicit((object), (expected), (desired), SAG_MEMORY_ORDER(success),   \
                                         SAG_MEMORY_ORDER(failure))
 #define sag_atomic_thread_fence(order) atomic_thread_fence(SAG_MEMORY_ORDER(order))
+
+/* A reference count, atomic or plain by object (docs/adr/0128-counts-by-object.md): an object
+ * uses `shared`, initialized with `atomic_init`, or `plain`, for its whole life (Q880). */
+typedef union sag_count {
+  size_t plain;
+  atomic_size_t shared;
+} sag_count;
+
+/* A program using threads is compiled with SAG_THREADS: strings and `CString`, always `Send`,
+ * count atomically there (Q881). Without it every count is plain and the kind is ignored. */
+#ifdef SAG_THREADS
+#define SAG_SEND_SHARED true
+#define SAG_THREAD_LOCAL _Thread_local
 #else
-typedef size_t sag_count;
-#define SAG_COUNT_INC(count) ((void)++*(count))
-#define SAG_COUNT_DEC(count) (--*(count))
+#define SAG_SEND_SHARED false
+#define SAG_THREAD_LOCAL
 #endif
+
+static inline void sag_count_init(sag_count *count, size_t value, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    atomic_init(&count->shared, value);
+    return;
+  }
+#endif
+  (void)shared;
+  count->plain = value;
+}
+
+static inline void sag_count_inc(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    atomic_fetch_add_explicit(&count->shared, 1, memory_order_relaxed);
+    return;
+  }
+#endif
+  (void)shared;
+  count->plain++;
+}
+
+/* The new count. The release ordering publishes this thread's writes to the object; the acquire
+ * ordering lets the thread that drops it see the writes of every other one. */
+static inline size_t sag_count_dec(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    return atomic_fetch_sub_explicit(&count->shared, 1, memory_order_acq_rel) - 1;
+  }
+#endif
+  (void)shared;
+  return --count->plain;
+}
+
+static inline size_t sag_count_get(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    return atomic_load_explicit(&count->shared, memory_order_acquire);
+  }
+#endif
+  (void)shared;
+  return count->plain;
+}
+
+/* Adds one unless the count is zero: a weak reference upgraded while another thread drops the
+ * last strong one. */
+static inline bool sag_count_inc_nonzero(sag_count *count, bool shared) {
+#ifdef SAG_THREADS
+  if (shared) {
+    size_t value = atomic_load_explicit(&count->shared, memory_order_relaxed);
+    while (value != 0) {
+      if (atomic_compare_exchange_weak_explicit(&count->shared, &value, value + 1, memory_order_acquire, memory_order_relaxed)) {
+        return true;
+      }
+    }
+    return false;
+  }
+#endif
+  (void)shared;
+  if (count->plain == 0) {
+    return false;
+  }
+  count->plain++;
+  return true;
+}
 
 /* ---- Strings (ARC) --------------------------------------------------------------------- */
 
@@ -72,10 +142,36 @@ typedef struct sag_string {
   sag_string_buf *buf;
 } sag_string;
 
+/* The bytes of a string, after its count and length. */
+struct sag_string_buf {
+  sag_count refcount;
+  size_t len;
+  uint8_t bytes[];
+};
+
+/* Whether the counts of `Send` objects are atomic: in a program using threads. */
+static inline bool sag_send_shared(void) {
+  return SAG_SEND_SHARED;
+}
+
 sag_string sag_string_from_static(const char *bytes, size_t len);
 sag_string sag_string_empty(void);
-void sag_string_retain(sag_string s);
-void sag_string_release(sag_string s);
+/* Frees a buffer whose last reference went away. */
+void sag_string_buf_free(sag_string_buf *buf);
+
+/* Inline, as `sag_object_retain`: the generated code retains and releases strings everywhere
+ * (docs/adr/0128-counts-by-object.md, Q882). */
+static inline void sag_string_retain(sag_string s) {
+  if (s.buf != NULL) {
+    sag_count_inc(&s.buf->refcount, SAG_SEND_SHARED);
+  }
+}
+
+static inline void sag_string_release(sag_string s) {
+  if (s.buf != NULL && sag_count_dec(&s.buf->refcount, SAG_SEND_SHARED) == 0) {
+    sag_string_buf_free(s.buf);
+  }
+}
 
 /* Builds a new string; `sag_sb_finish` returns it with one reference. */
 typedef struct sag_sb {
@@ -150,6 +246,9 @@ sag_string sag_string_repeat_at(sag_string s, size_t count, const char *file, in
 sag_string sag_string_substring_at(sag_string s, size_t start, size_t end, const char *file, int line);
 /* Decodes the character at `*index` and advances `*index` past it. */
 uint32_t sag_utf8_next(sag_string s, size_t *index);
+/* The length of the UTF-8 sequence at the start of the `len` bytes at `b`: the whole character
+ * when `*valid`, or the ill-formed prefix one U+FFFD replaces. */
+size_t sag_utf8_sequence(const uint8_t *b, size_t len, bool *valid);
 
 /* Parsing: on success the value is stored and `*error` is the empty string; otherwise
  * `*error` holds Rust's message (owned by the caller). */
@@ -218,6 +317,32 @@ void sag_builder_reserve(sag_builder builder, size_t additional);
 /* An entry of a vtable: a method, converted back to its own type before it is called. */
 typedef void (*sag_method)(void);
 
+/* What an instance knows of its class: its `TypeId`, made of its name so that every binary
+ * agrees on it, its parent and its name. `is` and `as` walk the parents, also for instances
+ * created by a plugin (docs/adr/0123-plugins.md). */
+/* A field of a class for `reflect::fields`: its name, the `TypeId`s of its class and of its
+ * type, the name of its type, and the functions reading and writing it (docs/adr/0123-plugins.md). */
+typedef bool (*sag_field_access)(void *instance, uint64_t type, void *value);
+
+typedef struct sag_field_info {
+  const char *name;
+  uint64_t owner;
+  uint64_t type;
+  const char *type_name;
+  bool writable;
+  sag_field_access get;
+  sag_field_access set;
+} sag_field_info;
+
+typedef struct sag_class {
+  uint64_t id;
+  const struct sag_class *parent;
+  const char *name;
+  /* Its own fields, when the program reflects them: inherited ones are its parent's. */
+  size_t field_count;
+  const sag_field_info *fields;
+} sag_class;
+
 /* The header every class instance starts with. `strong` counts the references to the object;
  * when it reaches zero, `drop` releases the object's fields. `weak` counts the weak references,
  * plus one held by all the strong ones together; the memory is freed when it reaches zero.
@@ -226,14 +351,32 @@ typedef void (*sag_method)(void);
 typedef struct sag_object {
   sag_count strong;
   sag_count weak;
+  /* Whether its counts are atomic (docs/adr/0128-counts-by-object.md, Q881). */
+  bool shared;
   void (*drop)(struct sag_object *object);
   const sag_method *vtable;
+  /* NULL for the objects that are not class instances: lists, closures, boxes. */
+  const sag_class *class_info;
 } sag_object;
 
 /* Allocates `size` bytes for an object; panics when out of memory. */
 void *sag_object_alloc(size_t size);
-/* Gives a new object one reference, its drop function and its vtable. */
-void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable);
+/* Gives a new object one reference, its drop function and its vtable, and the kind of its counts. */
+void sag_object_init(sag_object *object, void (*drop)(sag_object *object), const sag_method *vtable, const sag_class *class_info, bool shared);
+/* Whether `object`, an instance, is of the class whose `TypeId` is `id` or of a subclass. */
+bool sag_class_is(const sag_object *object, uint64_t id);
+/* `reflect::class_of` and `reflect::fields` of an instance: its class, and its fields, those of
+ * its parents first. */
+uint64_t sag_reflect_class_id(void *object);
+const char *sag_reflect_class_name(void *object);
+size_t sag_reflect_field_count(void *object);
+const char *sag_reflect_field_name(void *object, size_t index);
+uint64_t sag_reflect_field_owner(void *object, size_t index);
+uint64_t sag_reflect_field_type(void *object, size_t index);
+const char *sag_reflect_field_type_name(void *object, size_t index);
+bool sag_reflect_field_writable(void *object, size_t index);
+sag_field_access sag_reflect_field_getter(void *object, size_t index);
+sag_field_access sag_reflect_field_setter(void *object, size_t index);
 /* Both take a pointer to an object (whose first member is its `sag_object`), or NULL. */
 /* Destroys an object whose last strong reference went away (`sag_object_release`). Objects whose
  * last reference goes away while another is being destroyed are destroyed after it, in a loop,
@@ -248,15 +391,24 @@ void sag_object_drop_end(sag_object *object, bool dropping);
 
 static inline void sag_object_retain(void *object) {
   if (object != NULL) {
-    SAG_COUNT_INC(&((sag_object *)object)->strong);
+    sag_object *header = (sag_object *)object;
+    sag_count_inc(&header->strong, header->shared);
   }
 }
 
 static inline void sag_object_release(void *object) {
-  if (object != NULL && SAG_COUNT_DEC(&((sag_object *)object)->strong) == 0) {
+  if (object != NULL && sag_count_dec(&((sag_object *)object)->strong, ((sag_object *)object)->shared) == 0) {
     sag_object_destroy((sag_object *)object);
   }
 }
+/* Runs the drop function of `object`, with the type C gives it, for `std::core`. */
+static inline void sag_object_run_drop(void *object) {
+  ((sag_object *)object)->drop((sag_object *)object);
+}
+/* The stack of objects being destroyed, per thread: `sag_drop_own` marks a thread the runtime
+ * started, which calls `sag_drop_free` when it ends. */
+void sag_drop_own(void);
+void sag_drop_free(void);
 /* Weak references: they keep the memory of an object, not the object, alive. */
 void sag_object_weak_release(sag_object *object);
 /* Makes `*slot` refer weakly to `object` (or NULL), dropping its previous weak reference. */
@@ -1007,6 +1159,16 @@ typedef struct sag_list {
   size_t lent;
 } sag_list;
 
+/* In `std::core`: releases the elements of a list being destroyed and frees them. */
+void sag_list_drop_elements(void *list);
+/* The C side of a list's header, so that its drop function has the type C calls it with. */
+static inline void sag_list_drop(sag_object *object) {
+  sag_list_drop_elements(object);
+}
+static inline void sag_list_init_header(void *list) {
+  sag_object_init(&((sag_list *)list)->header, sag_list_drop, NULL, NULL, false);
+}
+
 sag_object *sag_list_new(size_t size, void (*release)(void *element));
 /* A list with a copy of `len` elements, whose references the list takes over. */
 sag_object *sag_list_from(size_t size, void (*release)(void *element), const void *elements, size_t len);
@@ -1134,9 +1296,6 @@ sag_string sag_float_format(double value, int32_t precision, bool scientific, bo
 /* `std::hint::black_box`: the value at `value` escapes into C that the program's translation unit
  * cannot see, so the C compiler assumes it read and may change it (docs/adr/0090-benchmarks.md). */
 void sag_black_box(const void *value);
-/* Gives `std::env`, written in Sagitario, what C's `main` received: the arguments on Unix
- * (docs/adr/0085-conditional-compilation-and-std-time.md, Q552). */
-void sag_env_init(int argc, const char *const *argv);
 /* Flushes output and ends the program without running pending releases. */
 _Noreturn void sag_process_exit(int32_t code);
 /* Ends the program at once, as C's `abort`. */
@@ -1159,6 +1318,18 @@ void sag_thread_run(void *thread);
 void sag_thread_finish(void *thread);
 /* Frees a thread the system could not start, which never ran `body`. */
 void sag_thread_abandon(void *thread);
+/* A thread the core starts itself, for the jobs of `task::spawn_blocking`; panics if the system
+ * cannot start one. Joining it also frees it. */
+void *sag_core_thread_start(sag_fnval body);
+void sag_core_thread_join(void *thread);
+/* The threads of `std::thread` and of the core still running: the leak check is only meaningful
+ * without them. */
+size_t sag_threads_running(void);
+/* Calls the function value at `value`, a `sag_fnval` taking no argument, for `std::core`. */
+static inline void sag_fnval_call(void *value) {
+  sag_fnval *function = (sag_fnval *)value;
+  ((void (*)(sag_object *))function->fn)(function->env);
+}
 
 /* ---- Tasks (docs/spec/12-async.md) ----------------------------------------------------- */
 
@@ -1172,6 +1343,11 @@ void sag_task_timer(uint64_t nanos, sag_fnval resume);
 /* Runs the next ready function, or waits for the next timer and makes the timers due ready.
  * Returns false when there is nothing to run or wait for. */
 bool sag_task_step(void);
+/* Without waiting: runs the next ready function, or makes ready the timers due at `until` (a time
+ * of `sag_time_monotonic`). Returns false when neither is there. */
+bool sag_task_poll(uint64_t until);
+/* Whether a task of this thread is suspended, or a timer or a `spawn_blocking` job pending. */
+bool sag_task_pending(void);
 /* Around the code of a task, which `sag_task_inside` reports. */
 void sag_task_enter(void);
 void sag_task_leave(void);
@@ -1185,6 +1361,40 @@ void sag_task_shutdown(void);
 /* Runs `body` on a new thread and then, once that thread is joined, `done` on the executor of the
  * calling thread (docs/adr/0073-spawn-blocking.md). Both are retained. Needs SAG_THREADS. */
 void sag_task_spawn_blocking(sag_fnval body, sag_fnval done);
+
+/* For `std::core`, which keeps the executor: calling its functions through their C types. */
+typedef struct sag_task_frame {
+  sag_object *frame;
+  void (*drop)(sag_object *);
+} sag_task_frame;
+
+static inline void sag_task_frame_drop(void *frame) {
+  sag_task_frame *suspended = (sag_task_frame *)frame;
+  suspended->drop(suspended->frame);
+}
+
+/* A job of `spawn_blocking`: an object whose drop and body are in `std::core`. */
+void sag_task_job_drop_members(void *job);
+void sag_task_job_body(void *job);
+
+static inline void sag_task_job_drop(sag_object *job) {
+  sag_task_job_drop_members(job);
+}
+
+static inline void sag_task_job_run(sag_object *job) {
+  sag_task_job_body(job);
+}
+
+static inline void sag_task_job_init_header(void *job) {
+  sag_object_init((sag_object *)job, sag_task_job_drop, NULL, NULL, SAG_SEND_SHARED);
+}
+
+static inline void *sag_task_job_start(void *job) {
+  sag_fnval run;
+  run.fn = (sag_method)sag_task_job_run;
+  run.env = (sag_object *)job;
+  return sag_core_thread_start(run);
+}
 
 /* ---- Statics (docs/adr/0083-global-state.md) ------------------------------------------ */
 
@@ -1209,6 +1419,35 @@ static inline bool sag_static_ready(sag_static_state *state) {
 #endif
 }
 
+/* For `std::core`, which cannot name the atomic members: the stage and the owner of a static, and
+ * storing both (the owner first). */
+static inline int sag_static_stage(void *state) {
+#ifdef SAG_THREADS
+  return atomic_load(&((sag_static_state *)state)->stage);
+#else
+  return ((sag_static_state *)state)->stage;
+#endif
+}
+
+static inline uintptr_t sag_static_owner(void *state) {
+#ifdef SAG_THREADS
+  return atomic_load(&((sag_static_state *)state)->owner);
+#else
+  (void)state;
+  return 0;
+#endif
+}
+
+static inline void sag_static_set(void *state, int stage, uintptr_t owner) {
+#ifdef SAG_THREADS
+  atomic_store(&((sag_static_state *)state)->owner, owner);
+  atomic_store(&((sag_static_state *)state)->stage, stage);
+#else
+  (void)owner;
+  ((sag_static_state *)state)->stage = stage;
+#endif
+}
+
 /* Whether the calling thread must compute the value of the static `name`, used at `file:line`.
  * It waits while another thread computes it, and panics if this thread already is. */
 bool sag_static_begin(sag_static_state *state, const char *name, const char *file, int line);
@@ -1218,10 +1457,19 @@ void sag_static_end(sag_static_state *state, void (*release)(void));
  * other thread waits, and `release`, if not NULL, releases this thread's value when it ends. */
 bool sag_static_local_begin(int *stage, const char *name, const char *file, int line);
 void sag_static_local_end(int *stage, void (*release)(void));
+/* Release the values of the `@thread_local` statics of the calling thread when it ends, and those
+ * of the statics at exit for the leak check, the last computed first. */
+void sag_static_locals_finish(void);
+void sag_statics_finish(void);
 
 /* ---- Program lifecycle ----------------------------------------------------------------- */
 
 void sag_rt_init(int argc, char **argv);
+/* At the start of an `extern "C" fn` of a program whose counts are not atomic: panics when C
+ * calls it from a thread the program did not start, unless it is marked `@any_thread`
+ * (docs/adr/0122-callbacks-protected-simd-and-packages.md). A library without `main` checks
+ * nothing. */
+void sag_callback_enter(const char *name);
 /* Flushes output and returns the exit code of a normal exit. If the environment variable
  * SAG_LEAK_CHECK is set and ARC objects are still alive, reports them and returns 102. */
 int sag_rt_finish(void);

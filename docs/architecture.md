@@ -10,7 +10,7 @@ Rationale: [ADR-0001](adr/0001-compile-to-c-via-sir.md),
 ```
 .sag files ─▶ lexer ─▶ parser ─▶ AST ─▶ resolve ─▶ types ─▶ SIR ─▶ codegen_c ─▶ .c ─▶ clang/gcc ─▶ executable
                                                                        ▲
-                                                         runtime/ (C) ─┘ compiled and linked together
+                                         runtime/sagitario_runtime.h ─┘ included; the runtime is std::core
 ```
 
 Phases communicate only through data structures (tokens, AST, typed AST, SIR). There is no
@@ -45,7 +45,7 @@ compiler/           the compiler and Nova, written in Sagitario (compiler/Nova.t
                           references with the borrow checker (borrow.sag)
   src/sir/                SIR definition + lowering from the typed AST + retain/release insertion
   src/codegen_c.sag       SIR → C11 text
-  src/driver/             orchestrates the pipeline, embeds the runtime, invokes the C compiler;
+  src/driver/             orchestrates the pipeline, embeds the runtime's header, invokes the C compiler;
                           library headers (header.sag) and targets (targets.sag)
   src/fmt/                `sag fmt`, `nova fmt` and LSP formatting: the formatter, on tokens and
                           the whitespace and comments between them, and `sagitariofmt.toml`
@@ -54,8 +54,8 @@ compiler/           the compiler and Nova, written in Sagitario (compiler/Nova.t
   src/nova_main.sag       `nova`: the package manager (docs/nova.md), with src/nova/
   std/                    the prelude and the standard library written in Sagitario; unicode.sag
                           holds the tables of `char` that tools/unicode.rs generates
-runtime/            minimal C runtime (ARC, panic, String, allocation, I/O and the OS calls of std)
-bootstrap/          the seed of each host (the C of the compiler, in seed/<host>/, with its runtime) and the scripts that build
+runtime/            the header the generated C includes: C types and inline functions (the runtime is std/core.sag)
+bootstrap/          the seed of each host (the C of the compiler, in seed/<host>/, with the header) and the scripts that build
                     the compiler from it with a C compiler alone (see testing.md)
 tests/              end-to-end suites, and their harness in Sagitario in tests/harness/ (see testing.md)
 install/            the installers of a release: install.sh (Linux, macOS) and install.ps1 (Windows)
@@ -315,16 +315,20 @@ runs the executor until the task of `main` finishes.
 
 ## Runtime
 
-Minimal C, embedded in the `sag` binary (`include_str!` in `compiler/src/driver/mod.sag`) and
-compiled with every program:
+The core of the runtime is `std::core` (`compiler/std/core.sag`), in Sagitario, which every program
+compiles, exporting the C symbols the generated code calls
+([ADR-0110](adr/0110-the-core-in-sagitario.md)). What stays C is `runtime/sagitario_runtime.h`,
+embedded in the `sag` binary (`include_str!` in `compiler/src/driver/mod.sag`) and included by the
+generated code: the C types of values and inline functions, such as checked arithmetic and counts
+([ADR-0129](adr/0129-the-core-complete.md)). Together they provide:
 
 - ARC object header and retain/release, through `sag_count`, a union atomic or plain by object:
   in a program using threads (`SAG_THREADS`), `Send` objects and those of `std::thread`,
   `std::sync`, `std::task` and `std::sys` count atomically, the rest plainly, as Rust's `Arc` and
   `Rc`; the header's `sag_object` keeps the kind (`shared`), and strings and `CString` are always
   atomic there ([ADR-0128](adr/0128-counts-by-object.md)),
-- threads for `std::thread` (`sag_thread_start`, `sag_thread_join`: pthreads or Windows'
-  `CreateThread`); the stack of objects being destroyed is per thread, and the first thread to
+- threads for `std::thread`, which `std::sys` starts and joins (pthreads or Windows'
+  `CreateThread`) and the core runs (`sag_thread_prepare`, `sag_thread_run`); the stack of objects being destroyed is per thread, and the first thread to
   panic ends the program,
 - locks (with a condition variable, for channels) and atomic cells for `std::sync`
   (`sag_sync_*`, [ADR-0046](adr/0046-mutex-and-atomics.md)): runtime objects returned as the
@@ -381,8 +385,8 @@ Anything expressible in Sagitario belongs in `compiler/std/` instead.
 - Executables reserve an 8 MiB stack on Windows (`/STACK` through the linker), the default of
   Linux and macOS, so programs recurse as deeply on every system
   ([ADR-0055](adr/0055-driver-and-cli-port.md)).
-- Threads: the generated C of a program using `std::thread` or `std::sync` (`GeneratedC::threads`) and its
-  runtime start with `#define SAG_THREADS 1`; they compile with `-pthread` outside Windows and
+- Threads: the generated C of a program using `std::thread` or `std::sync` (`GeneratedC::threads`)
+  starts with `#define SAG_THREADS 1`; they compile with `-pthread` outside Windows and
   with `/experimental:c11atomics` under `cl`. `--sanitize=thread` uses `-fsanitize=thread` where
   the target has it (not Windows), and otherwise the usual sanitizers.
 - Cross-compilation (`driver/targets.sag`): a target gives the C compiler with the arguments every call

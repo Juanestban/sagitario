@@ -136,6 +136,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0126](0126-atomic-statics-and-panics-in-the-core.md) | Atomic statics, and panics in the core | Accepted |
 | [0127](0127-the-order-of-the-core.md) | The order of the core's parts | Accepted |
 | [0128](0128-counts-by-object.md) | Reference counts chosen by object | Accepted |
+| [0129](0129-the-core-complete.md) | The core complete: what stays C, floats, `black_box`, and no runtime source | Accepted |
 
 ## Template
 

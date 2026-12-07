@@ -4,40 +4,916 @@
 #include <stdint.h>
 
 typedef struct sag_s3 sag_s3;
-typedef void (*sag_p0)(int32_t);
-typedef void* (*sag_p1)(void*);
+typedef struct sag_s4 sag_s4;
+typedef struct sag_s6 sag_s6;
+typedef struct sag_s8 sag_s8;
+typedef struct sag_s9 sag_s9;
+typedef struct sag_s10 sag_s10;
+typedef struct sag_s11 sag_s11;
+typedef struct sag_s12 sag_s12;
+typedef struct sag_s13 sag_s13;
+typedef struct sag_s15 sag_s15;
+typedef struct sag_s16 sag_s16;
+typedef struct sag_s20 sag_s20;
+typedef void (*sag_p0)(sag_s6*);
+typedef bool (*sag_p1)(void*, uint64_t, void*);
+typedef void (*sag_p2)(void*);
+typedef void (*sag_p3)(void);
+typedef void* (*sag_p4)(void*);
+typedef void (*sag_p5)(int32_t);
 struct sag_s3 { uint8_t const* f0; size_t f1; void* f2; };
+struct sag_s13 { void* f0; size_t f1; sag_s12* f2; };
+struct sag_s15 { void const* f0; sag_s6* f1; };
 struct RawString;
+struct RawBuilder;
+struct RawObject;
+struct RawClass;
+struct RawStringBuf;
+struct RawBuilderObject;
+struct RawCString;
+struct RawList;
+struct RawSlice;
+struct RawThread;
+struct RawFnval;
+struct RawJob;
+typedef void (*sag_cp0)(struct RawObject*);
+typedef bool (*sag_cp1)(void*, uint64_t, void*);
+typedef void (*sag_cp2)(void*);
+typedef void (*sag_cp3)(void);
 struct RawString { uint8_t const* ptr; size_t len; void* buf; };
+struct RawSlice { void* data; size_t len; struct RawList* owner; };
+struct RawFnval { void const* function; struct RawObject* env; };
 
-void sag_fn_3095(int32_t l0, int8_t const* const* l1);
+uint64_t sag_fn_3583(void);
 
-uint64_t sag_fn_3096(void);
+void sag_fn_3584(uint64_t l0);
 
-void sag_fn_3097(uint64_t l0);
+uint64_t sag_fn_3585(sag_s3 l0);
 
-uint64_t sag_fn_3098(sag_s3 l0);
+int32_t sag_fn_3586(float l0, float l1);
 
-int32_t sag_fn_3099(float l0, float l1);
+int32_t sag_fn_3587(double l0, double l1);
 
-int32_t sag_fn_3100(double l0, double l1);
-void sag_env_init(int a0, char const* const* a1) {
-  sag_fn_3095(a0, (int8_t const* const*)a1);
-}
+void sag_fn_3588(void);
+
+void sag_fn_3589(int8_t const* l0);
+
+void sag_fn_3590(int8_t const* l0, int8_t const* l1, int32_t l2);
+
+void sag_fn_3591(sag_s3 l0, int8_t const* l1, int32_t l2);
+
+void sag_fn_3592(size_t l0, size_t l1, int8_t const* l2, int32_t l3);
+
+uint32_t sag_fn_3593(sag_s3 l0, size_t* l1);
+
+void sag_fn_3594(sag_s4* l0, sag_s3 l1);
+
+void sag_fn_3595(sag_s4* l0, uint32_t l1);
+
+void sag_fn_3596(sag_s4* l0, void const* l1);
+
+void sag_fn_3597(sag_s4* l0, bool l1, int32_t l2, bool l3, bool l4);
+
+void sag_fn_3598(sag_s4* l0, bool l1, int32_t l2, bool l3, bool l4, int8_t const* l5);
+
+bool sag_fn_3599(void const* l0);
+
+void sag_fn_3600(void);
+
+void sag_fn_3601(sag_s3 l0);
+
+void sag_fn_3602(sag_s3 l0);
+
+void sag_fn_3603(sag_s3 l0);
+
+void sag_fn_3604(sag_s3 l0);
+
+void sag_fn_3605(sag_s3 l0);
+
+void sag_fn_3606(int8_t const* l0, int32_t l1);
+
+size_t sag_fn_3607(uint8_t const* l0, size_t l1, bool* l2);
+
+int32_t sag_fn_3608(sag_s3 l0, sag_s3 l1);
+
+size_t sag_fn_3609(sag_s3 l0, sag_s3 l1);
+
+bool sag_fn_3610(sag_s3 l0, sag_s3 l1);
+
+bool sag_fn_3611(sag_s3 l0, sag_s3 l1);
+
+bool sag_fn_3612(sag_s3 l0, sag_s3 l1);
+
+uint32_t sag_fn_3613(uint32_t l0, uint32_t l1, int8_t const* l2, int32_t l3);
+
+void* sag_fn_3614(size_t l0);
+
+void sag_fn_3615(sag_s6* l0, sag_p0 l1, void const* l2, sag_s8 const* l3, bool l4);
+
+uint64_t sag_fn_3616(void* l0);
+
+int8_t const* sag_fn_3617(void* l0);
+
+size_t sag_fn_3618(void* l0);
+
+int8_t const* sag_fn_3619(void* l0, size_t l1);
+
+uint64_t sag_fn_3620(void* l0, size_t l1);
+
+uint64_t sag_fn_3621(void* l0, size_t l1);
+
+int8_t const* sag_fn_3622(void* l0, size_t l1);
+
+bool sag_fn_3623(void* l0, size_t l1);
+
+sag_p1 sag_fn_3624(void* l0, size_t l1);
+
+sag_p1 sag_fn_3625(void* l0, size_t l1);
+
+bool sag_fn_3626(sag_s6 const* l0, uint64_t l1);
+
+void sag_fn_3627(void);
+
+void sag_fn_3628(void);
+
+bool sag_fn_3629(sag_s6* l0);
+
+void sag_fn_3630(sag_s6* l0, bool l1);
+
+void sag_fn_3631(sag_s6* l0);
+
+void sag_fn_3632(sag_s6* l0);
+
+void sag_fn_3633(sag_s6** l0, sag_s6* l1);
+
+sag_s6* sag_fn_3634(sag_s6* l0);
+
+sag_s3 sag_fn_3635(int8_t const* l0, size_t l1);
+
+sag_s3 sag_fn_3636(void);
+
+void sag_fn_3637(sag_s9* l0);
+
+void sag_fn_3638(sag_s4* l0);
+
+void sag_fn_3639(sag_s4* l0, int8_t const* l1, size_t l2);
+
+void sag_fn_3640(sag_s4* l0, sag_s3 l1);
+
+void sag_fn_3641(sag_s4* l0, uint64_t l1);
+
+void sag_fn_3642(sag_s4* l0, int64_t l1);
+
+void sag_fn_3643(sag_s4* l0, bool l1);
+
+void sag_fn_3644(sag_s4* l0, uint32_t l1);
+
+sag_s3 sag_fn_3645(sag_s4* l0);
+
+sag_s3 sag_fn_3646(sag_s3 l0, sag_s3 l1);
+
+sag_s3 sag_fn_3647(sag_s3 l0);
+
+sag_s3 sag_fn_3648(sag_s3 l0);
+
+sag_s3 sag_fn_3649(sag_s3 l0);
+
+sag_s3 sag_fn_3650(sag_s3 l0);
+
+sag_s3 sag_fn_3651(sag_s3 l0);
+
+sag_s3 sag_fn_3652(sag_s3 l0, sag_s3 l1, sag_s3 l2);
+
+sag_s3 sag_fn_3653(sag_s3 l0, size_t l1, int8_t const* l2, int32_t l3);
+
+sag_s3 sag_fn_3654(sag_s3 l0, size_t l1, size_t l2, int8_t const* l3, int32_t l4);
+
+bool sag_fn_3655(sag_s3 l0, int64_t l1, int64_t l2, int64_t* l3, sag_s3* l4);
+
+bool sag_fn_3656(sag_s3 l0, uint64_t l1, uint64_t* l2, sag_s3* l3);
+
+bool sag_fn_3657(sag_s3 l0, double* l1, sag_s3* l2);
+
+sag_s10* sag_fn_3658(void);
+
+void sag_fn_3659(sag_s10* l0);
+
+void sag_fn_3660(sag_s10* l0);
+
+void sag_fn_3661(sag_s10* l0, sag_s3 l1);
+
+void sag_fn_3662(sag_s10* l0, uint32_t l1);
+
+size_t sag_fn_3663(sag_s10* l0);
+
+bool sag_fn_3664(sag_s10* l0);
+
+void sag_fn_3665(sag_s10* l0);
+
+sag_s3 sag_fn_3666(sag_s10* l0);
+
+void sag_fn_3667(sag_s10* l0, size_t l1, sag_s3 l2, int8_t const* l3, int32_t l4);
+
+void sag_fn_3668(sag_s10* l0, size_t l1, int8_t const* l2, int32_t l3);
+
+uint32_t sag_fn_3669(sag_s10* l0);
+
+size_t sag_fn_3670(sag_s10* l0);
+
+void sag_fn_3671(sag_s10* l0, size_t l1);
+
+bool sag_fn_3672(sag_s3 l0, sag_s11** l1, sag_s3* l2);
+
+void sag_fn_3673(sag_s11* l0);
+
+void sag_fn_3674(sag_s11* l0);
+
+int8_t const* sag_fn_3675(sag_s11* l0);
+
+sag_s3 sag_fn_3676(int8_t const* l0, int8_t const* l1, int32_t l2);
+
+void sag_fn_3677(sag_s12* l0);
+
+sag_s12* sag_fn_3678(size_t l0, sag_p2 l1);
+
+sag_s12* sag_fn_3679(size_t l0, sag_p2 l1, void const* l2, size_t l3);
+
+void* sag_fn_3680(sag_s12* l0);
+
+void* sag_fn_3681(sag_s12* l0, size_t l1, int8_t const* l2, int32_t l3);
+
+void* sag_fn_3682(sag_s12* l0);
+
+void* sag_fn_3683(sag_s12* l0, size_t l1, int8_t const* l2, int32_t l3);
+
+size_t sag_fn_3684(sag_s12* l0);
+
+void sag_fn_3685(sag_s12* l0, size_t l1);
+
+void sag_fn_3686(sag_s12* l0);
+
+void sag_fn_3687(sag_s12* l0);
+
+sag_s13 sag_fn_3688(sag_s12* l0, bool l1, size_t l2, size_t l3, bool l4, int8_t const* l5, int32_t l6);
+
+sag_s13 sag_fn_3689(void* l0, size_t l1, size_t l2, bool l3, size_t l4, size_t l5, bool l6, int8_t const* l7, int32_t l8);
+
+sag_s13 sag_fn_3690(sag_s13 l0, size_t l1, bool l2, size_t l3, size_t l4, bool l5, int8_t const* l6, int32_t l7);
+
+void sag_fn_3691(sag_s13 l0);
+
+void sag_fn_3692(sag_s13 l0);
+
+bool sag_fn_3693(void* l0, int8_t const* l1, int8_t const* l2, int32_t l3);
+
+void sag_fn_3694(void* l0, sag_p3 l1);
+
+bool sag_fn_3695(int32_t* l0, int8_t const* l1, int8_t const* l2, int32_t l3);
+
+void sag_fn_3696(int32_t* l0, sag_p3 l1);
+
+void sag_fn_3697(void);
+
+void sag_fn_3698(void);
+
+sag_s16* sag_fn_3699(sag_s15 l0);
+
+void sag_fn_3700(sag_s16* l0);
+
+void sag_fn_3701(sag_s16* l0);
+
+void sag_fn_3702(sag_s16* l0);
+
+sag_s16* sag_fn_3703(sag_s15 l0);
+
+void sag_fn_3704(sag_s16* l0);
+
+size_t sag_fn_3705(void);
+
+void sag_fn_3706(sag_s15 l0);
+
+void sag_fn_3707(uint64_t l0, sag_s15 l1);
+
+bool sag_fn_3708(void);
+
+bool sag_fn_3709(uint64_t l0);
+
+bool sag_fn_3710(void);
+
+void sag_fn_3711(void);
+
+void sag_fn_3712(void);
+
+bool sag_fn_3713(void);
+
+void sag_fn_3714(sag_s6* l0, sag_p0 l1);
+
+void sag_fn_3715(sag_s6* l0);
+
+void sag_fn_3716(void);
+
+void sag_fn_3717(sag_s20* l0);
+
+void sag_fn_3718(sag_s20* l0);
+
+void sag_fn_3719(sag_s15 l0, sag_s15 l1);
+
+void sag_fn_3720(int32_t l0);
+
+void sag_fn_3721(void);
+
+void sag_fn_3722(int8_t const* l0);
+
+void sag_fn_3723(int32_t l0, int8_t const* const* l1);
+
+int32_t sag_fn_3724(void);
+
+void sag_fn_3725(sag_s4* l0, double l1);
+
+void sag_fn_3726(sag_s4* l0, float l1);
+
+sag_s3 sag_fn_3727(double l0, int32_t l1, bool l2, bool l3, bool l4);
+
+void sag_fn_3728(void const* l0);
+
+void* sag_fn_3787(void* l0);
 uint64_t sag_time_monotonic(void) {
-  return sag_fn_3096();
+  return sag_fn_3583();
 }
 void sag_time_sleep(uint64_t a0) {
-  sag_fn_3097(a0);
+  sag_fn_3584(a0);
 }
 uint64_t sag_string_hash(struct RawString a0) {
   union { sag_s3 s; struct RawString c; } sag_u0;
   sag_u0.c = a0;
-  return sag_fn_3098(sag_u0.s);
+  return sag_fn_3585(sag_u0.s);
 }
 int32_t sag_f32_total_compare(float a0, float a1) {
-  return sag_fn_3099(a0, a1);
+  return sag_fn_3586(a0, a1);
 }
 int32_t sag_f64_total_compare(double a0, double a1) {
-  return sag_fn_3100(a0, a1);
+  return sag_fn_3587(a0, a1);
+}
+void sag_end_begin(void) {
+  sag_fn_3588();
+}
+void sag_panic(char const* a0) {
+  sag_fn_3589((int8_t const*)a0);
+}
+void sag_panic_at(char const* a0, char const* a1, int a2) {
+  sag_fn_3590((int8_t const*)a0, (int8_t const*)a1, a2);
+}
+void sag_panic_str_at(struct RawString a0, char const* a1, int a2) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3591(sag_u0.s, (int8_t const*)a1, a2);
+}
+void sag_index_out_of_bounds(size_t a0, size_t a1, char const* a2, int a3) {
+  sag_fn_3592(a0, a1, (int8_t const*)a2, a3);
+}
+uint32_t sag_utf8_next(struct RawString a0, size_t* a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  return sag_fn_3593(sag_u0.s, (size_t*)a1);
+}
+void sag_sb_push_debug_str(struct RawBuilder* a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a1;
+  sag_fn_3594((sag_s4*)a0, sag_u0.s);
+}
+void sag_sb_push_debug_char(struct RawBuilder* a0, uint32_t a1) {
+  sag_fn_3595((sag_s4*)a0, a1);
+}
+void sag_sb_push_address(struct RawBuilder* a0, void const* a1) {
+  sag_fn_3596((sag_s4*)a0, (void const*)a1);
+}
+void sag_debug_next(struct RawBuilder* a0, bool a1, int32_t a2, bool a3, bool a4) {
+  sag_fn_3597((sag_s4*)a0, a1, a2, a3, a4);
+}
+void sag_debug_end(struct RawBuilder* a0, bool a1, int32_t a2, bool a3, bool a4, char const* a5) {
+  sag_fn_3598((sag_s4*)a0, a1, a2, a3, a4, (int8_t const*)a5);
+}
+bool sag_debug_enter(void const* a0) {
+  return sag_fn_3599((void const*)a0);
+}
+void sag_debug_leave(void) {
+  sag_fn_3600();
+}
+void sag_print(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3601(sag_u0.s);
+}
+void sag_println(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3602(sag_u0.s);
+}
+void sag_eprint(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3603(sag_u0.s);
+}
+void sag_eprintln(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3604(sag_u0.s);
+}
+void sag_report_main_error(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3605(sag_u0.s);
+}
+void sag_null_pointer_at(char const* a0, int a1) {
+  sag_fn_3606((int8_t const*)a0, a1);
+}
+size_t sag_utf8_sequence(uint8_t const* a0, size_t a1, bool* a2) {
+  return sag_fn_3607((uint8_t const*)a0, a1, (bool*)a2);
+}
+int sag_string_cmp(struct RawString a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.c = a1;
+  return sag_fn_3608(sag_u0.s, sag_u2.s);
+}
+size_t sag_string_find(struct RawString a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.c = a1;
+  return sag_fn_3609(sag_u0.s, sag_u2.s);
+}
+bool sag_string_contains(struct RawString a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.c = a1;
+  return sag_fn_3610(sag_u0.s, sag_u2.s);
+}
+bool sag_string_starts_with(struct RawString a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.c = a1;
+  return sag_fn_3611(sag_u0.s, sag_u2.s);
+}
+bool sag_string_ends_with(struct RawString a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.c = a1;
+  return sag_fn_3612(sag_u0.s, sag_u2.s);
+}
+uint32_t sag_char_to_digit_at(uint32_t a0, uint32_t a1, char const* a2, int a3) {
+  return sag_fn_3613(a0, a1, (int8_t const*)a2, a3);
+}
+void* sag_object_alloc(size_t a0) {
+  return (void*)sag_fn_3614(a0);
+}
+void sag_object_init(struct RawObject* a0, sag_cp0 a1, void const* a2, struct RawClass const* a3, bool a4) {
+  sag_fn_3615((sag_s6*)a0, (sag_p0)a1, (void const*)a2, (sag_s8 const*)a3, a4);
+}
+uint64_t sag_reflect_class_id(void* a0) {
+  return sag_fn_3616((void*)a0);
+}
+char const* sag_reflect_class_name(void* a0) {
+  return (char const*)sag_fn_3617((void*)a0);
+}
+size_t sag_reflect_field_count(void* a0) {
+  return sag_fn_3618((void*)a0);
+}
+char const* sag_reflect_field_name(void* a0, size_t a1) {
+  return (char const*)sag_fn_3619((void*)a0, a1);
+}
+uint64_t sag_reflect_field_owner(void* a0, size_t a1) {
+  return sag_fn_3620((void*)a0, a1);
+}
+uint64_t sag_reflect_field_type(void* a0, size_t a1) {
+  return sag_fn_3621((void*)a0, a1);
+}
+char const* sag_reflect_field_type_name(void* a0, size_t a1) {
+  return (char const*)sag_fn_3622((void*)a0, a1);
+}
+bool sag_reflect_field_writable(void* a0, size_t a1) {
+  return sag_fn_3623((void*)a0, a1);
+}
+sag_cp1 sag_reflect_field_getter(void* a0, size_t a1) {
+  return (sag_cp1)sag_fn_3624((void*)a0, a1);
+}
+sag_cp1 sag_reflect_field_setter(void* a0, size_t a1) {
+  return (sag_cp1)sag_fn_3625((void*)a0, a1);
+}
+bool sag_class_is(struct RawObject const* a0, uint64_t a1) {
+  return sag_fn_3626((sag_s6 const*)a0, a1);
+}
+void sag_drop_own(void) {
+  sag_fn_3627();
+}
+void sag_drop_free(void) {
+  sag_fn_3628();
+}
+bool sag_object_drop_begin(struct RawObject* a0) {
+  return sag_fn_3629((sag_s6*)a0);
+}
+void sag_object_drop_end(struct RawObject* a0, bool a1) {
+  sag_fn_3630((sag_s6*)a0, a1);
+}
+void sag_object_destroy(struct RawObject* a0) {
+  sag_fn_3631((sag_s6*)a0);
+}
+void sag_object_weak_release(struct RawObject* a0) {
+  sag_fn_3632((sag_s6*)a0);
+}
+void sag_object_weak_set(struct RawObject** a0, struct RawObject* a1) {
+  sag_fn_3633((sag_s6**)a0, (sag_s6*)a1);
+}
+struct RawObject* sag_object_upgrade(struct RawObject* a0) {
+  return (struct RawObject*)sag_fn_3634((sag_s6*)a0);
+}
+struct RawString sag_string_from_static(char const* a0, size_t a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.s = sag_fn_3635((int8_t const*)a0, a1);
+  return sag_u0.c;
+}
+struct RawString sag_string_empty(void) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.s = sag_fn_3636();
+  return sag_u0.c;
+}
+void sag_string_buf_free(struct RawStringBuf* a0) {
+  sag_fn_3637((sag_s9*)a0);
+}
+void sag_sb_init(struct RawBuilder* a0) {
+  sag_fn_3638((sag_s4*)a0);
+}
+void sag_sb_push_bytes(struct RawBuilder* a0, char const* a1, size_t a2) {
+  sag_fn_3639((sag_s4*)a0, (int8_t const*)a1, a2);
+}
+void sag_sb_push_str(struct RawBuilder* a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a1;
+  sag_fn_3640((sag_s4*)a0, sag_u0.s);
+}
+void sag_sb_push_u64(struct RawBuilder* a0, uint64_t a1) {
+  sag_fn_3641((sag_s4*)a0, a1);
+}
+void sag_sb_push_i64(struct RawBuilder* a0, int64_t a1) {
+  sag_fn_3642((sag_s4*)a0, a1);
+}
+void sag_sb_push_bool(struct RawBuilder* a0, bool a1) {
+  sag_fn_3643((sag_s4*)a0, a1);
+}
+void sag_sb_push_char(struct RawBuilder* a0, uint32_t a1) {
+  sag_fn_3644((sag_s4*)a0, a1);
+}
+struct RawString sag_sb_finish(struct RawBuilder* a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.s = sag_fn_3645((sag_s4*)a0);
+  return sag_u0.c;
+}
+struct RawString sag_string_concat(struct RawString a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.c = a1;
+  union { sag_s3 s; struct RawString c; } sag_u4;
+  sag_u4.s = sag_fn_3646(sag_u0.s, sag_u2.s);
+  return sag_u4.c;
+}
+struct RawString sag_string_trim(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.s = sag_fn_3647(sag_u0.s);
+  return sag_u2.c;
+}
+struct RawString sag_string_trim_start(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.s = sag_fn_3648(sag_u0.s);
+  return sag_u2.c;
+}
+struct RawString sag_string_trim_end(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.s = sag_fn_3649(sag_u0.s);
+  return sag_u2.c;
+}
+struct RawString sag_string_to_ascii_uppercase(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.s = sag_fn_3650(sag_u0.s);
+  return sag_u2.c;
+}
+struct RawString sag_string_to_ascii_lowercase(struct RawString a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.s = sag_fn_3651(sag_u0.s);
+  return sag_u2.c;
+}
+struct RawString sag_string_replace(struct RawString a0, struct RawString a1, struct RawString a2) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.c = a1;
+  union { sag_s3 s; struct RawString c; } sag_u4;
+  sag_u4.c = a2;
+  union { sag_s3 s; struct RawString c; } sag_u6;
+  sag_u6.s = sag_fn_3652(sag_u0.s, sag_u2.s, sag_u4.s);
+  return sag_u6.c;
+}
+struct RawString sag_string_repeat_at(struct RawString a0, size_t a1, char const* a2, int a3) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.s = sag_fn_3653(sag_u0.s, a1, (int8_t const*)a2, a3);
+  return sag_u2.c;
+}
+struct RawString sag_string_substring_at(struct RawString a0, size_t a1, size_t a2, char const* a3, int a4) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s3 s; struct RawString c; } sag_u2;
+  sag_u2.s = sag_fn_3654(sag_u0.s, a1, a2, (int8_t const*)a3, a4);
+  return sag_u2.c;
+}
+bool sag_parse_signed(struct RawString a0, int64_t a1, int64_t a2, int64_t* a3, struct RawString* a4) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  return sag_fn_3655(sag_u0.s, a1, a2, (int64_t*)a3, (sag_s3*)a4);
+}
+bool sag_parse_unsigned(struct RawString a0, uint64_t a1, uint64_t* a2, struct RawString* a3) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  return sag_fn_3656(sag_u0.s, a1, (uint64_t*)a2, (sag_s3*)a3);
+}
+bool sag_parse_float(struct RawString a0, double* a1, struct RawString* a2) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  return sag_fn_3657(sag_u0.s, (double*)a1, (sag_s3*)a2);
+}
+struct RawBuilderObject* sag_builder_new(void) {
+  return (struct RawBuilderObject*)sag_fn_3658();
+}
+void sag_builder_retain(struct RawBuilderObject* a0) {
+  sag_fn_3659((sag_s10*)a0);
+}
+void sag_builder_release(struct RawBuilderObject* a0) {
+  sag_fn_3660((sag_s10*)a0);
+}
+void sag_builder_append(struct RawBuilderObject* a0, struct RawString a1) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a1;
+  sag_fn_3661((sag_s10*)a0, sag_u0.s);
+}
+void sag_builder_append_char(struct RawBuilderObject* a0, uint32_t a1) {
+  sag_fn_3662((sag_s10*)a0, a1);
+}
+size_t sag_builder_len(struct RawBuilderObject* a0) {
+  return sag_fn_3663((sag_s10*)a0);
+}
+bool sag_builder_is_empty(struct RawBuilderObject* a0) {
+  return sag_fn_3664((sag_s10*)a0);
+}
+void sag_builder_clear(struct RawBuilderObject* a0) {
+  sag_fn_3665((sag_s10*)a0);
+}
+struct RawString sag_builder_to_string(struct RawBuilderObject* a0) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.s = sag_fn_3666((sag_s10*)a0);
+  return sag_u0.c;
+}
+void sag_builder_insert_at(struct RawBuilderObject* a0, size_t a1, struct RawString a2, char const* a3, int a4) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a2;
+  sag_fn_3667((sag_s10*)a0, a1, sag_u0.s, (int8_t const*)a3, a4);
+}
+void sag_builder_truncate_at(struct RawBuilderObject* a0, size_t a1, char const* a2, int a3) {
+  sag_fn_3668((sag_s10*)a0, a1, (int8_t const*)a2, a3);
+}
+uint32_t sag_builder_pop(struct RawBuilderObject* a0) {
+  return sag_fn_3669((sag_s10*)a0);
+}
+size_t sag_builder_capacity(struct RawBuilderObject* a0) {
+  return sag_fn_3670((sag_s10*)a0);
+}
+void sag_builder_reserve(struct RawBuilderObject* a0, size_t a1) {
+  sag_fn_3671((sag_s10*)a0, a1);
+}
+bool sag_cstring_new(struct RawString a0, struct RawCString** a1, struct RawString* a2) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.c = a0;
+  return sag_fn_3672(sag_u0.s, (sag_s11**)a1, (sag_s3*)a2);
+}
+void sag_cstring_retain(struct RawCString* a0) {
+  sag_fn_3673((sag_s11*)a0);
+}
+void sag_cstring_release(struct RawCString* a0) {
+  sag_fn_3674((sag_s11*)a0);
+}
+char const* sag_cstring_ptr(struct RawCString* a0) {
+  return (char const*)sag_fn_3675((sag_s11*)a0);
+}
+struct RawString sag_string_from_c_at(char const* a0, char const* a1, int a2) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.s = sag_fn_3676((int8_t const*)a0, (int8_t const*)a1, a2);
+  return sag_u0.c;
+}
+void sag_list_drop_elements(struct RawList* a0) {
+  sag_fn_3677((sag_s12*)a0);
+}
+struct RawList* sag_list_new(size_t a0, sag_cp2 a1) {
+  return (struct RawList*)sag_fn_3678(a0, (sag_p2)a1);
+}
+struct RawList* sag_list_from(size_t a0, sag_cp2 a1, void const* a2, size_t a3) {
+  return (struct RawList*)sag_fn_3679(a0, (sag_p2)a1, (void const*)a2, a3);
+}
+void* sag_list_push_slow(struct RawList* a0) {
+  return (void*)sag_fn_3680((sag_s12*)a0);
+}
+void* sag_list_insert(struct RawList* a0, size_t a1, char const* a2, int a3) {
+  return (void*)sag_fn_3681((sag_s12*)a0, a1, (int8_t const*)a2, a3);
+}
+void* sag_list_pop(struct RawList* a0) {
+  return (void*)sag_fn_3682((sag_s12*)a0);
+}
+void* sag_list_remove(struct RawList* a0, size_t a1, char const* a2, int a3) {
+  return (void*)sag_fn_3683((sag_s12*)a0, a1, (int8_t const*)a2, a3);
+}
+size_t sag_list_capacity(struct RawList* a0) {
+  return sag_fn_3684((sag_s12*)a0);
+}
+void sag_list_reserve_more(struct RawList* a0, size_t a1) {
+  sag_fn_3685((sag_s12*)a0, a1);
+}
+void sag_list_clear(struct RawList* a0) {
+  sag_fn_3686((sag_s12*)a0);
+}
+void sag_list_reverse(struct RawList* a0) {
+  sag_fn_3687((sag_s12*)a0);
+}
+struct RawSlice sag_slice_list(struct RawList* a0, bool a1, size_t a2, size_t a3, bool a4, char const* a5, int a6) {
+  union { sag_s13 s; struct RawSlice c; } sag_u0;
+  sag_u0.s = sag_fn_3688((sag_s12*)a0, a1, a2, a3, a4, (int8_t const*)a5, a6);
+  return sag_u0.c;
+}
+struct RawSlice sag_slice_array(void* a0, size_t a1, size_t a2, bool a3, size_t a4, size_t a5, bool a6, char const* a7, int a8) {
+  union { sag_s13 s; struct RawSlice c; } sag_u0;
+  sag_u0.s = sag_fn_3689((void*)a0, a1, a2, a3, a4, a5, a6, (int8_t const*)a7, a8);
+  return sag_u0.c;
+}
+struct RawSlice sag_slice_sub(struct RawSlice a0, size_t a1, bool a2, size_t a3, size_t a4, bool a5, char const* a6, int a7) {
+  union { sag_s13 s; struct RawSlice c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s13 s; struct RawSlice c; } sag_u2;
+  sag_u2.s = sag_fn_3690(sag_u0.s, a1, a2, a3, a4, a5, (int8_t const*)a6, a7);
+  return sag_u2.c;
+}
+void sag_slice_retain(struct RawSlice a0) {
+  union { sag_s13 s; struct RawSlice c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3691(sag_u0.s);
+}
+void sag_slice_release(struct RawSlice a0) {
+  union { sag_s13 s; struct RawSlice c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3692(sag_u0.s);
+}
+bool sag_static_begin(void* a0, char const* a1, char const* a2, int a3) {
+  return sag_fn_3693((void*)a0, (int8_t const*)a1, (int8_t const*)a2, a3);
+}
+void sag_static_end(void* a0, sag_cp3 a1) {
+  sag_fn_3694((void*)a0, (sag_p3)a1);
+}
+bool sag_static_local_begin(int* a0, char const* a1, char const* a2, int a3) {
+  return sag_fn_3695((int32_t*)a0, (int8_t const*)a1, (int8_t const*)a2, a3);
+}
+void sag_static_local_end(int* a0, sag_cp3 a1) {
+  sag_fn_3696((int32_t*)a0, (sag_p3)a1);
+}
+void sag_static_locals_finish(void) {
+  sag_fn_3697();
+}
+void sag_statics_finish(void) {
+  sag_fn_3698();
+}
+struct RawThread* sag_thread_prepare(struct RawFnval a0) {
+  union { sag_s15 s; struct RawFnval c; } sag_u0;
+  sag_u0.c = a0;
+  return (struct RawThread*)sag_fn_3699(sag_u0.s);
+}
+void sag_thread_run(struct RawThread* a0) {
+  sag_fn_3700((sag_s16*)a0);
+}
+void sag_thread_finish(struct RawThread* a0) {
+  sag_fn_3701((sag_s16*)a0);
+}
+void sag_thread_abandon(struct RawThread* a0) {
+  sag_fn_3702((sag_s16*)a0);
+}
+struct RawThread* sag_core_thread_start(struct RawFnval a0) {
+  union { sag_s15 s; struct RawFnval c; } sag_u0;
+  sag_u0.c = a0;
+  return (struct RawThread*)sag_fn_3703(sag_u0.s);
+}
+void sag_core_thread_join(struct RawThread* a0) {
+  sag_fn_3704((sag_s16*)a0);
+}
+size_t sag_threads_running(void) {
+  return sag_fn_3705();
+}
+void sag_task_schedule(struct RawFnval a0) {
+  union { sag_s15 s; struct RawFnval c; } sag_u0;
+  sag_u0.c = a0;
+  sag_fn_3706(sag_u0.s);
+}
+void sag_task_timer(uint64_t a0, struct RawFnval a1) {
+  union { sag_s15 s; struct RawFnval c; } sag_u0;
+  sag_u0.c = a1;
+  sag_fn_3707(a0, sag_u0.s);
+}
+bool sag_task_step(void) {
+  return sag_fn_3708();
+}
+bool sag_task_poll(uint64_t a0) {
+  return sag_fn_3709(a0);
+}
+bool sag_task_pending(void) {
+  return sag_fn_3710();
+}
+void sag_task_enter(void) {
+  sag_fn_3711();
+}
+void sag_task_leave(void) {
+  sag_fn_3712();
+}
+bool sag_task_inside(void) {
+  return sag_fn_3713();
+}
+void sag_task_suspended(struct RawObject* a0, sag_cp0 a1) {
+  sag_fn_3714((sag_s6*)a0, (sag_p0)a1);
+}
+void sag_task_resumed(struct RawObject* a0) {
+  sag_fn_3715((sag_s6*)a0);
+}
+void sag_task_shutdown(void) {
+  sag_fn_3716();
+}
+void sag_task_job_body(struct RawJob* a0) {
+  sag_fn_3717((sag_s20*)a0);
+}
+void sag_task_job_drop_members(struct RawJob* a0) {
+  sag_fn_3718((sag_s20*)a0);
+}
+void sag_task_spawn_blocking(struct RawFnval a0, struct RawFnval a1) {
+  union { sag_s15 s; struct RawFnval c; } sag_u0;
+  sag_u0.c = a0;
+  union { sag_s15 s; struct RawFnval c; } sag_u2;
+  sag_u2.c = a1;
+  sag_fn_3719(sag_u0.s, sag_u2.s);
+}
+void sag_process_exit(int32_t a0) {
+  sag_fn_3720(a0);
+}
+void sag_process_abort(void) {
+  sag_fn_3721();
+}
+void sag_callback_enter(char const* a0) {
+  sag_fn_3722((int8_t const*)a0);
+}
+void sag_rt_init(int a0, char const* const* a1) {
+  sag_fn_3723(a0, (int8_t const* const*)a1);
+}
+int sag_rt_finish(void) {
+  return sag_fn_3724();
+}
+void sag_sb_push_f64(struct RawBuilder* a0, double a1) {
+  sag_fn_3725((sag_s4*)a0, a1);
+}
+void sag_sb_push_f32(struct RawBuilder* a0, float a1) {
+  sag_fn_3726((sag_s4*)a0, a1);
+}
+struct RawString sag_float_format(double a0, int32_t a1, bool a2, bool a3, bool a4) {
+  union { sag_s3 s; struct RawString c; } sag_u0;
+  sag_u0.s = sag_fn_3727(a0, a1, a2, a3, a4);
+  return sag_u0.c;
+}
+void sag_black_box(void const* a0) {
+  sag_fn_3728((void const*)a0);
+}
+void* sag_thread_entry(void* a0) {
+  return (void*)sag_fn_3787((void*)a0);
+}
+void* sag_cb_3787(void* a0) {
+  return (void*)sag_fn_3787((void*)a0);
+}
+void sag_call_0(sag_p3 f) {
+  ((sag_cp3)f)();
+}
+void sag_call_1(sag_p2 f, void* a0) {
+  ((sag_cp2)f)((void*)a0);
 }

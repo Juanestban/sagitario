@@ -373,7 +373,7 @@ compiler/src/          the compiler: lexer, parser, resolve, types, sir (the IR)
 compiler/src/lsp/      the language server (`sag lsp`)
 compiler/src/nova/     Nova, the package manager
 compiler/std/          the standard library, in Sagitario
-runtime/               the C runtime embedded in every program: ARC, strings, panics, threads
+runtime/               the C header every program includes; the runtime itself is compiler/std/core.sag
 bootstrap/             the seed: the generated C of the compiler, and the build scripts
 editors/vscode/        the VS Code extension
 install/               install.sh and install.ps1
