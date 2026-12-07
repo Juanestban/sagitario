@@ -1,10 +1,11 @@
 # 0130. An LLVM backend, as Rust's, replacing C
 
-- Status: Accepted
+- Status: Accepted; Q902 amended on 2026-12-07 (CI tests each platform once, with clang, and gcc,
+  MSVC `cl` and MinGW are no longer supported)
 - Date: 2026-12-07
-- Supersedes: [ADR-0001](0001-compile-to-c-via-sir.md) (compile to C11). At the end of the phase it
-  also supersedes the C toolchains of [ADR-0015](0015-compiler-architecture-and-toolchain.md) and
-  [ADR-0044](0044-c-toolchains.md), and the seeds of
+- Supersedes: [ADR-0001](0001-compile-to-c-via-sir.md) (compile to C11), and the C compilers other
+  than clang of [ADR-0044](0044-c-toolchains.md) (Q902). At the end of the phase it also supersedes
+  the C toolchain of [ADR-0015](0015-compiler-architecture-and-toolchain.md), and the seeds of
   [ADR-0067](0067-bootstrap-from-the-seed.md) and [ADR-0107](0107-a-seed-per-host.md) (Q902,
   Q903)
 - Roadmap: [`docs/roadmap-v3.md`](../roadmap-v3.md)
@@ -38,7 +39,7 @@ Sagitario has, and compiles faster than writing C and running a C compiler over 
 | Q899 | Debug info | From the first target: the location of each instruction in the `.sag` source (DWARF on macOS and Linux, CodeView on Windows), as `#line` gives today, so panics, debuggers and the sanitizers point to Sagitario code. Variables and types follow later. |
 | Q900 | Checks | The harness keeps AddressSanitizer and ThreadSanitizer, which are passes of LLVM, with their runtimes linked by the C compiler driver as today. UndefinedBehaviorSanitizer instruments C, so it does not apply to Sagitario's IR: every module is checked with `LLVMVerifyModule` in debug builds, and what UBSan watched in the generated C (overflow, bounds, casts, division by zero, null pointers) is already a check of the language that the harness tests. No check is loosened. |
 | Q901 | `@inline` | The header's inline functions move to `std::core` as Sagitario. A new attribute, `@inline`, as Rust's `#[inline]`, asks for a function to be inlined: `inlinehint` in LLVM, `static inline` in the C backend while it exists. Its forms, where it may be written and its rules are decided in its own record, with the spec and the editor (CLAUDE.md). Checked arithmetic and atomics become LLVM intrinsics (`llvm.sadd.with.overflow`, `atomicrmw`, `cmpxchg`). |
-| Q902 | The transition | Both backends live side by side, chosen with `--backend=c` or `--backend=llvm`, and the harness runs both on every platform of CI until the LLVM one passes everything the C one does, the bootstrap's fixed point included. Then LLVM becomes the default, and the C backend, the header, `--emit-c` and the support for gcc, MSVC `cl` and MinGW are deleted. |
+| Q902 | The transition | Both backends live side by side, chosen with `--backend=c` or `--backend=llvm`, and the harness runs both on every platform of CI until the LLVM one passes everything the C one does, the bootstrap's fixed point included. Then LLVM becomes the default, and the C backend, the header and `--emit-c` are deleted. CI tests each platform once, as Rust's tests each target, not each C compiler: from now on its jobs are Windows on x64, Linux on x86-64 and AArch64, and macOS on AArch64, each with clang, and gcc, MSVC `cl` and MinGW are no longer supported (the user's choice, 2026-12-07); the driver's code for them goes with the C backend. |
 | Q903 | Bootstrap | At the end, stage 0 is the `sag` of the previous release, downloaded for the host as Rust's stage 0, and the seeds are deleted. The compiler's source must therefore compile with the previous release: a new feature of the language is used in the compiler only from the release after the one bringing it. Until then, the bootstrap starts from the C seed, which links LLVM as the compiler does. |
 
 ## Alternatives considered
@@ -61,6 +62,7 @@ Sagitario has, and compiles faster than writing C and running a C compiler over 
 - The compiler gains the C ABIs of its targets, the most delicate part: until the C backend is
   gone, its output is the reference the harness compares against.
 - Compiling skips writing and parsing C, and the optimizer is LLVM's, as before through clang.
-- `gcc`, MSVC `cl` and MinGW stop being supported at the end of the phase; Windows uses LLVM and
-  MSVC's linker.
+- `gcc`, MSVC `cl` and MinGW stop being supported now; Windows uses clang, and LLVM with MSVC's
+  linker once the backend is done. The check that every C compiler of a host generates the same C
+  (Q768) goes with them.
 - The rules of CLAUDE.md about strict C11 apply to the C backend while it exists.

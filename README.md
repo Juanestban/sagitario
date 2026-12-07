@@ -21,7 +21,7 @@ the functional style of JavaScript. Compiled to portable C11, and written in its
 Sagitario has no null, and errors are `Result` values passed with `?`. It has exhaustive `match`,
 classes with inheritance and interfaces, generics, closures and iterators, and memory managed by
 automatic reference counting, without a garbage collector. A program compiles to C11 and then,
-with clang, gcc or MSVC, to a native executable for desktop and mobile. The compiler, the package
+with clang, to a native executable for desktop and mobile. The compiler, the package
 manager Nova and the language server are written in Sagitario.
 
 ```sag
@@ -88,7 +88,7 @@ to install it:
 |---------|----------------------------------------------------------------------------------|
 | Windows | [LLVM](https://releases.llvm.org/) (`clang`) and the Visual Studio Build Tools, for its linker |
 | macOS   | the Xcode command line tools (`xcode-select --install`)                          |
-| Linux   | `clang` or `gcc` (`sudo apt install clang`)                                      |
+| Linux   | `clang` (`sudo apt install clang`)                                               |
 
 Keep it up to date with Nova:
 
@@ -343,8 +343,6 @@ Sagitario builds from a seed of the C that its compiler generates for itself
 
 3. `build\bin\sag.exe` and `build\bin\nova.exe` are ready.
 
-MinGW and MSVC `cl` also work, best-effort and without sanitizers.
-
 ### macOS
 
 ```sh
@@ -357,7 +355,7 @@ sh bootstrap/build.sh --install
 ### Linux
 
 ```sh
-sudo apt install clang          # or gcc; on Fedora: sudo dnf install clang
+sudo apt install clang          # on Fedora: sudo dnf install clang
 git clone https://github.com/Juanestban/sagitario.git
 cd sagitario
 sh bootstrap/build.sh --install

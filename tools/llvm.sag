@@ -1,8 +1,12 @@
 //! LLVM for the compiler (docs/adr/0131-llvm-in-the-toolchain.md), run from the root of the
 //! repository:
 //!
-//!     sag run tools/llvm.sag -- build
+//!     sag run tools/llvm.sag            # get LLVM: download it, or build it
+//!     sag run tools/llvm.sag -- build   # build it from the submodule
 //!
+//! Without arguments it downloads the host's archive for the submodule's commit, built by
+//! `.github/workflows/llvm.yml`, checks its SHA-256 against `tools/llvm.lock` and unpacks it into
+//! `build/llvm/`; when the lock has another commit or no archive for the host, it builds (Q908).
 //! `build` configures the submodule `llvm-project/` with CMake and builds it with Ninja into
 //! `build/llvm/`: the headers, the static libraries of every target and `llvm-config`, without
 //! assertions, other projects or optional dependencies (Q905). It needs CMake, Ninja, Python 3
@@ -14,7 +18,13 @@ use std::path;
 use std::process;
 use std::process::Command;
 
-const USAGE: String = "Usage: sag run tools/llvm.sag -- build";
+const USAGE: String = "Usage: sag run tools/llvm.sag [-- build]";
+
+/// Where the archives built by CI are published, one release per commit of the submodule (Q906).
+const RELEASES: String = "https://github.com/Juanestban/sagitario/releases/download";
+
+/// The commit and the SHA-256 of each host's archive (Q907).
+const LOCK: String = "tools/llvm.lock";
 
 /// The sources of LLVM, a submodule (Q904).
 const SOURCE: String = "llvm-project/llvm";
@@ -22,6 +32,9 @@ const SOURCE: String = "llvm-project/llvm";
 /// Where CMake builds, and where LLVM is installed for the bootstrap.
 const BUILD: String = "build/llvm-build";
 const INSTALL: String = "build/llvm";
+
+/// The commit of the submodule `build/llvm/` was made from.
+const STAMP: String = "build/llvm/commit";
 
 /// Runs `program` with `args`, printing what it prints.
 fn step(program: String, args: List<String>) -> Result<(), String> {
@@ -37,6 +50,134 @@ fn step(program: String, args: List<String>) -> Result<(), String> {
     }
     Err(error) => Err(f"cannot run `{program}`: {error.message()}; is it installed and on PATH?"),
   }
+}
+
+/// Runs `program` and returns its stdout, trimmed.
+fn capture(program: String, args: List<String>) -> Result<String, String> {
+  const output = match new Command(program).args(args).output() {
+    Ok(found) => found,
+    Err(error) => return Err(f"cannot run `{program}`: {error.message()}"),
+  };
+
+  if !output.status.success() {
+    return Err(f"`{program}` failed: {output.stderr.trim()}");
+  }
+
+  Ok(output.stdout.trim())
+}
+
+/// The commit the repository records for the submodule.
+fn submodule_commit() -> Result<String, String> {
+  capture("git", List::from(["rev-parse", "HEAD:llvm-project"]))
+}
+
+/// The host, as the archives name it: `macos-aarch64`, `windows-x86_64`...
+fn host() -> String {
+  f"{env::OS}-{env::ARCH}"
+}
+
+/// The SHA-256 of `file`, in lowercase hexadecimal, from the system's tools, as Nova's.
+fn sha256(file: String) -> Result<String, String> {
+  const digest = if env::OS == "windows" {
+    const command = f"[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes('{file}'))).Replace('-', '')";
+
+    capture("powershell", List::from(["-NoProfile", "-NonInteractive", "-Command", command]))?
+  } else {
+    const line = match capture("sha256sum", List::from([file])) {
+      Ok(found) => found,
+      Err(_) => capture("shasum", List::from(["-a", "256", file]))?,
+    };
+
+    match line.find(" ") {
+      Some(space) => line.substring(0, space),
+      None => line,
+    }
+  };
+
+  Ok(digest.to_ascii_lowercase())
+}
+
+/// The SHA-256 the lock records for `host`'s archive of `commit`, if it has one.
+fn locked(commit: String, host: String) -> Result<Option<String>, String> {
+  const text = match fs::read_to_string(LOCK) {
+    Ok(found) => found,
+    Err(error) => return Err(f"cannot read {LOCK}: {error.message()}"),
+  };
+  var matches = false;
+
+  for line in text.lines() {
+    const fields = line.trim().split(" ");
+
+    if fields.len() != 2 {
+      continue;
+    }
+
+    if fields[0] == "commit" {
+      matches = fields[1] == commit;
+    } else if matches && fields[0] == host {
+      return Ok(Some(fields[1]));
+    }
+  }
+
+  Ok(None)
+}
+
+/// Downloads the host's archive and unpacks it into `build/llvm/`, or returns `false` when the
+/// lock has none for this commit and host.
+fn download(commit: String) -> Result<bool, String> {
+  const expected = match locked(commit, host())? {
+    Some(digest) => digest,
+    None => return Ok(false),
+  };
+  const name = f"llvm-{host()}.tar.gz";
+  const archive = path::join("build", name);
+  const url = f"{RELEASES}/llvm-{commit.substring(0, 12)}/{name}";
+
+  step("curl", List::from(["--proto", "=https", "-fSL", "-o", archive, url]))?;
+
+  const digest = sha256(archive)?;
+
+  if digest != expected {
+    return Err(f"{archive} has the SHA-256 {digest}, not the {expected} of {LOCK}");
+  }
+
+  if fs::exists(INSTALL) {
+    if let Err(error) = fs::remove_dir_all(INSTALL) {
+      return Err(error.message());
+    }
+  }
+
+  step("tar", List::from(["-xzf", archive, "-C", "build"]))?;
+
+  if let Err(error) = fs::remove_file(archive) {
+    return Err(error.message());
+  }
+
+  Ok(true)
+}
+
+/// LLVM for the submodule's commit in `build/llvm/`, downloaded or built (Q908).
+fn get() -> Result<(), String> {
+  const commit = submodule_commit()?;
+
+  if let Ok(made) = fs::read_to_string(STAMP) {
+    if made.trim() == commit {
+      println!("LLVM is in {INSTALL}");
+      return Ok(());
+    }
+  }
+
+  if !download(commit)? {
+    println!("no archive of LLVM for {} on {}: building it", commit, host());
+    build()?;
+  }
+
+  if let Err(error) = fs::write(STAMP, commit + "\n") {
+    return Err(error.message());
+  }
+
+  println!("LLVM is in {INSTALL}");
+  Ok(())
 }
 
 /// The options of CMake for LLVM (Q905).
@@ -99,12 +240,16 @@ fn build() -> Result<(), String> {
 fn main() {
   const args = env::args();
 
-  if args.len() != 2 || args[1] != "build" {
+  const result = if args.len() == 1 {
+    get()
+  } else if args.len() == 2 && args[1] == "build" {
+    build()
+  } else {
     eprintln!("{USAGE}");
-    process::exit(2);
-  }
+    process::exit(2)
+  };
 
-  if let Err(message) = build() {
+  if let Err(message) = result {
     eprintln!("error: {message}");
     process::exit(1);
   }

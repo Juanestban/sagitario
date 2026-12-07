@@ -70,8 +70,8 @@ fn main() { ... }
   (the harness always sets it), a program that exits normally with objects still alive prints
   `leak check: N ARC object(s) still alive at exit` and exits with code 102, failing the test.
 - The harness runs every `run-pass` and `run-panic` case with `sag run --sanitize`: ASan and
-  UBSan, with any undefined behavior aborting the program, so a report fails the test. Toolchains
-  without sanitizers (MinGW) build without them. `SAG_TEST_SANITIZE=0` turns them off for faster
+  UBSan, with any undefined behavior aborting the program, so a report fails the test.
+  `SAG_TEST_SANITIZE=0` turns them off for faster
   local runs ([ADR-0036](adr/0036-sanitizers-and-the-reference-zoo.md)).
 - `SAG_NO_ARC_PASS=1` makes the compiler skip the pass that removes reference counts
   (`sir/arc.sag`), to tell a fault of the pass from one elsewhere;
@@ -140,12 +140,12 @@ to `PATH`.
 
 ## CI
 
-GitHub Actions, with a `bootstrap` job per system and C compiler: on Windows with official clang,
-`cl` (without sanitizers) and MinGW gcc, on Ubuntu with clang and gcc, on Ubuntu for AArch64 with
-clang (where C's `char` is unsigned), and on macOS with clang. Each builds the compiler from the
-seed with the script of its system, in debug, and runs the harness with stage 2 and its Nova. The
-Ubuntu jobs on x86-64 require the Android NDK (`SAG_REQUIRE_NDK=1`). The `same-c` job
-checks that the C stage 2 generates for the compiler is the same in all the jobs of each host, and the `vscode`
+GitHub Actions, with a `bootstrap` job per platform, each with clang, as Rust's CI tests each
+target once ([ADR-0130](adr/0130-an-llvm-backend.md), Q902): Windows on x64 with official clang,
+Ubuntu on x86-64, Ubuntu on AArch64 (where C's `char` is unsigned), and macOS on AArch64. Each
+builds the compiler from the seed with the script of its system, in debug, and runs the harness
+with stage 2 and its Nova. The Ubuntu job on x86-64 requires the Android NDK
+(`SAG_REQUIRE_NDK=1`). The `vscode`
 job packages the VS Code extension; the harness checks that its version is that of Sagitario.
 
 A tag `vX.Y.Z` runs the release workflow instead (`.github/workflows/release.yml`,

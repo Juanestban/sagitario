@@ -150,6 +150,12 @@ The sources say 1.3.2.
   ([ADR-0129](docs/adr/0129-the-core-complete.md)). Every program includes
   `<stdatomic.h>`; with `cl`, `sag` and the bootstrap pass `/experimental:c11atomics`.
 
+### Removed
+
+- gcc, MSVC `cl` and MinGW are no longer supported: clang is the one C compiler, and CI tests each
+  platform once with it, as the backend moves to LLVM
+  ([ADR-0130](docs/adr/0130-an-llvm-backend.md), Q902).
+
 ### Fixed
 
 - The generated C passes the pointer itself where it took the address of what a pointer points

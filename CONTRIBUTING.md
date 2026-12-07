@@ -2,11 +2,10 @@
 
 ## Requirements
 
-- clang (the official C compiler). On Windows: official LLVM (`x86_64-pc-windows-msvc`) plus
-  Visual Studio Build Tools, for its linker and C library. If `clang` on your `PATH` is an
-  MSYS2/MinGW clang, set `SAG_CC` to the LLVM one; MinGW works best-effort, without sanitizers.
-  MSVC `cl` also works best-effort, without sanitizers, from a Developer Command Prompt. gcc is
-  optional on Linux.
+- clang, the one C compiler supported, as CI tests each platform once with it
+  ([ADR-0130](docs/adr/0130-an-llvm-backend.md), Q902). On Windows: official LLVM
+  (`x86_64-pc-windows-msvc`) plus Visual Studio Build Tools, for its linker and C library. If
+  `clang` on your `PATH` is an MSYS2/MinGW clang, set `SAG_CC` to the LLVM one.
 - A 64-bit system: the seed of the compiler does not build on 32-bit hosts.
 - Optionally, the Android NDK (`ANDROID_NDK_HOME`) for the cross-compilation tests, and Node.js
   for the VS Code extension.
@@ -20,7 +19,7 @@ sh bootstrap/build.sh --install # also copy them to ~/.sagitario/bin and add it 
 sh bootstrap/build.sh --debug   # the compiler in debug: an integer overflow in it panics
 sh bootstrap/build.sh --update-seed   # write the seed of every host and the runtime's header to bootstrap/
 sh bootstrap/build.sh --dist          # also write the archive of a release to build/dist/
-SAG_CC=gcc sh bootstrap/build.sh      # choose the C compiler
+SAG_CC=clang-23 sh bootstrap/build.sh # choose the clang
 
 sag build main.sag              # compile
 sag run main.sag -- a b         # compile and run, forwarding arguments
@@ -30,7 +29,7 @@ sag build main.sag --emit-c     # also write the generated C
 sag run --release main.sag      # optimized; integer overflow wraps
 sag run --sanitize main.sag     # with ASan and UBSan (the test harness always uses it)
 sag run --sanitize=thread main.sag   # with TSan instead, on Linux and macOS
-SAG_CC=gcc sag build main.sag   # choose the C compiler (or --cc)
+SAG_CC=clang-23 sag build main.sag   # choose the clang (or --cc)
 sag fmt                         # format the .sag files below `.`, as rustfmt (docs/fmt.md)
 sag fmt --check compiler        # report what is not formatted, without writing
 
@@ -50,8 +49,7 @@ code --install-extension editors/vscode/sagitario.vsix   # it starts `sag lsp` f
 sag run tools/vscode.sag        # both, replacing the extension installed in your VS Code
 ```
 
-On Windows, `build/bin/sag.exe` and `build/bin/nova.exe`; with `cl`, run the commands from a
-Developer Command Prompt and set `SAG_TEST_SANITIZE=0`.
+On Windows, `build/bin/sag.exe` and `build/bin/nova.exe`.
 
 The compiler, Nova and the harness must build without warnings: the bootstrap scripts fail if
 `sag check` reports anything for them.

@@ -7,56 +7,36 @@ on:
 
 jobs:
   # The bootstrap from the seed with a C compiler alone (docs/adr/0067-bootstrap-from-the-seed.md):
-  # stages 1 and 2 generate the same C, stage 2 passes the harness, and the C it generates for the
-  # compiler is the same on every system.
+  # stages 1 and 2 generate the same C, and stage 2 passes the harness. One job per platform, with
+  # clang, as Rust's CI tests each target once (docs/adr/0130-an-llvm-backend.md, Q902).
   bootstrap:
     name: bootstrap (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: windows, clang
+          - name: windows
             os: windows-latest
             cc: C:\Program Files\LLVM\bin\clang.exe
-          - name: windows, cl
-            os: windows-latest
-            cc: cl
-          # MinGW, supported best-effort and without sanitizers (docs/adr/0018-windows-c-toolchain.md).
-          - name: windows, MinGW gcc
-            os: windows-latest
-            cc: C:\mingw64\bin\gcc.exe
-          - name: ubuntu, clang
+          - name: ubuntu
             os: ubuntu-latest
             cc: clang
-          - name: ubuntu, gcc
-            os: ubuntu-latest
-            cc: gcc
           # C's `char` is unsigned on Linux for ARM (docs/spec/10-ffi.md).
-          - name: ubuntu on AArch64, clang
+          - name: ubuntu on AArch64
             os: ubuntu-24.04-arm
             cc: clang
-          - name: macos, clang
+          - name: macos
             os: macos-latest
             cc: clang
     runs-on: ${{ matrix.os }}
     env:
       SAG_CC: ${{ matrix.cc }}
-      # MSVC has no UndefinedBehaviorSanitizer (docs/adr/0044-c-toolchains.md).
-      SAG_TEST_SANITIZE: ${{ matrix.cc == 'cl' && '0' || '1' }}
+      SAG_TEST_SANITIZE: '1'
       # The Ubuntu runners have the Android NDK: its cross-compilation tests must not be skipped
       # there.
       SAG_REQUIRE_NDK: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
-      # The environment of a Developer Command Prompt, for the following steps.
-      - name: Set up the MSVC environment
-        if: matrix.cc == 'cl'
-        shell: pwsh
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
-            if ($_ -match '^([^=]+)=(.*)$') { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
-          }
       # ThreadSanitizer cannot map its shadow memory with the address randomization of recent
       # Ubuntu kernels (docs/adr/0045-threads-and-send.md).
       - name: Allow ThreadSanitizer's memory layout
@@ -65,12 +45,12 @@ jobs:
       # The STL of the runner's Visual Studio may need a newer clang than the runner's LLVM
       # ("error STL1000: Unexpected compiler version"): the latest official LLVM.
       - name: Update LLVM
-        if: runner.os == 'Windows' && contains(matrix.cc, 'LLVM')
+        if: runner.os == 'Windows'
         run: choco upgrade llvm -y --no-progress
       # The default shells: Git Bash on Windows would put its own `link.exe` (coreutils) before
       # MSVC's on PATH.
       - name: Show the C compiler
-        if: matrix.cc != 'cl' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         run: '& $env:SAG_CC --version'
       - name: Show the C compiler
         if: runner.os != 'Windows'
@@ -87,33 +67,6 @@ jobs:
       # (docs/adr/0066-test-harness-in-sagitario.md).
       - name: Run the harness with stage 2
         run: ./build/bin/sag run tests/harness/main.sag -- --sag build/bin/sag${{ runner.os == 'Windows' && '.exe' || '' }} --nova build/bin/nova${{ runner.os == 'Windows' && '.exe' || '' }}
-      # With the host, whose seed it is (docs/adr/0107-a-seed-per-host.md, Q768).
-      - name: Hash the C of the compiler
-        shell: bash
-        run: |
-          case "$(uname -s)" in Linux) os=linux ;; Darwin) os=macos ;; *) os=windows ;; esac
-          case "$(uname -m)" in x86_64 | amd64) arch=x86_64 ;; *) arch=aarch64 ;; esac
-          hash=$( (sha256sum build/sag.c 2>/dev/null || shasum -a 256 build/sag.c) | cut -d ' ' -f 1)
-          echo "$os-$arch $hash" > build/sag.c.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: c-of-the-compiler-${{ strategy.job-index }}
-          path: build/sag.c.sha256
-
-  # The C that stage 2 generates for the compiler is the same with every C compiler of a host, so
-  # that its seed serves them all (docs/adr/0107-a-seed-per-host.md, Q768).
-  same-c:
-    name: same C on each host
-    needs: bootstrap
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: c-of-the-compiler-*
-      - name: Compare the hashes of each host
-        run: |
-          cat c-of-the-compiler-*/sag.c.sha256
-          test -z "$(cat c-of-the-compiler-*/sag.c.sha256 | sort -u | cut -d ' ' -f 1 | uniq -d)"
 
   # The installers (docs/adr/0069-installers.md) install the archive that `--dist` writes, as they
   # install a release, and what they install builds and runs a new package.

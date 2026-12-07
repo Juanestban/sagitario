@@ -1,0 +1,123 @@
+name: LLVM
+
+# LLVM for the compiler, as Rust's `download-ci-llvm` (docs/adr/0131-llvm-in-the-toolchain.md,
+# Q906): each host builds the submodule `llvm-project` with `tools/llvm.sag build`, reduced to the
+# headers, the static libraries and `llvm-config`, and the archives are published, with their
+# checksums, as a prerelease named after the submodule's commit. `tools/llvm.lock` then records
+# them, and the bootstrap downloads them.
+on:
+  push:
+    branches: [main]
+    paths: ['llvm-project', 'tools/llvm.sag', '.github/workflows/llvm.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.host }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: windows-x86_64
+            os: windows-latest
+            cc: C:\Program Files\LLVM\bin\clang.exe
+          # The oldest Ubuntu runners, as the releases, so that `sag` needs an older glibc.
+          - host: linux-x86_64
+            os: ubuntu-22.04
+            cc: clang
+          - host: linux-aarch64
+            os: ubuntu-22.04-arm
+            cc: clang
+          - host: macos-aarch64
+            os: macos-15
+            cc: clang
+          - host: macos-x86_64
+            os: macos-15-intel
+            cc: clang
+    runs-on: ${{ matrix.os }}
+    # Building every target of LLVM takes hours on these runners.
+    timeout-minutes: 360
+    env:
+      SAG_CC: ${{ matrix.cc }}
+      # The oldest macOS `sag` runs on, as the releases.
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      # Windows: CMake builds LLVM with clang-cl in the environment of a Developer Command Prompt,
+      # so that MSVC's linker and C library are found.
+      - name: Set up the MSVC environment
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
+          }
+          "CC=clang-cl" >> $env:GITHUB_ENV
+          "CXX=clang-cl" >> $env:GITHUB_ENV
+      - name: Install Ninja
+        if: runner.os == 'Windows'
+        run: choco install ninja -y --no-progress
+      - name: Install Ninja
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ninja-build
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Install Ninja
+        if: runner.os == 'macOS'
+        run: brew install ninja
+      # `sag`, to run `tools/llvm.sag`.
+      - name: Bootstrap from the seed
+        if: runner.os == 'Windows'
+        run: ./bootstrap/build.ps1
+      - name: Bootstrap from the seed
+        if: runner.os != 'Windows'
+        run: sh bootstrap/build.sh
+      - name: Build LLVM
+        run: ./build/bin/sag run tools/llvm.sag -- build
+      - name: Pack LLVM
+        shell: bash
+        run: |
+          tar -czf "llvm-${{ matrix.host }}.tar.gz" -C build llvm
+          ls -l "llvm-${{ matrix.host }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llvm-${{ matrix.host }}
+          path: llvm-${{ matrix.host }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: publish the archives
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: llvm-*
+          merge-multiple: true
+          path: dist
+      - name: Write the checksums
+        working-directory: dist
+        run: |
+          sha256sum llvm-* > SHA256SUMS
+          cat SHA256SUMS
+      # A prerelease, so that `releases/latest`, which the installers download, stays Sagitario's.
+      - name: Publish the archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git ls-tree HEAD llvm-project | cut -d ' ' -f 3 | cut -f 1)
+          tag="llvm-${commit:0:12}"
+          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "LLVM for ${commit:0:12}" --notes "LLVM of the submodule at $commit, for \`tools/llvm.sag\`." \
+            --prerelease --latest=false
