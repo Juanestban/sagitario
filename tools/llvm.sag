@@ -1,0 +1,111 @@
+//! LLVM for the compiler (docs/adr/0131-llvm-in-the-toolchain.md), run from the root of the
+//! repository:
+//!
+//!     sag run tools/llvm.sag -- build
+//!
+//! `build` configures the submodule `llvm-project/` with CMake and builds it with Ninja into
+//! `build/llvm/`: the headers, the static libraries of every target and `llvm-config`, without
+//! assertions, other projects or optional dependencies (Q905). It needs CMake, Ninja, Python 3
+//! and a C++ compiler; building takes about an hour.
+
+use std::env;
+use std::fs;
+use std::path;
+use std::process;
+use std::process::Command;
+
+const USAGE: String = "Usage: sag run tools/llvm.sag -- build";
+
+/// The sources of LLVM, a submodule (Q904).
+const SOURCE: String = "llvm-project/llvm";
+
+/// Where CMake builds, and where LLVM is installed for the bootstrap.
+const BUILD: String = "build/llvm-build";
+const INSTALL: String = "build/llvm";
+
+/// Runs `program` with `args`, printing what it prints.
+fn step(program: String, args: List<String>) -> Result<(), String> {
+  println!("> {} {}", program, args.join(" "));
+
+  match new Command(program).args(args).status() {
+    Ok(status) => {
+      if status.success() {
+        Ok(())
+      } else {
+        Err(f"`{program}` failed")
+      }
+    }
+    Err(error) => Err(f"cannot run `{program}`: {error.message()}; is it installed and on PATH?"),
+  }
+}
+
+/// The options of CMake for LLVM (Q905).
+fn cmake_options(install: String) -> List<String> {
+  const options = List::from([
+    "-G",
+    "Ninja",
+    "-DCMAKE_BUILD_TYPE=Release",
+    f"-DCMAKE_INSTALL_PREFIX={install}",
+    "-DLLVM_TARGETS_TO_BUILD=all",
+    "-DLLVM_ENABLE_PROJECTS=",
+    "-DLLVM_ENABLE_ASSERTIONS=OFF",
+    // No optional dependency, so that linking `sag` needs only the system's libraries.
+    "-DLLVM_ENABLE_ZLIB=OFF",
+    "-DLLVM_ENABLE_ZSTD=OFF",
+    "-DLLVM_ENABLE_LIBXML2=OFF",
+    "-DLLVM_ENABLE_LIBEDIT=OFF",
+    "-DLLVM_ENABLE_LIBPFM=OFF",
+    "-DLLVM_ENABLE_Z3_SOLVER=OFF",
+    "-DLLVM_INCLUDE_TESTS=OFF",
+    "-DLLVM_INCLUDE_EXAMPLES=OFF",
+    "-DLLVM_INCLUDE_BENCHMARKS=OFF",
+    "-DLLVM_INCLUDE_DOCS=OFF",
+    // Only what `sag` links: the headers, the static libraries and `llvm-config`.
+    "-DLLVM_DISTRIBUTION_COMPONENTS=llvm-headers;llvm-libraries;llvm-config",
+  ]);
+
+  // The static C runtime, as the programs clang links for MSVC.
+  if env::OS == "windows" {
+    options.push("-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded");
+  }
+
+  options
+}
+
+fn build() -> Result<(), String> {
+  if !fs::exists(path::join(SOURCE, "CMakeLists.txt")) {
+    return Err(
+      "the submodule `llvm-project` is missing: run `git submodule update --init --depth 1 llvm-project`",
+    );
+  }
+
+  const root = match fs::current_dir() {
+    Ok(dir) => dir,
+    Err(error) => return Err(error.message()),
+  };
+  const install = path::join(root, INSTALL);
+  const args = List::from(["-S", SOURCE, "-B", BUILD]);
+
+  for option in cmake_options(install) {
+    args.push(option);
+  }
+
+  step("cmake", args)?;
+  step("ninja", List::from(["-C", BUILD, "install-distribution"]))?;
+  println!("LLVM is in {install}");
+  Ok(())
+}
+
+fn main() {
+  const args = env::args();
+
+  if args.len() != 2 || args[1] != "build" {
+    eprintln!("{USAGE}");
+    process::exit(2);
+  }
+
+  if let Err(message) = build() {
+    eprintln!("error: {message}");
+    process::exit(1);
+  }
+}

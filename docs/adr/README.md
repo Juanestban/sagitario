@@ -9,7 +9,7 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-compile-to-c-via-sir.md) | Compile to C11 through an own IR (SIR) | Accepted |
+| [0001](0001-compile-to-c-via-sir.md) | Compile to C11 through an own IR (SIR) | Superseded by 0130 |
 | [0002](0002-arc-memory-model.md) | ARC memory model with value and reference types | Accepted (refined by 0027) |
 | [0003](0003-static-typing-and-generics.md) | Static typing, local inference, monomorphized generics | Accepted (refined by 0032) |
 | [0004](0004-class-model.md) | Class model: single inheritance, interfaces, no open/final | Accepted (refined by 0027, 0029, 0031) |
@@ -137,6 +137,8 @@ old one, set the old one's status to `Superseded by ADR-NNNN`, and update the sp
 | [0127](0127-the-order-of-the-core.md) | The order of the core's parts | Accepted |
 | [0128](0128-counts-by-object.md) | Reference counts chosen by object | Accepted |
 | [0129](0129-the-core-complete.md) | The core complete: what stays C, floats, `black_box`, and no runtime source | Accepted |
+| [0130](0130-an-llvm-backend.md) | An LLVM backend, as Rust's, replacing C | Accepted |
+| [0131](0131-llvm-in-the-toolchain.md) | L1: LLVM in the toolchain, as a submodule built by CI | Accepted |
 
 ## Template
 

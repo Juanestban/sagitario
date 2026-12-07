@@ -1,6 +1,6 @@
 # 0001. Compile to C11 through an own IR (SIR)
 
-- Status: Accepted
+- Status: Superseded by [ADR-0130](0130-an-llvm-backend.md)
 - Date: 2026-10-21
 
 ## Context

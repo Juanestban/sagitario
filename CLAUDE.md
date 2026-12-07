@@ -1,15 +1,16 @@
 # Sagitario
 
 Compiled systems language (Rust-like safety, TS/Java/C#-style classes, JS-style functional
-features), compiled to C11. The compiler is written in Sagitario (`compiler/`) and builds from
-a seed of the C it generates for itself (`bootstrap/`).
+features), compiled to C11, and moving to LLVM IR (`docs/roadmap-v3.md`). The compiler is written
+in Sagitario (`compiler/`) and builds from a seed of the C it generates for itself (`bootstrap/`).
 
 @CONTRIBUTING.md
 
 ## Sources of truth
 - Language semantics/syntax: `docs/spec/` (normative). Rationale: `docs/adr/`.
 - Compiler structure: `docs/architecture.md`. Test harness: `docs/testing.md`.
-- Scope and milestones: `docs/roadmap.md`. F0–F6 are done; do not implement F7+ features
+- Scope and milestones: `docs/roadmap.md`, then `docs/roadmap-v2.md` and `docs/roadmap-v3.md`
+  (the LLVM backend). F0–F6 are done; do not implement F7+ features
   (installers, `nova update self`, `async`/`await`, ...) unless asked.
 
 ## Rules
@@ -19,8 +20,8 @@ a seed of the C it generates for itself (`bootstrap/`).
 - Never invent syntax or semantics. If the spec is silent or ambiguous (see its open
   questions), stop and ask. Changing a decision requires a new ADR that supersedes the old
   one, plus a spec update.
-- The compiler, Nova and the runtime have zero external dependencies. Ask before adding any
-  dependency anywhere.
+- The compiler, Nova and the runtime have zero external dependencies, except LLVM for the
+  compiler (docs/adr/0130-an-llvm-backend.md). Ask before adding any other dependency anywhere.
 - The compiler must never panic on user input: every failure is a diagnostic with a code
   (`E0001`…), a span and a message. Any internal compiler error gets a regression test in the
   harness.
