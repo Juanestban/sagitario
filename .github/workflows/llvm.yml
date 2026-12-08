@@ -1,14 +1,15 @@
 name: LLVM
 
 # LLVM for the compiler, as Rust's `download-ci-llvm` (docs/adr/0131-llvm-in-the-toolchain.md,
-# Q906): each host builds the submodule `llvm-project` with `tools/llvm.sag build`, reduced to the
-# headers, the static libraries and `llvm-config`, and the archives are published, with their
-# checksums, as a prerelease named after the submodule's commit. `tools/llvm.lock` then records
-# them, and the bootstrap downloads them.
+# Q906): each host builds the submodule `llvm-project` with `--build-llvm` of the bootstrap script,
+# reduced to the headers, the static libraries and `llvm-config`, and the archives are published,
+# with their checksums, as a prerelease named after the submodule's commit. `tools/llvm.lock` then
+# records them, and the bootstrap downloads them. A published release is never replaced: building
+# again gives other archives, whose checksums would not be those of the lock.
 on:
   push:
     branches: [main]
-    paths: ['llvm-project', 'tools/llvm.sag', '.github/workflows/llvm.yml']
+    paths: ['llvm-project']
   workflow_dispatch:
 
 permissions:
@@ -23,25 +24,19 @@ jobs:
         include:
           - host: windows-x86_64
             os: windows-latest
-            cc: C:\Program Files\LLVM\bin\clang.exe
           # The oldest Ubuntu runners, as the releases, so that `sag` needs an older glibc.
           - host: linux-x86_64
             os: ubuntu-22.04
-            cc: clang
           - host: linux-aarch64
             os: ubuntu-22.04-arm
-            cc: clang
           - host: macos-aarch64
             os: macos-15
-            cc: clang
           - host: macos-x86_64
             os: macos-15-intel
-            cc: clang
     runs-on: ${{ matrix.os }}
     # Building every target of LLVM takes hours on these runners.
     timeout-minutes: 360
     env:
-      SAG_CC: ${{ matrix.cc }}
       # The oldest macOS `sag` runs on, as the releases.
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
@@ -77,15 +72,12 @@ jobs:
       - name: Install Ninja
         if: runner.os == 'macOS'
         run: brew install ninja
-      # `sag`, to run `tools/llvm.sag`.
-      - name: Bootstrap from the seed
-        if: runner.os == 'Windows'
-        run: ./bootstrap/build.ps1
-      - name: Bootstrap from the seed
-        if: runner.os != 'Windows'
-        run: sh bootstrap/build.sh
       - name: Build LLVM
-        run: ./build/bin/sag run tools/llvm.sag -- build
+        if: runner.os == 'Windows'
+        run: ./bootstrap/build.ps1 --build-llvm
+      - name: Build LLVM
+        if: runner.os != 'Windows'
+        run: sh bootstrap/build.sh --build-llvm
       - name: Pack LLVM
         shell: bash
         run: |
@@ -122,7 +114,10 @@ jobs:
         run: |
           commit=$(git ls-tree HEAD llvm-project | cut -d ' ' -f 3 | cut -f 1)
           tag="llvm-${commit:0:12}"
-          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "$tag is already published; delete it by hand to publish it again"
+            exit 1
+          fi
           gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "LLVM for ${commit:0:12}" --notes "LLVM of the submodule at $commit, for \`tools/llvm.sag\`." \
             --prerelease --latest=false

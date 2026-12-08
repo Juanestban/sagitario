@@ -129,7 +129,9 @@ reviewed with the change.
 `bootstrap/build.sh` (Linux, macOS) and `bootstrap/build.ps1` (Windows) build the compiler from
 the seed of their host, `bootstrap/seed/<host>/sag.c`, with a C compiler alone
 ([ADR-0067](adr/0067-bootstrap-from-the-seed.md), [ADR-0107](adr/0107-a-seed-per-host.md)): the
-seed is stage 0, which builds stage 1, which builds stage 2. They check that stages 1 and 2
+seed is stage 0, which builds stage 1, which builds stage 2. Every stage links LLVM, which they
+download first into `build/llvm/`, or build from the submodule
+([ADR-0131](adr/0131-llvm-in-the-toolchain.md)). They check that stages 1 and 2
 generate the same C for the compiler, and that `--seed-host` of the host generates it too, so that
 a seed made on another machine is this host's; then that `sag check` reports nothing for the
 compiler, Nova and the harness, and build Nova; the result is `build/bin/sag` and

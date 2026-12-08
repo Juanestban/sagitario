@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod driver;
 pub mod fmt;
 pub mod lexer;
+pub mod llvm;
 pub mod loader;
 pub mod nova {
   pub mod codes;
@@ -44,7 +45,7 @@ fn usage() -> String {
     "  targets  List the targets `--target` accepts",
     "  lsp      Serve the language server protocol on stdin and stdout",
     "  help     Show this message",
-    "  version  Show the compiler version",
+    "  version  Show the compiler version; `--verbose` also that of LLVM",
     "",
     "Options:",
     "  --release                   Optimize; integer overflow wraps instead of panicking (build, run)",
@@ -75,7 +76,8 @@ enum Command {
   Targets,
   Lsp,
   Help,
-  Version,
+  /// `true` with `--verbose`: also the version of LLVM, as `rustc -vV`.
+  Version(bool),
 }
 
 /// The position of the argument being read.
@@ -109,7 +111,11 @@ fn parse_args(args: List<String>) -> Result<Command, String> {
   } else if command == "help" || command == "--help" || command == "-h" {
     Ok(Command::Help)
   } else if command == "version" || command == "--version" || command == "-v" {
-    Ok(Command::Version)
+    match args.len() {
+      1 => Ok(Command::Version(false)),
+      2 if args[1] == "--verbose" => Ok(Command::Version(true)),
+      _ => Err(`unexpected argument \`${args[args.len() - 1]}\` for \`version\``),
+    }
   } else {
     Err(`unknown command \`${command}\``)
   }
@@ -443,8 +449,13 @@ fn execute(command: Command) -> i32 {
       println!("{}", usage());
       0
     }
-    Command::Version => {
+    Command::Version(verbose) => {
       println!(`sag ${version::VERSION}`);
+
+      if verbose {
+        println!(`LLVM version: ${llvm::version()}`);
+      }
+
       0
     }
     Command::Targets => {

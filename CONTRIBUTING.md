@@ -7,19 +7,27 @@
   (`x86_64-pc-windows-msvc`) plus Visual Studio Build Tools, for its linker and C library. If
   `clang` on your `PATH` is an MSYS2/MinGW clang, set `SAG_CC` to the LLVM one.
 - A 64-bit system: the seed of the compiler does not build on 32-bit hosts.
+- `curl` and `tar`, with which the bootstrap downloads LLVM 23 for the compiler: the archive that
+  `tools/llvm.lock` names for your host ([ADR-0131](docs/adr/0131-llvm-in-the-toolchain.md)). Without
+  one, it builds LLVM from the submodule `llvm-project` (`git submodule update --init --depth 1
+  llvm-project`), which needs CMake, Ninja, Python 3 and a C++ compiler.
 - Optionally, the Android NDK (`ANDROID_NDK_HOME`) for the cross-compilation tests, and Node.js
   for the VS Code extension.
 
 ## Commands
 
 ```sh
-sh bootstrap/build.sh           # build/bin/sag and build/bin/nova from the seed, with a C compiler alone
+sh bootstrap/build.sh           # build/bin/sag and build/bin/nova from the seed, linking LLVM
 bootstrap/build.ps1             # the same on Windows (PowerShell)
 sh bootstrap/build.sh --install # also copy them to ~/.sagitario/bin and add it to PATH
 sh bootstrap/build.sh --debug   # the compiler in debug: an integer overflow in it panics
 sh bootstrap/build.sh --update-seed   # write the seed of every host and the runtime's header to bootstrap/
 sh bootstrap/build.sh --dist          # also write the archive of a release to build/dist/
 SAG_CC=clang-23 sh bootstrap/build.sh # choose the clang
+sh bootstrap/build.sh --build-llvm   # build LLVM from the submodule into build/llvm/ (about an hour)
+SAG_LLVM=/path/to/llvm-config sh bootstrap/build.sh   # link another LLVM 23
+sag run tools/llvm.sag          # generate compiler/src/llvm/c_api.sag again, when LLVM moves
+sag version --verbose           # the versions of sag and of the LLVM linked into it
 
 sag build main.sag              # compile
 sag run main.sag -- a b         # compile and run, forwarding arguments

@@ -325,7 +325,9 @@ needs an ADR before it is implemented.
 ## Building from source
 
 Sagitario builds from a seed of the C that its compiler generates for itself
-([ADR-0067](docs/adr/0067-bootstrap-from-the-seed.md)), so a C compiler is all it needs.
+([ADR-0067](docs/adr/0067-bootstrap-from-the-seed.md)), and links LLVM 23, which the bootstrap
+downloads for your system ([ADR-0131](docs/adr/0131-llvm-in-the-toolchain.md)): clang, `curl` and
+`tar` are all it needs.
 `--install` also copies `sag` and `nova` to `~/.sagitario/bin` and adds it to `PATH`.
 
 ### Windows

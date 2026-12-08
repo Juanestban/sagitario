@@ -15,6 +15,13 @@ The sources say 1.3.2.
 
 ### Added
 
+- `sag` links LLVM 23 statically, with all of its targets, for the backend that replaces C
+  ([ADR-0130](docs/adr/0130-an-llvm-backend.md)): LLVM is the submodule `llvm-project`, and the
+  bootstrap downloads the archive CI built of it for the host, checked against `tools/llvm.lock`,
+  or builds it from the submodule with `--build-llvm`
+  ([ADR-0131](docs/adr/0131-llvm-in-the-toolchain.md)). `sag version --verbose` prints the version
+  of the LLVM linked, as `rustc -vV`.
+
 - Struct patterns, as Rust's: `Point { x: 0, y, .. }` in `match`, `if let` and `while let`
   ([ADR-0125](docs/adr/0125-struct-patterns.md)).
 - Package names with `-`, as Cargo's: `nova new luna-engine`, imported as `luna_engine`

@@ -1,21 +1,25 @@
 #!/bin/sh
 # Builds Sagitario from the seed with a C compiler alone (docs/adr/0067-bootstrap-from-the-seed.md):
 # the seed of this host (docs/adr/0107-a-seed-per-host.md) is stage 0, which builds stage 1, which
-# builds stage 2; stages 1 and 2 must generate the same C. Writes `build/bin/sag` and
+# builds stage 2; stages 1 and 2 must generate the same C. Each stage links LLVM, which this script
+# downloads or builds first (docs/adr/0131-llvm-in-the-toolchain.md). Writes `build/bin/sag` and
 # `build/bin/nova`. Linux and macOS; on Windows, `build.ps1`.
 set -eu
 
 usage() {
   cat <<'EOF'
-Usage: bootstrap/build.sh [--debug] [--install] [--update-seed] [--dist]
+Usage: bootstrap/build.sh [--debug] [--install] [--update-seed] [--dist] [--build-llvm]
 
   --debug        Build stages 1 and 2 without optimizations; integer overflow panics
   --install      Copy sag and nova to ~/.sagitario/bin and add it to PATH
   --update-seed  Write the seed of every host and the runtime to bootstrap/
   --dist         Write the archive of a release for this system to build/dist/
+  --build-llvm   Only build LLVM from the submodule llvm-project into build/llvm/
   --help         Show this message
 
-The C compiler is SAG_CC, else cc.
+The C compiler is SAG_CC, else cc. LLVM is the archive tools/llvm.lock names for this host,
+downloaded into build/llvm/, else built from the submodule (CMake, Ninja, Python 3 and a C++
+compiler); SAG_LLVM, the path of another llvm-config, replaces both.
 EOF
 }
 
@@ -23,6 +27,7 @@ mode=--release
 install=0
 update_seed=0
 dist=0
+build_llvm=0
 
 for arg in "$@"; do
   case "$arg" in
@@ -30,6 +35,7 @@ for arg in "$@"; do
     --install) install=1 ;;
     --update-seed) update_seed=1 ;;
     --dist) dist=1 ;;
+    --build-llvm) build_llvm=1 ;;
     --help | -h) usage; exit 0 ;;
     *) printf 'error: unknown option `%s`\n\n' "$arg" >&2; usage >&2; exit 2 ;;
   esac
@@ -93,6 +99,98 @@ check_clean() {
   fi
 }
 
+# LLVM (docs/adr/0131-llvm-in-the-toolchain.md): the static libraries, headers and `llvm-config`
+# of the submodule's commit, in `build/llvm/`, with the commit in `build/llvm/commit`.
+lock=tools/llvm.lock
+locked_commit=$(sed -n 's/^commit //p' "$lock")
+# Without git (a source archive), the commit of the lock.
+commit=$(git rev-parse HEAD:llvm-project 2>/dev/null || printf '%s' "$locked_commit")
+
+# Builds LLVM from the submodule (Q905): only what `sag` links, without optional dependencies.
+build_llvm() {
+  if [ ! -f llvm-project/llvm/CMakeLists.txt ]; then
+    printf 'error: the submodule `llvm-project` is missing: run `git submodule update --init --depth 1 llvm-project`\n' >&2
+    exit 1
+  fi
+
+  step "LLVM: build the submodule (about an hour)"
+  rm -rf build/llvm
+  cmake -S llvm-project/llvm -B build/llvm-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_INSTALL_PREFIX=$root/build/llvm" -DLLVM_TARGETS_TO_BUILD=all -DLLVM_ENABLE_PROJECTS= \
+    -DLLVM_ENABLE_ASSERTIONS=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF \
+    -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBPFM=OFF \
+    -DLLVM_ENABLE_Z3_SOLVER=OFF -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
+    -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_DOCS=OFF \
+    "-DLLVM_DISTRIBUTION_COMPONENTS=llvm-headers;llvm-libraries;llvm-config"
+  ninja -C build/llvm-build install-distribution
+}
+
+# Downloads the archive of this host that CI built for the commit (Q906, Q907), or fails if the
+# lock has none.
+download_llvm() {
+  [ "$commit" = "$locked_commit" ] || return 1
+  expected=$(awk -v host="$host" '$1 == host { print $2 }' "$lock")
+  [ -n "$expected" ] || return 1
+
+  archive="build/llvm-$host.tar.gz"
+  short=$(printf '%s' "$commit" | cut -c 1-12)
+
+  step "LLVM: download the archive of $host"
+  mkdir -p build
+  curl --proto =https -fSL -o "$archive" \
+    "https://github.com/Juanestban/sagitario/releases/download/llvm-$short/llvm-$host.tar.gz"
+  actual=$( (sha256sum "$archive" 2>/dev/null || shasum -a 256 "$archive") | cut -d ' ' -f 1)
+
+  if [ "$actual" != "$expected" ]; then
+    printf 'error: %s has the SHA-256 %s, not the %s of %s\n' "$archive" "$actual" "$expected" "$lock" >&2
+    exit 1
+  fi
+
+  rm -rf build/llvm
+  tar -xzf "$archive" -C build
+  rm -f "$archive"
+}
+
+if [ "$build_llvm" = 1 ]; then
+  build_llvm
+  step "done: build/llvm"
+  exit 0
+fi
+
+if [ -n "${SAG_LLVM:-}" ]; then
+  llvm_config=$SAG_LLVM
+else
+  llvm_config=build/llvm/bin/llvm-config$exe
+
+  if [ "$(cat build/llvm/commit 2>/dev/null || true)" != "$commit" ]; then
+    download_llvm || build_llvm
+    printf '%s\n' "$commit" > build/llvm/commit
+  fi
+fi
+
+step "LLVM $("$llvm_config" --version), from $llvm_config"
+llvm_libdir=$("$llvm_config" --libdir)
+# The libraries of LLVM, its system libraries and the C++ standard library (Q910): libc++ on macOS,
+# libstdc++ on Linux.
+llvm_libs="$("$llvm_config" --link-static --libs all)"
+
+# Without libm, which this script and `sag` link already.
+for lib in $("$llvm_config" --link-static --system-libs); do
+  [ "$lib" = -lm ] || llvm_libs="$llvm_libs $lib"
+done
+
+case "$(uname -s)" in
+  Darwin) llvm_libs="$llvm_libs -lc++" ;;
+  *) llvm_libs="$llvm_libs -lstdc++" ;;
+esac
+
+# The same, as options of `sag build`.
+# shortcut: unquoted below, so a path with spaces in `llvm_libdir` breaks; quote it if it matters.
+sag_llvm="--link-search $llvm_libdir"
+for lib in $llvm_libs; do
+  sag_llvm="$sag_llvm --link-lib ${lib#-l}"
+done
+
 rm -rf build/stage0 build/stage1
 mkdir -p build/stage0 build/stage1 build/bin
 
@@ -120,13 +218,13 @@ done
 
 # The flags `sag` uses for the generated C in release mode.
 "$SAG_CC" -std=c11 -pedantic-errors -O2 -DSAG_RELEASE -I bootstrap -o build/stage0/sag$exe \
-  "$seed/sag.c" $ffi_objects $link
+  "$seed/sag.c" $ffi_objects $link -L"$llvm_libdir" $llvm_libs
 
 step "stage 1"
-build/stage0/sag$exe build $mode compiler/src/main.sag --output build/stage1/sag$exe
+build/stage0/sag$exe build $mode compiler/src/main.sag --output build/stage1/sag$exe $sag_llvm
 
 step "stage 2"
-build/stage1/sag$exe build $mode compiler/src/main.sag --output build/bin/sag$exe
+build/stage1/sag$exe build $mode compiler/src/main.sag --output build/bin/sag$exe $sag_llvm
 
 step "fixed point: stages 1 and 2 generate the same C"
 build/stage1/sag$exe check --dump=c compiler/src/main.sag > build/stage1/sag.c

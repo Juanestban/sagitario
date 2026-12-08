@@ -8,6 +8,7 @@ use std::path;
 pub fn tests() -> List<Test> {
   List::from([
     support::test("version_prints_the_version", version_prints_the_version),
+    support::test("version_verbose_prints_the_llvm_linked", version_verbose_prints_the_llvm_linked),
     support::test("the_vscode_extension_has_the_version", the_vscode_extension_has_the_version),
     support::test("the_version_tool_reads_the_version", the_version_tool_reads_the_version),
     support::test("the_vscode_tool_rejects_unknown_arguments", the_vscode_tool_rejects_unknown_arguments),
@@ -57,6 +58,15 @@ fn version_prints_the_version(cx: Context) -> Result<(), String> {
 
   expect(is_version(version), `\`compiler/Nova.toml\` has a version that is not MAJOR.MINOR.PATCH: ${version}`)?;
   support::expect_equal("sag --version", printed, `sag ${version}`)
+}
+
+/// `sag version --verbose` also prints the version of the LLVM linked into `sag`, as `rustc -vV`
+/// (docs/adr/0131-llvm-in-the-toolchain.md): the LLVM of the submodule, 23.
+fn version_verbose_prints_the_llvm_linked(cx: Context) -> Result<(), String> {
+  const ran = sag(cx, List::from(["version", "--verbose"]))?;
+
+  support::expect_success("sag version --verbose", ran)?;
+  expect_contains("sag version --verbose", ran.stdout, "\nLLVM version: 23.")
 }
 
 /// The extension is released with the toolchain, with its version

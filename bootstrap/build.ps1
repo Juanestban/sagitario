@@ -1,26 +1,31 @@
 # Builds Sagitario from the seed with a C compiler alone (docs/adr/0067-bootstrap-from-the-seed.md):
 # the seed of this host (docs/adr/0107-a-seed-per-host.md) is stage 0, which builds stage 1, which
-# builds stage 2; stages 1 and 2 must generate the same C. Writes `build\bin\sag.exe` and
-# `build\bin\nova.exe`. Windows; elsewhere, `build.sh`.
+# builds stage 2; stages 1 and 2 must generate the same C. Each stage links LLVM, which this script
+# downloads or builds first (docs/adr/0131-llvm-in-the-toolchain.md). Writes `build\bin\sag.exe`
+# and `build\bin\nova.exe`. Windows; elsewhere, `build.sh`.
 
 $ErrorActionPreference = 'Stop'
 
 $usage = @'
-Usage: bootstrap\build.ps1 [--debug] [--install] [--update-seed] [--dist]
+Usage: bootstrap\build.ps1 [--debug] [--install] [--update-seed] [--dist] [--build-llvm]
 
   --debug        Build stages 1 and 2 without optimizations; integer overflow panics
   --install      Copy sag and nova to %USERPROFILE%\.sagitario\bin and add it to PATH
   --update-seed  Write the seed of every host and the runtime to bootstrap\
   --dist         Write the archive of a release for this system to build\dist\
+  --build-llvm   Only build LLVM from the submodule llvm-project into build\llvm\
   --help         Show this message
 
-The C compiler is SAG_CC, else clang. With cl, run it from a Developer Command Prompt.
+The C compiler is SAG_CC, else clang. LLVM is the archive tools\llvm.lock names for this host,
+downloaded into build\llvm\, else built from the submodule (CMake, Ninja, Python 3 and clang-cl,
+in a Developer Command Prompt); SAG_LLVM, the path of another llvm-config.exe, replaces both.
 '@
 
 $mode = @('--release')
 $install = $false
 $updateSeed = $false
 $dist = $false
+$buildLlvm = $false
 
 foreach ($arg in $args) {
   switch ($arg) {
@@ -28,6 +33,7 @@ foreach ($arg in $args) {
     '--install' { $install = $true }
     '--update-seed' { $updateSeed = $true }
     '--dist' { $dist = $true }
+    '--build-llvm' { $buildLlvm = $true }
     { $_ -eq '--help' -or $_ -eq '-h' } { Write-Output $usage; exit 0 }
     default { [Console]::Error.WriteLine("error: unknown option ``$arg```n`n$usage"); exit 2 }
   }
@@ -111,36 +117,133 @@ if (-not (Test-Path "$seed\sag.c")) {
   exit 1
 }
 
+# LLVM (docs/adr/0131-llvm-in-the-toolchain.md): the static libraries, headers and `llvm-config`
+# of the submodule's commit, in `build\llvm\`, with the commit in `build\llvm\commit`.
+$lock = 'tools\llvm.lock'
+$lockLines = Get-Content $lock
+$lockedCommit = ($lockLines | Where-Object { $_ -match '^commit ' } | Select-Object -First 1) -replace '^commit ', ''
+# Without git (a source archive), the commit of the lock.
+try {
+  $commit = & git rev-parse HEAD:llvm-project 2>$null
+} catch {
+  $commit = $null
+}
+
+if ($LASTEXITCODE -ne 0 -or -not $commit) {
+  $commit = $lockedCommit
+}
+
+# Builds LLVM from the submodule (Q905): only what `sag` links, without optional dependencies, with
+# the static C runtime, as the programs clang links.
+function BuildLlvm {
+  if (-not (Test-Path 'llvm-project\llvm\CMakeLists.txt')) {
+    [Console]::Error.WriteLine('error: the submodule `llvm-project` is missing: run `git submodule update --init --depth 1 llvm-project`')
+    exit 1
+  }
+
+  Step 'LLVM: build the submodule (about an hour)'
+
+  if (Test-Path 'build\llvm') {
+    Remove-Item -Recurse -Force 'build\llvm'
+  }
+
+  Invoke 'cmake' @('-S', 'llvm-project\llvm', '-B', 'build\llvm-build', '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
+    "-DCMAKE_INSTALL_PREFIX=$root\build\llvm", '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
+    '-DLLVM_TARGETS_TO_BUILD=all', '-DLLVM_ENABLE_PROJECTS=', '-DLLVM_ENABLE_ASSERTIONS=OFF',
+    '-DLLVM_ENABLE_ZLIB=OFF', '-DLLVM_ENABLE_ZSTD=OFF', '-DLLVM_ENABLE_LIBXML2=OFF', '-DLLVM_ENABLE_LIBEDIT=OFF',
+    '-DLLVM_ENABLE_LIBPFM=OFF', '-DLLVM_ENABLE_Z3_SOLVER=OFF', '-DLLVM_INCLUDE_TESTS=OFF',
+    '-DLLVM_INCLUDE_EXAMPLES=OFF', '-DLLVM_INCLUDE_BENCHMARKS=OFF', '-DLLVM_INCLUDE_DOCS=OFF',
+    '-DLLVM_DISTRIBUTION_COMPONENTS=llvm-headers;llvm-libraries;llvm-config')
+  Invoke 'ninja' @('-C', 'build\llvm-build', 'install-distribution')
+}
+
+# Downloads the archive of this host that CI built for the commit (Q906, Q907); `$false` if the
+# lock has none.
+function DownloadLlvm {
+  if ($commit -ne $lockedCommit) {
+    return $false
+  }
+
+  $line = $lockLines | Where-Object { $_ -match "^$hostName " } | Select-Object -First 1
+
+  if (-not $line) {
+    return $false
+  }
+
+  $expected = ($line -split ' ')[1]
+  $archive = "build\llvm-$hostName.tar.gz"
+  $short = $commit.Substring(0, 12)
+
+  Step "LLVM: download the archive of $hostName"
+  Invoke 'curl.exe' @('--proto', '=https', '-fSL', '-o', $archive, "https://github.com/Juanestban/sagitario/releases/download/llvm-$short/llvm-$hostName.tar.gz")
+  $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+
+  if ($actual -ne $expected) {
+    [Console]::Error.WriteLine("error: $archive has the SHA-256 $actual, not the $expected of $lock")
+    exit 1
+  }
+
+  if (Test-Path 'build\llvm') {
+    Remove-Item -Recurse -Force 'build\llvm'
+  }
+
+  Invoke 'tar' @('-xzf', $archive, '-C', 'build')
+  Remove-Item -Force $archive
+  return $true
+}
+
+if ($buildLlvm) {
+  BuildLlvm
+  Step 'done: build\llvm'
+  exit 0
+}
+
+if ($env:SAG_LLVM) {
+  $llvmConfig = $env:SAG_LLVM
+} else {
+  $llvmConfig = 'build\llvm\bin\llvm-config.exe'
+  $made = if (Test-Path 'build\llvm\commit') { (Get-Content 'build\llvm\commit' -Raw).Trim() } else { '' }
+
+  if ($made -ne $commit) {
+    if (-not (DownloadLlvm)) {
+      Step "no archive of LLVM for $commit on ${hostName}: building it"
+      BuildLlvm
+    }
+
+    Set-Content -NoNewline 'build\llvm\commit' "$commit`n"
+  }
+}
+
+Step "LLVM $(& $llvmConfig --version), from $llvmConfig"
+$llvmLibdir = (& $llvmConfig --libdir).Trim()
+# The libraries of LLVM and its system libraries (Q910), as `LLVMCore.lib`; MSVC's C++ standard
+# library is named by LLVM's objects themselves.
+$llvmLibs = @((& $llvmConfig --link-static --libnames all) -split '\s+') + @((& $llvmConfig --link-static --system-libs) -split '\s+') |
+  Where-Object { $_ } | ForEach-Object { $_ -replace '\.lib$', '' }
+$sagLlvm = @('--link-search', $llvmLibdir) + ($llvmLibs | ForEach-Object { @('--link-lib', $_) })
+
 Step "stage 0: the seed, with $cc"
-$name = [IO.Path]::GetFileNameWithoutExtension($cc).ToLowerInvariant()
 $sources = @("$seed\sag.c")
 # The units of the FFI are translation units of their own, as `sag` compiles them. They declare the
 # C library's functions without its headers, which clang asks for those that take a `FILE`
-# (`fwrite`, `fread`): its own declarations of them are left out (`cl` has none).
+# (`fwrite`, `fread`): its own declarations of them are left out.
 $units = @('sag_ffi', 'sag_std_ffi') | Where-Object { Test-Path "$seed\$_.c" }
 
-# The flags `sag` uses for the generated C in release mode, and the stack it reserves on Windows,
-# the default of Linux and macOS. `cl` optimizes with `/O1`: its `/O2` miscompiles the compiler.
-if ($name -eq 'cl') {
-  $sources += $units | ForEach-Object { "$seed\$_.c" }
-  Invoke $cc (@('/nologo', '/std:c11', '/experimental:c11atomics', '/W3', '/utf-8', '/O1','/DSAG_RELEASE', '/I', 'bootstrap', '/Fobuild\stage0\', '/Febuild\stage0\sag.exe') + $sources + @('/link', '/STACK:8388608'))
-} else {
-  $machine = & $cc -dumpmachine
-  $stack = if ($machine -match 'mingw|gnu') { '-Wl,--stack,8388608' } else { '-Wl,/STACK:8388608' }
-
-  foreach ($unit in $units) {
-    Invoke $cc @('-std=c11', '-pedantic-errors', '-O2', '-fno-builtin', '-c', "$seed\$unit.c", '-o', "build\stage0\$unit.o")
-    $sources += "build\stage0\$unit.o"
-  }
-
-  Invoke $cc (@('-std=c11', '-pedantic-errors', '-O2', '-DSAG_RELEASE', '-I', 'bootstrap', '-o', 'build\stage0\sag.exe') + $sources + @($stack))
+foreach ($unit in $units) {
+  Invoke $cc @('-std=c11', '-pedantic-errors', '-O2', '-fno-builtin', '-c', "$seed\$unit.c", '-o', "build\stage0\$unit.o")
+  $sources += "build\stage0\$unit.o"
 }
 
+# The flags `sag` uses for the generated C in release mode, and the stack it reserves on Windows,
+# the default of Linux and macOS.
+Invoke $cc (@('-std=c11', '-pedantic-errors', '-O2', '-DSAG_RELEASE', '-I', 'bootstrap', '-o', 'build\stage0\sag.exe') + $sources +
+  @('-Wl,/STACK:8388608', "-L$llvmLibdir") + ($llvmLibs | ForEach-Object { "-l$_" }))
+
 Step 'stage 1'
-Invoke 'build\stage0\sag.exe' (@('build') + $mode + @('compiler/src/main.sag', '--output', 'build\stage1\sag.exe'))
+Invoke 'build\stage0\sag.exe' (@('build') + $mode + @('compiler/src/main.sag', '--output', 'build\stage1\sag.exe') + $sagLlvm)
 
 Step 'stage 2'
-Invoke 'build\stage1\sag.exe' (@('build') + $mode + @('compiler/src/main.sag', '--output', 'build\bin\sag.exe'))
+Invoke 'build\stage1\sag.exe' (@('build') + $mode + @('compiler/src/main.sag', '--output', 'build\bin\sag.exe') + $sagLlvm)
 
 Step 'fixed point: stages 1 and 2 generate the same C'
 # Through cmd, which writes the bytes of the C as they are.
