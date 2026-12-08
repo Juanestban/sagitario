@@ -174,7 +174,8 @@ function DownloadLlvm {
   $archive = "build\llvm-$hostName.tar.gz"
   $short = $commit.Substring(0, 12)
 
-  Step "LLVM: download the archive of $hostName"
+  # To the console: what a function writes to its output is what it returns.
+  Step "LLVM: download the archive of $hostName" | Out-Host
   Invoke 'curl.exe' @('--proto', '=https', '-fSL', '-o', $archive, "https://github.com/Juanestban/sagitario/releases/download/llvm-$short/llvm-$hostName.tar.gz")
   $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
 
@@ -210,7 +211,7 @@ if ($env:SAG_LLVM) {
       BuildLlvm
     }
 
-    Set-Content -NoNewline 'build\llvm\commit' "$commit`n"
+    Set-Content -Path 'build\llvm\commit' -Value $commit
   }
 }
 
